@@ -379,6 +379,13 @@
 		8E86EDA948E17C19891EC685 /* OnchainDepositProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68C7DEFE74D76867CBEB5167 /* OnchainDepositProgress.swift */; };
 		9705A64868DD73341BDC71F7 /* CashuRequestUnitPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A3CAFA3E14C7D99D08937DD /* CashuRequestUnitPickerSheet.swift */; };
 		E5FD8EDF5BD1315BD33AB7C1 /* LightningAddressReceiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C9088BF6C54237CDA02E213 /* LightningAddressReceiveView.swift */; };
+		2AE43BA9D0CE43622F2702B3 /* UnifiedSendView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9DF917C5DB5C1687CFF789 /* UnifiedSendView.swift */; };
+		74A45B35B8DFCCC1362129BA /* UnitSelectorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF4A751403B55827EE992B4E /* UnitSelectorSheet.swift */; };
+		346D4BEC85E923F50B00C189 /* MintSelectorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CEEA9D38F9608F03A058DE3 /* MintSelectorSheet.swift */; };
+		4A8DABDF9C71412325948DFE /* MethodPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B25EB5FFBF763B3FDDB5FB /* MethodPickerSheet.swift */; };
+		1C6872ADFDC1E78C89D7FD30 /* AddMintToPaySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E098C43CB617C4D9A9D3CEB /* AddMintToPaySheet.swift */; };
+		809B4EAAC349D991BD4FF385 /* ShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EF6A2DDF3E01D9AD046F6A6 /* ShareSheet.swift */; };
+		53FC33AE56C5798B82BE2045 /* CashuTokenShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58FE153F0288464D157E231D /* CashuTokenShareSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -771,6 +778,13 @@
 		68C7DEFE74D76867CBEB5167 /* OnchainDepositProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainDepositProgress.swift; sourceTree = "<group>"; };
 		2A3CAFA3E14C7D99D08937DD /* CashuRequestUnitPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuRequestUnitPickerSheet.swift; sourceTree = "<group>"; };
 		4C9088BF6C54237CDA02E213 /* LightningAddressReceiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightningAddressReceiveView.swift; sourceTree = "<group>"; };
+		DF9DF917C5DB5C1687CFF789 /* UnifiedSendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedSendView.swift; sourceTree = "<group>"; };
+		FF4A751403B55827EE992B4E /* UnitSelectorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnitSelectorSheet.swift; sourceTree = "<group>"; };
+		6CEEA9D38F9608F03A058DE3 /* MintSelectorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintSelectorSheet.swift; sourceTree = "<group>"; };
+		A0B25EB5FFBF763B3FDDB5FB /* MethodPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MethodPickerSheet.swift; sourceTree = "<group>"; };
+		8E098C43CB617C4D9A9D3CEB /* AddMintToPaySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddMintToPaySheet.swift; sourceTree = "<group>"; };
+		4EF6A2DDF3E01D9AD046F6A6 /* ShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheet.swift; sourceTree = "<group>"; };
+		58FE153F0288464D157E231D /* CashuTokenShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuTokenShareSheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1051,6 +1065,8 @@
 				C1F100000000000000000051 /* CashuRequestFeeEstimate.swift */,
 				3EF74010D5C24BEA8B705A41 /* CashuTopUpInvoiceSheet.swift */,
 				47264B46C5444B5C829B3AEF /* PendingSendRecoveryView.swift */,
+				DF9DF917C5DB5C1687CFF789 /* UnifiedSendView.swift */,
+				8E098C43CB617C4D9A9D3CEB /* AddMintToPaySheet.swift */,
 			);
 			path = Send;
 			sourceTree = "<group>";
@@ -1153,6 +1169,11 @@
 				95F37E71D216A3F9724B9396 /* RecoveryWordGrid.swift */,
 				6D1142AA4D8CCDFC7918A36F /* DescriptionDetailRow.swift */,
 				68C7DEFE74D76867CBEB5167 /* OnchainDepositProgress.swift */,
+				FF4A751403B55827EE992B4E /* UnitSelectorSheet.swift */,
+				6CEEA9D38F9608F03A058DE3 /* MintSelectorSheet.swift */,
+				A0B25EB5FFBF763B3FDDB5FB /* MethodPickerSheet.swift */,
+				4EF6A2DDF3E01D9AD046F6A6 /* ShareSheet.swift */,
+				58FE153F0288464D157E231D /* CashuTokenShareSheet.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -1977,6 +1998,13 @@
 				8E86EDA948E17C19891EC685 /* OnchainDepositProgress.swift in Sources */,
 				C1F100000000000000000082 /* ReceiveRequestFlow.swift in Sources */,
 				110000000000000B /* SendView.swift in Sources */,
+				53FC33AE56C5798B82BE2045 /* CashuTokenShareSheet.swift in Sources */,
+				809B4EAAC349D991BD4FF385 /* ShareSheet.swift in Sources */,
+				1C6872ADFDC1E78C89D7FD30 /* AddMintToPaySheet.swift in Sources */,
+				4A8DABDF9C71412325948DFE /* MethodPickerSheet.swift in Sources */,
+				346D4BEC85E923F50B00C189 /* MintSelectorSheet.swift in Sources */,
+				74A45B35B8DFCCC1362129BA /* UnitSelectorSheet.swift in Sources */,
+				2AE43BA9D0CE43622F2702B3 /* UnifiedSendView.swift in Sources */,
 				C1F100000000000000000032 /* SendEcashFlow.swift in Sources */,
 				C1F100000000000000000062 /* SendFlow.swift in Sources */,
 				C1F100000000000000000052 /* CashuRequestFeeEstimate.swift in Sources */,
