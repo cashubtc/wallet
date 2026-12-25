@@ -465,16 +465,18 @@ private fun AuthenticatedShell(container: AppContainer) {
             )
         }
     }
-    var receiptSheetOpen by remember { mutableStateOf(false) }
     val homeBackStack by navController.currentBackStackEntryAsState()
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val homePresence = when {
-        homeBackStack?.destination?.route == Routes.HISTORY -> HomePresence.SeenElsewhere
+        // A receipt opened from History stands for History: the payment was
+        // seen there, so Home doesn't replay it on return.
+        homeBackStack?.destination?.route == Routes.HISTORY ||
+            navController.previousBackStackEntry?.destination?.route == Routes.HISTORY -> HomePresence.SeenElsewhere
+        // Any other page covers Home and holds its arrivals.
         homeBackStack?.destination?.route != Routes.HOME ||
             activeFlow != null ||
             receiveTokenDetail != null ||
             scannerTarget != null ||
-            receiptSheetOpen ||
             appLockState.isLocked ||
             appLockState.isObscured ||
             !lifecycleState.isAtLeast(Lifecycle.State.RESUMED) -> HomePresence.Covered
@@ -638,7 +640,6 @@ private fun AuthenticatedShell(container: AppContainer) {
                 openFromBehindSheet(FlowHandoffDestination.ReceiveDetail(token)) { openReceiveDetail(token) }
             },
             homeArrival = homeArrival,
-            onReceiptSheetChanged = { receiptSheetOpen = it },
             navController = navController,
             // A full-screen overlay (the scanner, the Receive claim page)
             // covers the tabs completely; keep what it hides out of reach of

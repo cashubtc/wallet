@@ -28,6 +28,9 @@ struct PendingSendRecoveryView: View {
     @State private var factsHeight: CGFloat = 0
     let onDone: () -> Void
     var onWorkingChanged: (Bool) -> Void = { _ in }
+    /// False when pushed from a receipt: the navigation bar already says
+    /// "Pending Ecash".
+    private let showsHeading: Bool
 
     private enum Activity { case idle, checking, reclaiming }
 
@@ -56,13 +59,15 @@ struct PendingSendRecoveryView: View {
         var id: String { token }
     }
 
-    init(recovery: PendingSendRecovery, onDone: @escaping () -> Void, onWorkingChanged: @escaping (Bool) -> Void = { _ in }) {
+    init(recovery: PendingSendRecovery, showsHeading: Bool = true, onDone: @escaping () -> Void,
+         onWorkingChanged: @escaping (Bool) -> Void = { _ in }) {
         _recovery = State(initialValue: recovery)
         // An unverified snapshot is checked on arrival, so it opens on the
         // spinner instead of flashing the caution it may never need.
         _activity = State(initialValue: recovery.outcome == .unverified ? .checking : .idle)
         self.onDone = onDone
         self.onWorkingChanged = onWorkingChanged
+        self.showsHeading = showsHeading
     }
 
     private var isWorking: Bool { activity != .idle }
@@ -117,10 +122,12 @@ struct PendingSendRecoveryView: View {
                     ScrollView {
                         VStack(spacing: Self.blockSpacing) {
                             VStack(spacing: 8) {
-                                Text("Pending Ecash")
-                                    .font(.title2.weight(.semibold))
-                                    .multilineTextAlignment(.center)
-                                    .accessibilityAddTraits(.isHeader)
+                                if showsHeading {
+                                    Text("Pending Ecash")
+                                        .font(.title2.weight(.semibold))
+                                        .multilineTextAlignment(.center)
+                                        .accessibilityAddTraits(.isHeader)
+                                }
                                 Text(pendingSubtitle)
                                     .font(.callout)
                                     .foregroundStyle(.secondary)
@@ -395,7 +402,7 @@ struct PendingSendRecoveryView: View {
             .frame(minHeight: 220, alignment: .top)
         } details: {
             DetailRowGroup {
-                PaymentDetailTextRow(label: "Mint", value: mintName)
+                PaymentDetailTextRow(label: "Mint", value: mintName, layout: .status)
             }
             .padding(.horizontal)
         } footer: {

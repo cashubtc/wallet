@@ -206,9 +206,10 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
 - Liquid Glass on iOS 26+ for primary interactive surfaces. Quiet fallbacks below.
 - Hairline `CanvasDivider` (0.5pt at `Color(.separator)`) where a single-canvas
   detail needs separation. Home and History activity rows use spacing alone.
-  No card stacks, no nested containers — with two narrow, documented
-  exceptions: the seed cards (The Seed Card Exception, §5) and the one grouped
-  box that holds a screen's detail rows (The Grouped-Rows Rule, §5).
+  No card stacks, no nested containers — with three narrow, documented
+  exceptions: the seed cards (The Seed Card Exception, §5), the one grouped
+  box that holds a screen's detail rows (The Grouped-Rows Rule, §5), and the
+  card for the one phone Nearby found (`nearby-pairing.md`, Discover).
 - Motion is exponential ease-out, in the 180–350ms range. Eight named animations
   carry the full vocabulary: row stagger, badge symbol-replace, chooser cascade,
   press feedback, sheet cross-fade (in-sheet flow swap), payment-received
@@ -309,10 +310,35 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   both platforms. Try Again on the failure face is quiet like the flow's other
   actions, not the white primary that Send's retry uses on iOS; Android's
   status button is the neutral fill on every flow.)*
+- *The status screen is one frame (2026-12-19).* Every face of the shared
+  status screen (`PaymentStatusView` / `PaymentStatusScreen`), and the
+  faces built in its anatomy (Couldn't Confirm Send), is the same stack at
+  the same place on the screen: the 72pt/dp icon slot, 16 below it the
+  title, 8 below that one slot at least 80pt/dp tall for the amount or the
+  message, then the rows, 228pt/dp below the icon's top. The icon's top is a
+  fixed share of the window's height (iOS 0.268, Android 0.26:
+  `PayFlowAnchor` / `PayFlowTopSpacer`), worked out in layout units, so a
+  sheet with a title bar and a full screen put the icon and the amount on
+  the same line. It used to be 16% of the space under the header, which put
+  a full screen's icon higher than a sheet's (15pt on iPhone, 57dp on
+  Android). Sheets keep their old place; full screens moved down to them. A
+  view that starts low in the window (an iPad form sheet, a part-height
+  sheet) keeps the 16%. The reviews share the scaffold, so they moved with
+  it. While a payment runs, the amount is already in the slot and the rows
+  are up; landing changes only the icon and the title. A failure, a
+  settlement still running or a processing step puts its words in the slot
+  and lists the amount among the rows. Two text styles: the title2 /
+  titleLarge semibold title, and body / bodyLarge for the message and every
+  row (44pt/dp rows: `PaymentDetailLayout.status`, Android
+  `LocalStatusDetailRows`). Transfer's review uses the status rows too,
+  because the status screen takes them over in place. Titles carry no
+  exclamation mark: "Payment Sent", "Payment Received" on iOS, "Payment
+  sent", "Payment received" on Android.
 - Payment facts use regular footnote/bodyMedium type, secondary labels and
   primary values, in the grouped box (The Grouped-Rows Rule, §5): 12pt/dp
   vertical padding, a 44pt/48dp minimum row height, text 16pt/dp in from the
-  box's edges, and the box at the screen's content width up to 560pt/dp. At accessibility sizes,
+  box's edges, and the box at the screen's content width up to 560pt/dp. The
+  status screen's rows are in the same box, in the larger type above. At accessibility sizes,
   labels stack above full values; both platforms also adapt when an ordinary-size
   value cannot fit horizontally. Monetary values must remain readable.
 - History receipts, live incoming requests and the pay flows all use the same
@@ -330,7 +356,8 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   This screen is shown when a send attempt fails after creating a token that
   could not be reclaimed, when an unfinished or inconsistent send saga needs
   verification before sending again, or from History's "Manage pending ecash".
-  It is Send's Pending Ecash screen under a heading: "Pending Ecash" and one
+  It is Send's Pending Ecash screen under a heading (opened from a receipt it
+  is a page titled Pending Ecash, so the heading is hidden there): "Pending Ecash" and one
   secondary line explaining how to check or reclaim it, then the code on its white card, the compact
   amount, Mint and a copyable Token row (no Date since 2026-12-20: the receipt
   in History has it), with two quiet actions pinned
@@ -374,22 +401,33 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   small spinner and "Pending" under it — see **On-chain receive status**. The
   idle address itself stays as quiet as any other QR.
 
-### Unified activity detail sheets (2026-09-06)
+### Activity detail pages *(amended 2026-12-21; sheets from 2026-09-06)*
 
-History and Home activity details share native sheet presentation on iOS and
-Android, while retaining the existing payment-specific content and actions.
+History and Home activity details are pages pushed onto the tab's navigation
+stack on iOS and Android, while retaining the existing payment-specific content
+and actions. They were sheets until 2026-12-21. A receipt with a QR, rows and
+actions outgrew a sheet that sizes itself to its content, scrolling inside a
+swipe-to-dismiss sheet fought the gesture, and Details, Read more and Pending
+Ecash stacked sheets on top of it.
 
-- Every transaction and stored receive request opens a sheet over its list with
-  a centered title and drag handle. Dismiss by swipe, native accessibility escape,
-  or Android Back. No redundant top-left close X.
+- Every transaction and stored receive request pushes a page on the app canvas
+  with a centered inline title, the system back button and edge swipe (Android:
+  the back arrow, system Back and predictive Back). No drag handle, scrim or
+  backdrop blur. The tab bar (Android: the bottom bar) stays visible and in
+  place on receipt pages and on every other pushed page, on both platforms;
+  only the Restore flow hides it. Tapping the tab a page came from goes
+  back to that tab's main screen, on both platforms.
 - Keep one trailing header control for shareable artifacts. Live on-chain and
   reusable Lightning requests use a menu containing Share and New address/invoice;
   one-shot invoices and receipts show Share directly. QR context-menu Copy/Share
   and the visible Copy button remain.
-- Live incoming Lightning invoices, reusable offers and Bitcoin addresses fit
-  their content from both Receive and History, with a visible drag handle and
-  no close/back-to-input control. Amount entry and payment completion keep their
-  full-height flow presentation. Long request content remains scrollable.
+- Live incoming Lightning invoices, reusable offers, Bitcoin addresses and
+  Cashu Requests opened from History or Home push as pages showing the same live
+  request (QR, rows, Copy, menu); the stored quote is resolved before the push,
+  so the page never opens blank. From the Receive button they stay sheets that
+  fit their content, with a visible drag handle and no close/back-to-input
+  control. Amount entry and payment completion keep their full-height flow
+  presentation. Long request content remains scrollable.
 - History reopens the exact stored quote, preserving its mint and unit for edits.
   Missing quotes and settled one-shot payments fall back to receipts. Receipt QR
   rendering remains necessary for outgoing payments, pending sent ecash, and
@@ -398,6 +436,9 @@ Android, while retaining the existing payment-specific content and actions.
 - Keep QR codes immediately visible in their original position above the amount.
   Preserve adaptive QR sizing, compact amounts beside a QR, normal receipt amounts,
   and the existing rows and spacing. No QR disclosure or collapse animation.
+  A receipt page never shrinks its QR to fit the screen; the rows scroll
+  instead. On a white page in light mode the white QR card takes a one-pixel
+  separator outline so it keeps its edge.
 - Preserve the green check for completed receipts and red cross for failed
   receipts, plus the lifecycle text. Reusable requests retain their stored payments,
   visible total received, and live QR after receiving payments.
@@ -406,12 +447,17 @@ Android, while retaining the existing payment-specific content and actions.
 - Preserve pending outbound invoice/address QR and copy/share availability,
   settled ecash Copy, explorer/proof references, and manual token status checks.
   Settled one-shot codes retire as before.
-- Unclaimed incoming ecash opens the shared sheet with Receive to enter the
-  claim flow. Keep action footers visible while long detail content scrolls.
+- Unclaimed incoming ecash opens its receipt page with Receive to enter the
+  claim flow. Action buttons are pinned at the bottom of the page and the
+  content scrolls above them.
+- Pending sent ecash keeps Copy as its only button. **Manage pending ecash** is
+  a chevron row in the detail box directly above Details, styled like Details,
+  because it opens a page rather than acting in place. That page is titled
+  **Pending Ecash** and hides the screen's own Pending Ecash heading.
 - **Details sheet** *(added 2026-10-02)*. Every transaction and receive-request receipt ends with a
   quiet **Details ›** row (secondary label, trailing chevron, no value) that
-  opens a nested full-height sheet — the Description "Read more" precedent, so
-  the content-fit receipt never pushes. It holds the identifiers support and
+  pushes the **Details** page onto the same stack, as the Description "Read
+  more" reader does *(pages since 2026-12-21; a nested sheet before)*. It holds the identifiers support and
   developers need, in fixed sections: **Transaction** (ID, Method, Direction,
   Status, Status detail while pending, Date with seconds, Amount, Fee, Mint URL,
   Saga ID), **Quote** when the row has one (Quote ID, Type, Request, State, then
@@ -423,9 +469,9 @@ Android, while retaining the existing payment-specific content and actions.
   omit the CDK ID. **Copy all** copies the sections as plain `Label: value` text
   with untruncated values and ISO 8601 UTC dates, for pasting into a support
   request. Details read local CDK snapshots only (no network), and never show a
-  quote's NUT-20 secret key or a spendable token. iOS closes with Done in the
-  navigation bar; Android with a bottom Done, like its description reader.
-  Transaction fields update while the sheet is open, including completion,
+  quote's NUT-20 secret key or a spendable token. It closes with Back on both
+  platforms; Done is gone, since Back does its job.
+  Transaction fields update while the page is open, including completion,
   fees, and proof; cached quotes never replace the current transaction.
   Receive-request Details retains the artifact's ID and method in **Request**,
   reads its local **Quote** counters, and lists each linked payment's ID, amount,
@@ -474,7 +520,7 @@ as a tinted background.
   default-mint indicator dot; the `checkmark.seal.fill` "N payments received"
   status and `checkmark.circle.fill` toast inside `CashuRequestDetailView`; the
   64pt `checkmark.circle.fill` success icon on `PaymentStatusView`; and the same
-  64pt completed check on the transaction detail sheet (`TransactionDetailView`).
+  64pt completed check on the transaction detail page (`TransactionDetailView`).
   The Nearby emoji check's "Matched" check takes the status screen's success
   check and its entrance (2026-12-19) but **not its green**: nothing has been
   paid yet, so it is drawn in ink (`.primary` on iOS, `onSurface` with the mark
@@ -495,7 +541,7 @@ as a tinted background.
   have no orange clock, pulse, or waiting label (the on-chain Status row is a
   plain monochrome row value). It does **not**
   appear on a transaction *row* — a pending row is the muted `.secondary` amount
-  alone (amended 2026-06-01) — nor on the transaction detail sheet, whose pending
+  alone (amended 2026-06-01) — nor on the transaction detail page, whose pending
   state is a monochrome "Pending" `Status` row (2026-07-05(c)). When used as a
   background it lives at `.opacity(0.1)` — the quiet-pending principle made visual.
 - **Error Red** (`Color.red`, ≈ `#FF3B30` / `#FF453A`): the `.failed` status
@@ -551,17 +597,14 @@ receipt in the fiat slot, with a `.success` haptic for background receipts.
 2026-07-05(b) removal of the green check from `PaymentStatusView` and the detail
 sheet was **reverted**. `PaymentStatusView` success keeps its 64pt green
 `checkmark.circle.fill` (`.symbolEffect(.bounce)`) above the large amount hero.
-The amount is not repeated in the detail rows. The detail sheet regains a green check too, but as the
+The amount is not repeated in the detail rows. The detail page regains a green check too, but as the
 **large** 64pt one (below); only the small worded "✓ Received" badge stays retired.
 `CashuRequestDetailView` omits the payment-count seal and shows Total received
 while retaining the request QR and stored payment records.
 
-The detail sheet (`TransactionDetailView`) is a **hero state slot above a crisp
-`.primary` amount hero**. A completed transaction opens as a compact native
-receipt sheet over its activity list, with no explicit close control; swipe or
-tap the scrim to dismiss. The presenting canvas takes a restrained 2–2.5pt blur
-beneath the native dimming scrim. Pending, failed, expired, QR, and claim/check states
-retain the large detail workspace. The slot resolves by state: an **actionable request**
+The detail page (`TransactionDetailView`) is a **hero state slot above a crisp
+`.primary` amount hero**. Every transaction opens as a pushed receipt page (see
+**Activity detail pages**), and Back returns to its list. The slot resolves by state: an **actionable request**
 shows its QR (unclaimed outgoing token — gated on `status == .pending` since the
 token string is retained after claim — or a pending invoice); a **completed**
 transaction, including a payment to a reusable BOLT12 offer, shows the 64pt green
@@ -771,17 +814,14 @@ receipt in the fiat slot, with a `.success` haptic for background receipts.
 2026-07-05(b) removal of the green check from `PaymentStatusView` and the detail
 sheet was **reverted**. `PaymentStatusView` success keeps its 64pt green
 `checkmark.circle.fill` (`.symbolEffect(.bounce)`) above the large amount hero.
-The amount is not repeated in the detail rows. The detail sheet regains a green check too, but as the
+The amount is not repeated in the detail rows. The detail page regains a green check too, but as the
 **large** 64pt one (below); only the small worded "✓ Received" badge stays retired.
 `CashuRequestDetailView` omits the payment-count seal and shows Total received
 while retaining the request QR and stored payment records.
 
-The detail sheet (`TransactionDetailView`) is a **hero state slot above a crisp
-`.primary` amount hero**. A completed transaction opens as a compact native
-receipt sheet over its activity list, with no explicit close control; swipe or
-tap the scrim to dismiss. The presenting canvas takes a restrained 2–2.5pt blur
-beneath the native dimming scrim. Pending, failed, expired, QR, and claim/check states
-retain the large detail workspace. The slot resolves by state: an **actionable request**
+The detail page (`TransactionDetailView`) is a **hero state slot above a crisp
+`.primary` amount hero**. Every transaction opens as a pushed receipt page (see
+**Activity detail pages**), and Back returns to its list. The slot resolves by state: an **actionable request**
 shows its QR (unclaimed outgoing token — gated on `status == .pending` since the
 token string is retained after claim — or a pending invoice); a **completed**
 transaction, including a payment to a reusable BOLT12 offer, shows the 64pt green
@@ -1088,7 +1128,9 @@ right tool for the job.
   Receive, Copy, Restore, etc. *(2026-10-18: a payment's commit is no longer
   the white primary. Send's "Pay {amount} sat", the Cashu request's Pay and
   Transfer's "Transfer {amount}" use the quiet `.flatSheetSecondaryButton()`,
-  as Android's neutral `PrimaryButton` fill already did.)* *(2026-12-10: a
+  as Android's neutral `PrimaryButton` fill already did. Nearby's "Pay {name}"
+  on the discover card is `glassButton()`: it connects, and the commit comes
+  on the screens after it.)* *(2026-12-10: a
   Settings page's main action is plain `glassButton()`, like the others there;
   Lightning address "Try setup again" dropped its `prominent:` inverted-ink
   fill. `prominent:` stays on the Lightning address Share under the QR.)*
@@ -1288,7 +1330,7 @@ section. Defined in `HistoryView.swift` → `cashuRequestRow(request:, staggerIn
   the same across all states; the badge carries status.
 - **Subtitle**: `formatRelativeDate(request.createdAt)`, `.caption`,
   `.secondary` — matches transaction rows exactly. Payment counts
-  ("3 payments received") are not surfaced on the row or detail sheet;
+  ("3 payments received") are not surfaced on the row or detail page;
   `CashuRequestDetailView` shows Total received instead.
 - **Trailing amount** (`.body` medium primary with a `.subheadline` regular
   conversion, matching every other amount):
@@ -1405,8 +1447,9 @@ Presentation styles:
   actions (remove mint, sign out). Never a custom alert sheet.
 - **Sheet background (carve-out, 2026-06-29)**: full-screen `.large` flows and
   `.fullScreenCover`s pin to the flat canvas via `canvasSheetBackground()` so they
-  read seamless with home. Compact bottom-sheet pickers, choosers, and History
-  receipts retain the shared elevated compact-sheet surface in both themes.
+  read seamless with home. Compact bottom-sheet pickers and choosers retain the
+  shared elevated compact-sheet surface in both themes. History receipts are
+  pages on the flat canvas *(since 2026-12-21)*.
 - **Send with an empty wallet (2026-12-15)**: the sheet uses the shape of
   Home's "No Activity Yet" empty state: the ecash note icon from the Ecash
   rows, "Nothing to Send Yet", one line, then Receive as the quiet filled
@@ -1420,11 +1463,10 @@ Presentation styles:
 The signature surface of the NUT-18 receive flow.
 `ios/CashuWallet/Views/Receive/CashuRequestDetailView.swift`. The view runs in two
 contexts: full-screen when `UnifiedReceiveView` mints a fresh request, or —
-from History — presented as its **own bottom `.sheet`** (each wrapped in a
-`NavigationStack` at the call site for its toolbar).
-**Detail surfaces are always bottom sheets, never pushed** — tapping any
-History item or completed Home transaction slides up the same way, so the two
-never diverge into a push vs. sheet split. The same content scales to both
+from History — pushed as a page on History's navigation stack.
+**Detail surfaces are always pushed pages, never sheets** *(reversed
+2026-12-21)* — tapping any History item or Home transaction pushes the same
+way, so the two never diverge into a push vs. sheet split. The same content scales to both
 contexts.
 
 - **QR**: 280×280 `QRCodeView(content:, showControls: false, staticOnly: true)`
@@ -1465,16 +1507,46 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
 - **Delivery notice** (Nostr key unavailable): first, under the code it is
   about, in the detail rows' note style (`noticeFollowsDetailRows`): no glyph,
   the title in the caution ink, the message secondary.
-- **Nearby**, only when Nearby receive is offered and the phone can be seen:
-  a centred status line, the breathing dot and "Visible nearby", in footnote
-  secondary. Once a payer connects their name takes the line ("Quiet Otter
-  connected", or "Sender connected" with no name), the dot holds still, and
-  VoiceOver announces it. Then a "Nearby name" row with your name as payers
-  see it, which opens the name sheet; it loses its pencil while a payer is
-  connected, so the name can't change under them. Without permission or with
-  Bluetooth off the status line goes, and one "Nearby" row says "Allow
-  Bluetooth" or "Turn on Bluetooth" with a `chevron.right`, doing what the old
-  pill did.
+- **Nearby**, only when Nearby receive is offered: the radar
+  (`NearbyReceiveRadar`): one centred footnote line with the pay screen's
+  radar (`NearbyReceiveRings`) to its left at the line's height (18 pt,
+  scaled with the text), two hairline rings with you as an ink dot at the
+  centre. Visible, a ring of ink
+  leaves you every 1.3 s (two rings, each 2.6 s, half a period apart) and the
+  line reads "Visible nearby as" your name, the name in primary semibold.
+  Each ring spreads on a cubic ease-out, fades in over the first 8% of its run
+  and fades as (1 − t)², so it grows out of you and is gone before it slows
+  by the outer ring; the first leaves you as you turn visible.
+  Once a payer connects the rings rest, the payer shows as a smaller dot on
+  the outer ring, their name takes the line ("Quiet Otter connected",
+  or "Sender connected" with no name), and VoiceOver announces it. Then a "Nearby name"
+  row with your name as payers see it, which opens the name sheet; it loses
+  its pencil while a payer is connected, so the name can't change under them.
+  Without permission or with Bluetooth off the rings and your dot dim and
+  hold still, the line reads "Nearby is off." and then the fix, underlined in
+  primary ("Allow Bluetooth", "Turn on Bluetooth", or "Open Settings" once
+  permission was refused), and the field and line are one button; the name
+  row goes. The button is 44 pt tall: the line's room runs up into the gap
+  under the QR, so the page is laid out as if it weren't. Under Reduce Motion
+  the rings never run.
+  *(2026-12-20: replaces the status line and the setup row. A row whose value
+  read "Allow Bluetooth" looked like a permission already granted, and when
+  Bluetooth was missing the status line simply disappeared, so nothing said
+  Nearby was not working. The radar says the state in words and shows it in
+  the picture.)*
+  *(2026-12-21: the picture was a field of dots with your monogram; it is now
+  the pay radar's own rings. A dot grid with people on it is how Cash App
+  draws Nearby payments, and borrowing the radar makes the request and pay
+  screens two ends of one thing. The pay radar sweeps because the payer is
+  looking; these rings go out because you are being found.)*
+  *(2026-12-22: the rings sit to the left of the line on every phone, at the
+  line's height, instead of at 84 pt over it. The big radar cost the QR its
+  size, and the QR is what the page is for. The usual page keeps the code at
+  its full size whatever Nearby is doing; a description, a total or an error
+  still takes from it, as any row does. The dots keep a floor so they stay
+  visible, and your halo stays inside the inner ring. The payer's slow ping
+  went: at this size it ran over your own dot, and stillness says "found"
+  better than another loop.)*
 - **The request**: Amount (the amount, or "Set an amount" while any amount
   is accepted), Mint (its name, its host, or "Choose a mint" while any mint
   is), Unit, then Description and Total received when there
@@ -1493,8 +1565,11 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   opens or closes (`reflow`), uncovered from its top edge in step with the
   rows below moving (`AnyTransition.inspectorReveal`). Nothing slides in from
   a side, and the page never jumps.
-- The Nearby status line cross-fades in place on `crossFade` when a payer
-  connects or leaves.
+- The Nearby line is one view in every state, so it changes in place: the old
+  words blur out in 0.1 s, the new ones come into focus over `crossFade`, and
+  the rings move with them to the line's new centre. Android fades through
+  (`fadeThrough`). Two lines are never read at once. Under Reduce Motion
+  nothing slides: the old line fades out, then the new one in, rings and all.
 - New Request cross-fades the code on the same white card; the card never
   dims.
 - The page appears in place: changes animate only once it is up, so Nearby
@@ -1767,7 +1842,8 @@ Android (each row one child, so the lines fall between them). It holds the rows 
 Cashu, Lightning, BOLT12 and Bitcoin request pages, History receipts and their
 Details sheet, the Send, Cashu Request and scanner pay confirms, the sent
 token, Receive Ecash, Transfer's review, pending ecash, the payment status
-screens and Nearby's pay face. The Mint detail page keeps its own sectioned
+screens and Nearby's pay face. Nearby's discover list is people to choose
+from, not facts, so its rows stay bare. The Mint detail page keeps its own sectioned
 list, and the Estimated fee line over an any-amount keypad (the scanner's on
 iOS, the pay face's on Android) stays a bare row: it belongs to the amount
 being typed, not to a block of facts.
@@ -2128,6 +2204,10 @@ code must be).
    instances never re-stage; Reduce Motion collapses the stage to today's
    single flat fade. The ≤8pt settle-rise is a *settle*, not a directional
    slide — it does not extend the chooser cascade's direction monopoly (#3).
+   *Amended 2026-12-19:* on the morph (mounted while processing) the amount
+   and the receipt rows are already up, so the payment landing changes only
+   the glyph and the title; nothing fades in under them. The staged entrance
+   above is unchanged.
 7. **Active progress** — a native progress indicator represents work actually
    in flight, such as adding a detected payment to the wallet. Idle QR screens
    have no repeating waiting animation. A background poll or status check is

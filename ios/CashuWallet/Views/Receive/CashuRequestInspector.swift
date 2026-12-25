@@ -117,13 +117,14 @@ enum CashuRequestInspectorRows {
 /// LE, not started), and then the page shows nothing for Nearby.
 struct NearbyReceiveRowModel: Equatable {
     enum Face: Equatable {
-        /// Visible to payers: the breathing dot, "Visible nearby", and a
-        /// name that can be edited.
+        /// Visible to payers: the radar's rings spread, "Visible nearby as"
+        /// your name, and a name that can be edited.
         case visible
-        /// A payer has connected: their name takes the status line, the dot
-        /// holds still and the name can't be edited.
+        /// A payer has connected: their name takes the radar's line, the
+        /// dots hold still and the name can't be edited.
         case connected
-        /// Bluetooth needs permission, or is off: the setup prompt.
+        /// Bluetooth needs permission, or is off: the radar is dim and asks
+        /// for it.
         case needsPermission
         case bluetoothOff
     }
@@ -190,7 +191,8 @@ extension AnyTransition {
 }
 
 /// Covers a view from its bottom edge up: at 0 nothing shows, at 1 all of it.
-/// The view keeps its size, so its text never squashes.
+/// The view keeps its size, so its text never squashes. The room over
+/// it is never covered: Nearby's line reaches up into the gap above its frame.
 private struct InspectorRevealMask: ViewModifier, Animatable {
     var progress: CGFloat
 
@@ -201,7 +203,11 @@ private struct InspectorRevealMask: ViewModifier, Animatable {
 
     func body(content: Content) -> some View {
         content.mask(alignment: .top) {
-            Rectangle().scaleEffect(x: 1, y: max(progress, 0.0001), anchor: .top)
+            Rectangle()
+                .scaleEffect(x: 1, y: max(progress, 0.0001), anchor: .top)
+                .overlay(alignment: .top) {
+                    Rectangle().frame(height: 44).offset(y: -44)
+                }
         }
     }
 }
@@ -273,22 +279,25 @@ struct CashuRequestInspectorDetails: View {
                 .transition(reveal)
             }
 
-            // "Visible nearby" over the box; the setup prompt has no line.
-            if let nearby, !nearby.isSetup {
-                NearbyReceiveStatusLine(model: nearby)
-                    .padding(.bottom, 6)
-                    .transition(reveal)
+            // Nearby's radar over the box: whether payers can see this phone,
+            // and the way to fix it when they can't.
+            if let nearby {
+                NearbyReceiveRadar(
+                    model: nearby,
+                    permissionDenied: nearbyPermissionDenied,
+                    onPermissionAction: onNearbyPermission
+                )
+                .transition(reveal)
             }
 
-            // One box: Nearby's row first, then the request's facts and Details.
+            // One box: Nearby's name first while payers can see it, then the
+            // request's facts and Details.
             DetailRowGroup {
-                if let nearby {
+                if let nearby, !nearby.isSetup {
                     NearbyReceiveRow(
                         model: nearby,
-                        permissionDenied: nearbyPermissionDenied,
                         onWillEditName: onWillEditNearbyName,
-                        onRename: onRenameNearby,
-                        onPermissionAction: onNearbyPermission
+                        onRename: onRenameNearby
                     )
                     .transition(reveal)
                 }
@@ -367,16 +376,21 @@ struct CashuRequestInspectorLayout<QR: View, Details: View, Footer: View>: View 
     @ViewBuilder let footer: () -> Footer
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isActivityPage) private var isActivityPage
     @State private var detailsHeight: CGFloat = 0
     @State private var footerHeight: CGFloat = 0
 
     var body: some View {
         GeometryReader { geometry in
-            let size = CashuRequestPageMetrics.qrSize(
-                width: geometry.size.width,
-                height: geometry.size.height - footerHeight,
-                detailsHeight: detailsHeight
-            )
+            // Pushed from History the QR keeps its full size and the rows
+            // scroll; only Receive's own page gives up QR height.
+            let size = isActivityPage
+                ? min(CashuRequestPageMetrics.maxQR, geometry.size.width - 64)
+                : CashuRequestPageMetrics.qrSize(
+                    width: geometry.size.width,
+                    height: geometry.size.height - footerHeight,
+                    detailsHeight: detailsHeight
+                )
             if #available(iOS 26, *) {
                 scroll(qrSize: size)
                     .scrollEdgeEffectStyle(.soft, for: .bottom)

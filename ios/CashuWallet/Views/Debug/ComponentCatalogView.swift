@@ -23,6 +23,7 @@ struct ComponentCatalogView: View {
     enum Page {
         case matrix, variants, activity, history, onchainStatus, transfer, awaitingMint, paymentFailed
         case sendRecovery(SendRecoveryCatalog.Variant)
+        case statusHost(StatusHostCatalog.Host, StatusHostCatalog.Face)
         case receiveEcash(CatalogData), receiveEcashRetry, transferAmount, historyRows(CatalogData), tabs(MainTabView.Tab), tabsWorst
         case app(MainTabView.Tab, CatalogData), mintDetail(CatalogData), mintPicker(CatalogData), notices(CatalogData)
         case nearby(String)
@@ -53,6 +54,10 @@ struct ComponentCatalogView: View {
             case "send-recovery-claimed": self = .sendRecovery(.claimed)
             case "send-recovery-returned": self = .sendRecovery(.returned)
             case "send-recovery-sheet": self = .sendRecovery(.sheet)
+            case "status-sheet": self = .statusHost(.sheet, .sent)
+            case "status-sheet-processing": self = .statusHost(.sheet, .processing)
+            case "status-sheet-failed": self = .statusHost(.sheet, .failed)
+            case "status-full": self = .statusHost(.full, .received)
             case "mint-detail": self = .mintDetail(.demo)
             case "mint-detail-worst": self = .mintDetail(.worst)
             case "mint-picker": self = .mintPicker(.demo)
@@ -86,7 +91,7 @@ struct ComponentCatalogView: View {
         var fillsScreen: Bool {
             switch self {
             case .awaitingMint, .paymentFailed, .sendRecovery, .receiveEcash, .receiveEcashRetry, .tabs, .tabsWorst,
-                 .app, .mintDetail, .mintPicker, .notices, .nearby, .cashuRequest: return true
+                 .app, .mintDetail, .mintPicker, .notices, .nearby, .cashuRequest, .statusHost: return true
             default: return false
             }
         }
@@ -143,8 +148,14 @@ struct ComponentCatalogView: View {
                 NearbyCatalogView(variant: variant)
             case .cashuRequest(let variant):
                 CashuRequestCatalogView(variant: variant)
+            case .statusHost(let host, let face):
+                StatusHostCatalog(host: host, face: face)
             }
-            Spacer(minLength: 0)
+            // Nearby's page reaches the bottom edge, as in its sheet; the spacer
+            // and the gap before it would lift it.
+            if case .nearby = page {} else {
+                Spacer(minLength: 0)
+            }
         }
         // The status faces fill the screen; page padding would inset them.
         .padding(page.fillsScreen ? 0 : 16)
@@ -306,6 +317,74 @@ private struct MintTransferCatalog: View {
                 MintTransferView.catalogAmount = typedAmount
                 showsTransfer = true
             }
+    }
+}
+
+/// The status screen in the two hosts it lives in: a sheet under a title bar,
+/// and a full screen with only a close button. The icon and the amount should
+/// sit on the same line in both (`PayFlowAnchor`).
+struct StatusHostCatalog: View {
+    enum Host { case sheet, full }
+    enum Face { case sent, received, processing, failed }
+
+    let host: Host
+    let face: Face
+
+    var body: some View {
+        switch host {
+        case .sheet:
+            Color.clear
+                .sheet(isPresented: .constant(true)) {
+                    NavigationStack {
+                        status
+                            .navigationTitle("Send")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbarBackground(.hidden, for: .navigationBar)
+                    }
+                    .canvasSheetBackground()
+                }
+        case .full:
+            Color.clear
+                .fullScreenCover(isPresented: .constant(true)) {
+                    NavigationStack {
+                        status
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbarBackground(.hidden, for: .navigationBar)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarLeading) {
+                                    SheetCloseButton(action: {})
+                                }
+                            }
+                    }
+                }
+        }
+    }
+
+    private var status: some View {
+        PaymentStatusView(
+            details: face == .received
+                ? [
+                    .init(label: "Amount", isAmount: true, value: "2,100 sat"),
+                    .init(label: "Mint", value: "Testnut mint"),
+                ]
+                : [
+                    .init(label: "To", value: "Coffee Cart"),
+                    .init(label: "Amount", isAmount: true, value: "2,100 sat"),
+                    .init(label: "Mint", value: "Testnut mint"),
+                    .init(label: "Network fee", value: "2 sat"),
+                ],
+            phase: {
+                switch face {
+                case .sent, .received: return .success
+                case .processing: return .processing
+                case .failed: return .failure(message: "The mint couldn't pay this invoice. Your 2,100 sat is back in your wallet.")
+                }
+            }(),
+            successTitle: face == .received ? "Payment Received" : "Payment Sent",
+            fundsReturned: face == .failed,
+            onDone: {},
+            onRetry: {}
+        )
     }
 }
 
@@ -504,57 +583,61 @@ private struct ActivityDetailCatalog: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
-            Text("Activity details").font(.title)
-            if ProcessInfo.processInfo.environment["UITEST_DETAILS_UPDATES"] == "1" {
-                Button("Updating payment") { showUpdatingDetails = true }
-                    .accessibilityIdentifier("updating-payment")
-            }
-            ForEach(transactions.filter { !historyRows || ["sent-lightning", "failed-lightning"].contains($0.id) }) { transaction in
-                if historyRows {
-                    HistoryTransactionRow(transaction: transaction, timestamp: "Today", amountAccessibilityText: "2,100 sat") {
-                        selectedTransaction = transaction
-                    }
-                    .accessibilityIdentifier(transaction.id)
-                } else {
-                    // Titled as History titles it, so a transfer names its mint.
-                    Button(transaction.displayTitle(mints: walletManager.mints)) { selectedTransaction = transaction }
+        // Receipts push as pages, as they do from Home and History.
+        NavigationStack {
+            VStack(spacing: 16) {
+                Text("Activity details").font(.title)
+                if ProcessInfo.processInfo.environment["UITEST_DETAILS_UPDATES"] == "1" {
+                    Button("Updating payment") { showUpdatingDetails = true }
+                        .accessibilityIdentifier("updating-payment")
+                }
+                ForEach(transactions.filter { !historyRows || ["sent-lightning", "failed-lightning"].contains($0.id) }) { transaction in
+                    if historyRows {
+                        HistoryTransactionRow(transaction: transaction, timestamp: "Today", amountAccessibilityText: "2,100 sat") {
+                            selectedTransaction = transaction
+                        }
                         .accessibilityIdentifier(transaction.id)
+                    } else {
+                        // Titled as History titles it, so a transfer names its mint.
+                        Button(transaction.displayTitle(mints: walletManager.mints)) { selectedTransaction = transaction }
+                            .accessibilityIdentifier(transaction.id)
+                    }
+                }
+                Button("Reusable Invoice") { openRequest(rail: .bolt12) }
+                    .accessibilityIdentifier("reusable-invoice")
+                Button("Cashu Request") { openRequest(rail: .ecash) }
+                    .accessibilityIdentifier("cashu-request")
+                Button("Cashu Request, received") { openRequest(rail: .ecash, paid: true) }
+                    .accessibilityIdentifier("cashu-request-received")
+                Button("Cashu Request, USD") { openRequest(rail: .ecash, paid: true, unit: "usd") }
+                    .accessibilityIdentifier("cashu-request-usd")
+            }
+            .sheet(isPresented: $showUpdatingDetails) { TechnicalDetailsUpdateCatalog() }
+            .navigationDestination(item: $selectedTransaction.pushed()) { pushed in
+                let transaction = pushed.value
+                if ProcessInfo.processInfo.environment["UITEST_RECEIVE_QUOTE"] == "1", transaction.isUnfundedAddress {
+                    ReceiveLightningView(quote: MintQuoteInfo(
+                        id: transaction.id, request: transaction.invoice ?? "", amount: nil, isAmountless: true,
+                        paymentMethod: .onchain, state: .pending, expiry: nil, createdAt: date,
+                        unit: "sat", mintURL: "https://mint.example", updatedAt: date
+                    ), pushed: true)
+                } else {
+                    TransactionDetailView(transaction: transaction)
                 }
             }
-            Button("Reusable Invoice") { openRequest(rail: .bolt12) }
-                .accessibilityIdentifier("reusable-invoice")
-            Button("Cashu Request") { openRequest(rail: .ecash) }
-                .accessibilityIdentifier("cashu-request")
-            Button("Cashu Request, received") { openRequest(rail: .ecash, paid: true) }
-                .accessibilityIdentifier("cashu-request-received")
-            Button("Cashu Request, USD") { openRequest(rail: .ecash, paid: true, unit: "usd") }
-                .accessibilityIdentifier("cashu-request-usd")
-        }
-        .sheet(isPresented: $showUpdatingDetails) { TechnicalDetailsUpdateCatalog() }
-        .sheet(item: $selectedTransaction) { transaction in
-            if ProcessInfo.processInfo.environment["UITEST_RECEIVE_QUOTE"] == "1", transaction.isUnfundedAddress {
-                ReceiveLightningView(quote: MintQuoteInfo(
-                    id: transaction.id, request: transaction.invoice ?? "", amount: nil, isAmountless: true,
-                    paymentMethod: .onchain, state: .pending, expiry: nil, createdAt: date,
-                    unit: "sat", mintURL: "https://mint.example", updatedAt: date
-                ))
-            } else {
-                TransactionDetailView(transaction: transaction)
-            }
-        }
-        .sheet(item: $selectedRequest) { CashuRequestReceiptView(request: $0) }
-        .onAppear {
-            if IntegrationTestConfig.isEnabled {
-                SettingsManager.shared.useBitcoinSymbol = true
-                if ProcessInfo.processInfo.environment["UITEST_REQUEST_CURRENCY_EDITS"] == "1" {
-                    SettingsManager.shared.enablePaymentRequests = true
-                    walletManager.initializeNostrKeypairLocally(mnemonic: IntegrationTestConfig.seedMnemonic)
-                    walletManager.mints = [
-                        MintInfo(url: "https://mint.example", name: "Multi-unit mint", isActive: true,
-                                 balance: 0, units: ["sat", "usd"], mintUnits: ["sat", "usd"]),
-                        MintInfo(url: "https://sat.example", name: "Sat mint", isActive: false, balance: 0),
-                    ]
+            .navigationDestination(item: $selectedRequest) { CashuRequestReceiptView(request: $0) }
+            .onAppear {
+                if IntegrationTestConfig.isEnabled {
+                    SettingsManager.shared.useBitcoinSymbol = true
+                    if ProcessInfo.processInfo.environment["UITEST_REQUEST_CURRENCY_EDITS"] == "1" {
+                        SettingsManager.shared.enablePaymentRequests = true
+                        walletManager.initializeNostrKeypairLocally(mnemonic: IntegrationTestConfig.seedMnemonic)
+                        walletManager.mints = [
+                            MintInfo(url: "https://mint.example", name: "Multi-unit mint", isActive: true,
+                                     balance: 0, units: ["sat", "usd"], mintUnits: ["sat", "usd"]),
+                            MintInfo(url: "https://sat.example", name: "Sat mint", isActive: false, balance: 0),
+                        ]
+                    }
                 }
             }
         }

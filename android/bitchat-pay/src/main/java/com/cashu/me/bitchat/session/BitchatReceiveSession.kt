@@ -63,6 +63,10 @@ class BitchatReceiveSession(
     private val controlRetryDelayMs: Long = 350L,
     /** A check whose payer has stopped re-sending STARTED for this long is abandoned. */
     private val verifyIdleTimeoutMs: Long = 10_000L,
+    /** Maximum age of an established Noise session when starting an emoji check. */
+    private val maxVerifySessionAgeMs: Long = DEFAULT_MAX_VERIFY_SESSION_AGE_MS,
+    /** Maximum idle time for responder Noise sessions that have not started an active payment. */
+    private val idleUnselectedSessionMs: Long = DEFAULT_IDLE_UNSELECTED_SESSION_MS,
     private val clockMs: () -> Long = System::currentTimeMillis,
 ) {
     private data class ActiveRequest(
@@ -70,6 +74,17 @@ class BitchatReceiveSession(
         val encodedRequest: String,
         val unit: String,
     )
+
+    private class SelectedSession(
+        val handshakeHash: ByteArray,
+        val requestId: String,
+        val selectedAtMs: Long,
+        val sasCommit: ByteArray?,
+        val receiverNonce: ByteArray?,
+    ) {
+        /** Last SELECT on this session. A payer repeats it to check that this phone still listens. */
+        @Volatile var lastSelectAtMs: Long = selectedAtMs
+    }
 
     private val mutableState = MutableStateFlow(
         BitchatReceiveState(
@@ -82,6 +97,7 @@ class BitchatReceiveSession(
 
     private val inFlightTokens = ConcurrentHashMap.newKeySet<String>()
     private val settledReceipts = ConcurrentHashMap<String, CashuPaymentReceiptPayload>()
+    private val selectedSessions = ConcurrentHashMap<String, SelectedSession>()
     private var scope: CoroutineScope? = null
     private var broadcastJob: Job? = null
     private var controlSender: RetryingPacketSender? = null
@@ -98,7 +114,7 @@ class BitchatReceiveSession(
     private val processingSlot = AtomicBoolean(false)
     private val processing: Boolean get() = processingSlot.get()
 
-    private val router = MeshPacketRouter(
+    private val router: MeshPacketRouter = MeshPacketRouter(
         identity = identity,
         transport = transport,
         callbacks = object : MeshRouterCallbacks {
@@ -111,13 +127,14 @@ class BitchatReceiveSession(
             }
 
             override fun onNoiseEstablished(peerId: String, remoteStaticPublicKey: ByteArray) {
-                // Do not mark Connected or leak an offer on bare Noise mesh establishment:
+                // Do not mark Connected or send an offer on bare Noise mesh establishment:
                 // non-Cashu Bitchat chat peers routinely complete Noise XX handshakes
                 // over BLE without ever intending to pay this request. Wait for an
                 // explicit CASHU_PAYMENT_SELECT targeting our active requestId.
             }
 
             override fun onPeerLeft(peerId: String) {
+                selectedSessions.remove(peerId.lowercase())
                 val req = activeRequest ?: return
                 if (processing) return
                 val wasChecking = verifyingPeerId?.equals(peerId, ignoreCase = true) == true
@@ -136,6 +153,10 @@ class BitchatReceiveSession(
             override fun onPeerAnnounced(peer: VerifiedPeerInfo) {
                 // The sender's announcement can land after the handshake: name
                 // the connected sender then, but only for the key it proved.
+                val authSigning = router.authenticatedSigningKey(peer.peerId)
+                if (authSigning != null && !authSigning.contentEquals(peer.signingPublicKey)) {
+                    return
+                }
                 mutableState.update { current ->
                     if ((current.phase == BitchatReceivePhase.Connected || current.phase == BitchatReceivePhase.Verifying) &&
                         current.senderPeerId == peer.peerId &&
@@ -160,15 +181,53 @@ class BitchatReceiveSession(
                 handleBluetoothDisabled()
             }
         },
+        maxActiveNoiseSessions = MAX_RESPONDER_SESSIONS,
+        isProtectedNoisePeer = { peerId -> isProtectedPaymentPeer(peerId) },
         clockMs = clockMs,
     )
 
+    private fun isProtectedPaymentPeer(peerId: String): Boolean {
+        val normalized = peerId.lowercase()
+        if (verifyingPeerId?.equals(normalized, ignoreCase = true) == true) return true
+        val current = mutableState.value
+        if (processing && current.senderPeerId?.equals(normalized, ignoreCase = true) == true) return true
+        val activeReqId = activeRequest?.requestId ?: return false
+        val selected = selectedSessions[normalized] ?: return false
+        return selected.requestId == activeReqId &&
+            clockMs() - selected.selectedAtMs <= maxVerifySessionAgeMs
+    }
+
+    /**
+     * A payer that selected the active request may stay quiet while it enters an amount or
+     * reviews the payment, so its session outlives the idle limit for unselected peers.
+     * This covers idle pruning only: when every slot is taken, [isProtectedPaymentPeer] still
+     * decides which session makes room, so quiet payers cannot hold all the slots.
+     */
+    private fun isWaitingPayer(peerId: String): Boolean {
+        if (isProtectedPaymentPeer(peerId)) return true
+        val activeReqId = activeRequest?.requestId ?: return false
+        val selected = selectedSessions[peerId.lowercase()] ?: return false
+        return selected.requestId == activeReqId &&
+            clockMs() - selected.lastSelectAtMs <= SELECTED_SESSION_TTL_MS
+    }
+
+    private fun pruneIdleSessions() {
+        router.pruneIdleNoiseSessions(idleUnselectedSessionMs, ::isWaitingPayer)
+    }
+
     /** The nickname [peerId] announced, if that announcement carried [noiseStaticPublicKey]. */
-    private fun announcedNickname(peerId: String, noiseStaticPublicKey: ByteArray): String? =
-        router.peerInfo(peerId)
+    private fun announcedNickname(peerId: String, noiseStaticPublicKey: ByteArray): String? {
+        val authSigning = router.authenticatedSigningKey(peerId)
+        val info = if (authSigning != null) {
+            router.peerInfoForSigningKey(peerId, BitchatHex.encode(authSigning))
+        } else {
+            router.peerInfo(peerId)
+        }
+        return info
             ?.takeIf { it.noisePublicKey.contentEquals(noiseStaticPublicKey) }
             ?.nickname
             ?.takeIf { it.isNotBlank() }
+    }
 
     fun start(
         requestId: String,
@@ -185,6 +244,9 @@ class BitchatReceiveSession(
             verifyingPeerId != null &&
             mutableState.value.phase == BitchatReceivePhase.Verifying
         if (!keepsCheck) endVerifyTracking()
+        if (previous != null && previous.requestId != requestId) {
+            selectedSessions.clear()
+        }
         activeRequest = req
         armed = true
 
@@ -213,6 +275,8 @@ class BitchatReceiveSession(
                 broadcastActiveRequest()
                 while (isActive) {
                     delay(BitchatBleConstants.REQUEST_REBROADCAST_INTERVAL_MS)
+                    pruneIdleSessions()
+                    pruneStaleSelectedSessions()
                     if (armed && !processing) {
                         router.broadcastAnnounce()
                         delay(60)
@@ -275,6 +339,7 @@ class BitchatReceiveSession(
             }
         }
         endVerifyTracking()
+        selectedSessions.remove(peerId.lowercase())
         sendStopThenReset(peerId, req.requestId, stoppedHash)
         backToBroadcasting(req)
     }
@@ -312,6 +377,7 @@ class BitchatReceiveSession(
         router.stop(sendLeave = true)
         inFlightTokens.clear()
         settledReceipts.clear()
+        selectedSessions.clear()
         if (!processing) {
             mutableState.value = BitchatReceiveState(
                 phase = BitchatReceivePhase.Inactive,
@@ -324,6 +390,7 @@ class BitchatReceiveSession(
     private fun handleBluetoothDisabled() {
         endVerifyTracking()
         armed = false
+        selectedSessions.clear()
         controlSender?.cancelAll()
         controlSender = null
         broadcastJob?.cancel()
@@ -359,7 +426,35 @@ class BitchatReceiveSession(
             NoisePayloadType.CASHU_PAYMENT_SELECT -> {
                 val select = CashuPaymentSelectPayload.decode(payload.body) ?: return
                 if (select.requestId == req.requestId && armed && !processing) {
-                    sendAuthenticatedOffer(peerId, req)
+                    val handshakeHash = router.handshakeHash(peerId) ?: return
+                    pruneIdleSessions()
+                    val peerKey = peerId.lowercase()
+                    val selected = synchronized(verifyLock) {
+                        val existing = selectedSessions[peerKey]
+                        if (existing != null &&
+                            existing.requestId == req.requestId &&
+                            existing.handshakeHash.contentEquals(handshakeHash)
+                        ) {
+                            val sameCommit = (existing.sasCommit == null && select.sasCommit == null) ||
+                                (existing.sasCommit != null &&
+                                    select.sasCommit != null &&
+                                    existing.sasCommit.contentEquals(select.sasCommit))
+                            if (!sameCommit) return
+                            existing.lastSelectAtMs = clockMs()
+                            existing
+                        } else {
+                            val commit = select.sasCommit?.copyOf()
+                            val receiverNonce = if (commit != null) NearbyEmojiCode.generateNonce() else null
+                            SelectedSession(
+                                handshakeHash = handshakeHash.copyOf(),
+                                requestId = req.requestId,
+                                selectedAtMs = clockMs(),
+                                sasCommit = commit,
+                                receiverNonce = receiverNonce,
+                            ).also { selectedSessions[peerKey] = it }
+                        }
+                    }
+                    sendAuthenticatedOffer(peerId, req, selected.receiverNonce)
                     val senderHex = BitchatHex.encode(remoteStaticPublicKey)
                     val senderNickname = announcedNickname(peerId, remoteStaticPublicKey)
                     mutableState.update { current ->
@@ -404,7 +499,7 @@ class BitchatReceiveSession(
 
     /**
      * VERIFY counts only for the active, armed request, from a peer whose
-     * Noise session is established (it decrypted, so it is).
+     * Noise session completed SELECT for this request and passed commit-reveal binding.
      */
     private fun handleVerify(
         peerId: String,
@@ -419,25 +514,50 @@ class BitchatReceiveSession(
         val fromCheckingPeer = checkingPeer != null && checkingPeer.equals(peerId, ignoreCase = true)
         when (verify.status) {
             PaymentVerifyStatus.STARTED -> {
-                val currentHash = router.handshakeHash(peerId)
-                val isStoppedSession = currentHash != null && synchronized(verifyLock) {
+                val payerNonce = verify.nonce ?: return
+                if (payerNonce.size != NearbyEmojiCode.NONCE_SIZE_BYTES) return
+                val currentHash = router.handshakeHash(peerId) ?: return
+                val isStoppedSession = synchronized(verifyLock) {
                     stoppedVerifyHashes.any { it.contentEquals(currentHash) }
                 }
                 if (isStoppedSession) return
+                val selected = selectedSessions[peerId.lowercase()] ?: return
+                if (selected.requestId != req.requestId || !selected.handshakeHash.contentEquals(currentHash)) {
+                    return
+                }
+                val sasCommit = selected.sasCommit ?: return
+                val receiverNonce = selected.receiverNonce ?: return
+                if (!NearbyEmojiCode.verifyCommitment(sasCommit, currentHash, req.requestId, payerNonce)) {
+                    return
+                }
                 when {
                     current.phase == BitchatReceivePhase.Verifying && fromCheckingPeer -> {
                         lastStartedAtMs = clockMs()
-                        // A re-handshake moves the hash; show what this session derives.
-                        val code = emojiCodeFor(peerId) ?: return
-                        if (code != current.emojiCode) {
-                            mutableState.update { it.copy(emojiCode = code) }
-                        }
                     }
                     // A late STARTED from the payer that just matched changes nothing.
                     current.phase == BitchatReceivePhase.Connected && current.matched &&
                         current.senderPeerId.equals(peerId, ignoreCase = true) -> Unit
                     current.phase == BitchatReceivePhase.Broadcasting ||
-                        current.phase == BitchatReceivePhase.Connected -> beginVerifying(peerId, remoteStaticPublicKey)
+                        current.phase == BitchatReceivePhase.Connected -> {
+                        val now = clockMs()
+                        val establishedAt = router.sessionEstablishedAtMs(peerId) ?: return
+                        if (now - establishedAt > maxVerifySessionAgeMs ||
+                            now - selected.selectedAtMs > maxVerifySessionAgeMs
+                        ) {
+                            return
+                        }
+                        val code = NearbyEmojiCode.indexesFor(
+                            handshakeHash = currentHash,
+                            requestId = req.requestId,
+                            payerNonce = payerNonce,
+                            receiverNonce = receiverNonce,
+                        )
+                        beginVerifying(
+                            peerId = peerId,
+                            remoteStaticPublicKey = remoteStaticPublicKey,
+                            code = code,
+                        )
+                    }
                     // Another payer is already checking: one at a time.
                     else -> Unit
                 }
@@ -456,14 +576,18 @@ class BitchatReceiveSession(
             PaymentVerifyStatus.STOPPED -> {
                 if (current.phase != BitchatReceivePhase.Verifying || !fromCheckingPeer) return
                 endVerifyTracking()
+                selectedSessions.remove(peerId.lowercase())
                 router.resetNoiseSession(peerId)
                 backToBroadcasting(req)
             }
         }
     }
 
-    private fun beginVerifying(peerId: String, remoteStaticPublicKey: ByteArray) {
-        val code = emojiCodeFor(peerId) ?: return
+    private fun beginVerifying(
+        peerId: String,
+        remoteStaticPublicKey: ByteArray,
+        code: List<Int>,
+    ) {
         verifyingPeerId = peerId
         lastStartedAtMs = clockMs()
         val senderHex = BitchatHex.encode(remoteStaticPublicKey)
@@ -499,7 +623,10 @@ class BitchatReceiveSession(
                     val req = activeRequest
                     val quietPeer = verifyingPeerId
                     endVerifyTracking(cancelWatchdog = false)
-                    quietPeer?.let(router::resetNoiseSession)
+                    quietPeer?.let {
+                        selectedSessions.remove(it.lowercase())
+                        router.resetNoiseSession(it)
+                    }
                     if (req != null && mutableState.value.phase == BitchatReceivePhase.Verifying) backToBroadcasting(req)
                     break
                 }
@@ -507,18 +634,30 @@ class BitchatReceiveSession(
         }
     }
 
-    private fun emojiCodeFor(peerId: String): List<Int>? =
-        router.handshakeHash(peerId)?.let(NearbyEmojiCode::indexesFor)
-
     private fun endVerifyTracking(cancelWatchdog: Boolean = true) {
         verifyingPeerId = null
         if (cancelWatchdog) verifyWatchdog?.cancel()
         verifyWatchdog = null
     }
 
+    private fun pruneStaleSelectedSessions() {
+        val now = clockMs()
+        val activeReqId = activeRequest?.requestId
+        selectedSessions.entries.removeIf { (peerKey, selected) ->
+            val currentHash = router.handshakeHash(peerKey)
+            val staleRequest = activeReqId == null || selected.requestId != activeReqId
+            val hashChanged = currentHash == null || !selected.handshakeHash.contentEquals(currentHash)
+            val isActivePeer = verifyingPeerId?.equals(peerKey, ignoreCase = true) == true ||
+                (processing && mutableState.value.senderPeerId?.equals(peerKey, ignoreCase = true) == true)
+            !isActivePeer && (staleRequest || hashChanged || now - selected.lastSelectAtMs > SELECTED_SESSION_TTL_MS)
+        }
+    }
+
     private fun backToBroadcasting(req: ActiveRequest) {
         mutableState.update { current ->
-            if (current.phase != BitchatReceivePhase.Verifying) {
+            if (current.phase != BitchatReceivePhase.Verifying &&
+                current.phase != BitchatReceivePhase.Connected
+            ) {
                 current
             } else {
                 BitchatReceiveState(
@@ -533,8 +672,13 @@ class BitchatReceiveSession(
         }
     }
 
-    private fun sendVerify(peerId: String, requestId: String, status: PaymentVerifyStatus): Boolean {
-        val body = CashuPaymentVerifyPayload(requestId, status).encode() ?: return false
+    private fun sendVerify(
+        peerId: String,
+        requestId: String,
+        status: PaymentVerifyStatus,
+        nonce: ByteArray? = null,
+    ): Boolean {
+        val body = CashuPaymentVerifyPayload(requestId, status, nonce).encode() ?: return false
         return router.sendNoisePayload(
             peerId = peerId,
             payload = NoisePayload(NoisePayloadType.CASHU_PAYMENT_VERIFY, body),
@@ -605,19 +749,40 @@ class BitchatReceiveSession(
             )
             return
         }
-        // Reject obviously malformed/junk tokens BEFORE disarming or taking over the screen
-        // so an unauthenticated peer cannot DoS a broadcasting receiver.
-        if (!settlementHandler.isPlausibleToken(tokenPayload.token)) {
+        // Require an active SELECT/OFFER session on this exact Noise handshake before
+        // accepting a token or disarming the receiver.
+        val currentHash = router.handshakeHash(peerId)
+        val selected = selectedSessions[peerId.lowercase()]
+        if (currentHash == null ||
+            selected == null ||
+            selected.requestId != req.requestId ||
+            !selected.handshakeHash.contentEquals(currentHash)
+        ) {
             sendReceiptRedundantly(
                 peerId = peerId,
                 receipt = CashuPaymentReceiptPayload(
                     requestId = req.requestId,
                     status = PaymentReceiptStatus.REJECTED,
-                    reason = PaymentReceiptReason.INVALID_TOKEN,
+                    reason = PaymentReceiptReason.REQUEST_INACTIVE,
                 ),
             )
             return
         }
+
+        // Validate token syntax, request terms, and mint policy BEFORE disarming or
+        // taking over the screen so invalid or unsupported tokens leave the receiver armed.
+        settlementHandler.prevalidateToken(req.requestId, tokenPayload.token)?.let { rejectionReason ->
+            sendReceiptRedundantly(
+                peerId = peerId,
+                receipt = CashuPaymentReceiptPayload(
+                    requestId = req.requestId,
+                    status = PaymentReceiptStatus.REJECTED,
+                    reason = rejectionReason,
+                ),
+            )
+            return
+        }
+
         if (!armed || !processingSlot.compareAndSet(false, true)) {
             sendReceiptRedundantly(
                 peerId = peerId,
@@ -695,11 +860,28 @@ class BitchatReceiveSession(
                         )
                         settledReceipts[idempotencyKey] = receipt
                         sendReceiptRedundantly(peerId, receipt)
-                        mutableState.update { current ->
-                            current.copy(
-                                phase = BitchatReceivePhase.Failure,
-                                message = outcome.message,
-                            )
+                        val rearmWithoutOverlay = outcome.reason == PaymentReceiptReason.TERMS_NOT_MET ||
+                            outcome.reason == PaymentReceiptReason.INVALID_TOKEN ||
+                            outcome.reason == PaymentReceiptReason.REQUEST_INACTIVE
+                        if (rearmWithoutOverlay && activeRequest?.requestId == req.requestId) {
+                            armed = true
+                            mutableState.update { current ->
+                                BitchatReceiveState(
+                                    phase = BitchatReceivePhase.Broadcasting,
+                                    message = "Visible nearby",
+                                    localNickname = current.localNickname,
+                                    shortFingerprint = identity.shortFingerprint,
+                                    connectedPeers = transport.connectedLinkCount(),
+                                    unit = req.unit,
+                                )
+                            }
+                        } else {
+                            mutableState.update { current ->
+                                current.copy(
+                                    phase = BitchatReceivePhase.Failure,
+                                    message = outcome.message,
+                                )
+                            }
                         }
                     }
                 }
@@ -727,8 +909,8 @@ class BitchatReceiveSession(
         }
     }
 
-    private fun sendAuthenticatedOffer(peerId: String, req: ActiveRequest) {
-        val body = CashuPaymentOfferPayload(req.requestId, req.encodedRequest).encode() ?: return
+    private fun sendAuthenticatedOffer(peerId: String, req: ActiveRequest, receiverNonce: ByteArray?) {
+        val body = CashuPaymentOfferPayload(req.requestId, req.encodedRequest, receiverNonce).encode() ?: return
         router.sendNoisePayload(
             peerId = peerId,
             payload = NoisePayload(NoisePayloadType.CASHU_PAYMENT_OFFER, body),
@@ -783,6 +965,10 @@ class BitchatReceiveSession(
 
     private companion object {
         const val STOP_RETRIES = 2
+        const val MAX_RESPONDER_SESSIONS = 4
+        const val DEFAULT_MAX_VERIFY_SESSION_AGE_MS = 15_000L
+        const val DEFAULT_IDLE_UNSELECTED_SESSION_MS = 15_000L
+        const val SELECTED_SESSION_TTL_MS = 120_000L
     }
 
     private fun updateConnectedCount() {

@@ -1271,7 +1271,10 @@ private fun SendStatusTerminal(
     // where it resolves.
     val awaitingMint = failure?.awaitsMintConfirmation == true
     val viewHistory = onViewHistory?.takeIf { awaitingMint }
-    val successAmount = if (status is SendStatus.Sent && !settlementPending) {
+    // In the slot under the title while the payment runs and once it has
+    // gone through; the Amount row stands in for it otherwise.
+    val amountInSlot = status is SendStatus.Sending || (status is SendStatus.Sent && !settlementPending)
+    val successAmount = if (amountInSlot) {
         status.details.rows.firstOrNull { it.key == SendPaymentDetailKey.Amount }
             ?.takeIf { it.value is SendPaymentDetailValue.Sats || it.value is SendPaymentDetailValue.Text }
             ?.let { formatPaymentDetail(it, formatter, useBitcoinSymbol) }
@@ -1597,8 +1600,8 @@ private fun ConfirmFace(
     // landed quote the balance can't cover — share one recovery CTA (iOS
     // parity): re-fetching the same quote can never fix either.
     val shortfall = insufficient || (quoteFailed && quoteErrorInsufficient)
-    // Status-terminal skeleton (PaymentStatusScreen parity): fixed top
-    // fraction, a hero band that swaps amount / spinner / caution face in
+    // Status-terminal skeleton (PaymentStatusScreen parity): the hero at the
+    // screen anchor, a hero band that swaps amount / spinner / caution face in
     // place, details beneath, CTA pinned at the bottom. The From selector
     // floats over the anchored column (iOS topAccessory) so its presence
     // never shifts the hero; the pinned "To" row sits above this whole face.

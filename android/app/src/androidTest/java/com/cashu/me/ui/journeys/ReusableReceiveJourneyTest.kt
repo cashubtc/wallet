@@ -46,8 +46,8 @@ class ReusableReceiveJourneyTest {
         robot.tapText("History").tapText(request.displayTitle).awaitText("Copy")
         for (index in 1..2) {
             compose.runOnIdle { store.attachPayment(request.id, "payment-$index", 21) }
-            robot.awaitText("Payment Received!").tapText("Done").awaitText("Copy")
-            compose.onNodeWithText("Payment Received!").assertDoesNotExist()
+            robot.awaitText("Payment received").tapText("Done").awaitText("Copy")
+            compose.onNodeWithText("Payment received").assertDoesNotExist()
             compose.onNodeWithContentDescription("QR code. Long press for copy and share options.")
                 .performScrollTo().assertIsDisplayed()
             assertEquals(request.encoded, store.request(request.id)?.encoded)
@@ -70,10 +70,10 @@ class ReusableReceiveJourneyTest {
         val original = runBlocking { fake.checkMintQuote(quoteId) }.request
         for (total in listOf(21L, 42L)) {
             compose.runOnIdle { fake.markMintQuotePaid(quoteId, amountPaid = total) }
-            robot.awaitText("Payment Received!", timeoutMillis = 20_000)
+            robot.awaitText("Payment received", timeoutMillis = 20_000)
             robot.awaitDescription("Amount: 21 sats")
             robot.tapText("Done").awaitText("Copy invoice")
-            compose.onNodeWithText("Payment Received!").assertDoesNotExist()
+            compose.onNodeWithText("Payment received").assertDoesNotExist()
             assertEquals(quoteId, fake.latestMintQuoteId)
             assertEquals(original, runBlocking { fake.checkMintQuote(quoteId) }.request)
             assertEquals(total, runBlocking { fake.totalBalance(FakeWalletGateway.TestMintUrl) })

@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -76,12 +78,18 @@ fun QrCard(
     LaunchedEffect(loading) {
         if (loading) menuOpen = false
     }
+    // On a light page the white card is the page's own colour and its edge
+    // disappears, so it takes a hairline there. A sheet's grey or the dark
+    // canvas already sets the card off, and there it stays bare.
+    val outlined = !LocalOnSheetGround.current && MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val outlineColor = MaterialTheme.colorScheme.outlineVariant
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
                 .clip(QrCardShape)
                 .background(Color.White)
+                .then(if (outlined) Modifier.border(Dp.Hairline, outlineColor, QrCardShape) else Modifier)
                 .semantics {
                     contentDescription = if (loading) {
                         "Updating QR code"

@@ -9,9 +9,8 @@ import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.detailNote
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -20,13 +19,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
@@ -66,8 +62,9 @@ import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.Models.liveDetail
-import com.cashu.me.ui.components.ActivityDetailSheet
-import com.cashu.me.ui.components.rememberSheetDismissAction
+import com.cashu.me.ui.components.ActivityDetailPage
+import com.cashu.me.ui.components.LocalDescriptionReader
+import com.cashu.me.ui.components.scrollEndDivider
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.AmountHero
@@ -77,7 +74,6 @@ import com.cashu.me.ui.components.DisclosureRow
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.InspectorRowStyle
 import com.cashu.me.ui.components.PrimaryButton
-import com.cashu.me.ui.components.PaymentDetailContent
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.openInBrowser
@@ -91,29 +87,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 /**
- * Content-fitting bottom sheet for any transaction, settled or live. Every
- * detail opens over the originating list instead of replacing it with a pushed
- * full-screen destination (iOS `TransactionDetailView` parity): a live request
- * shows its QR hero, a completed receipt the green check, a failed one the red
- * X, above the shared rows and actions. Live artifacts share through the
- * visible trailing Share action and the QR long-press menu.
+ * A transaction's receipt, settled or live, pushed as a page over the list it
+ * was opened from (Home or History): a live request shows its QR hero, a
+ * completed receipt the green check, a failed one the red X, above the shared
+ * rows. Its buttons are pinned under the content, which scrolls above them.
+ * Live artifacts share through the trailing Share action and the QR
+ * long-press menu. Details, the description reader and Manage pending ecash
+ * push pages of their own on the same back stack.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TransactionReceiptSheet(
+fun TransactionReceiptPage(
     transaction: WalletTransaction,
     walletManager: WalletManager,
     settingsManager: SettingsManager,
     priceService: PriceService,
-    onDismissRequest: () -> Unit,
+    onBack: () -> Unit,
+    onOpenDetails: (WalletTransaction) -> Unit,
+    onManagePendingEcash: (WalletTransaction) -> Unit,
+    onReadMore: (label: String, description: String) -> Unit,
     onClaimReceiveToken: ((String) -> Unit)? = null,
-    onBackdropVisibilityChanged: (Boolean) -> Unit = {},
 ) {
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-    val dismiss = rememberSheetDismissAction(sheetState)
     val walletState by walletManager.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
@@ -125,7 +118,7 @@ fun TransactionReceiptSheet(
 
     // Pending mint-quote rows use id == quoteId; after mint CDK swaps in a new
     // transaction id with the same quoteId. Keep the open-time identity so the
-    // sheet can follow Pending → Completed without going blank.
+    // page can follow Pending → Completed without going blank.
     var openSnapshot by remember(transaction.id) { mutableStateOf(transaction) }
     val resolved = remember(walletState.transactions, transaction.id, openSnapshot) {
         walletState.transactions.liveDetail(
@@ -138,10 +131,7 @@ fun TransactionReceiptSheet(
     }
     val current = resolved ?: openSnapshot
 
-    var sendRecovery by remember(transaction.id) { mutableStateOf<PendingSendRecovery?>(null) }
-    var recoveringSend by remember { mutableStateOf(false) }
     var checkingClaim by remember(transaction.id) { mutableStateOf(false) }
-    var showTechnicalDetails by remember(transaction.id) { mutableStateOf(false) }
     val announce = rememberAccessibilityAnnouncer()
     var manualCheckResult: PendingTokenClaimCheckResult? by remember(transaction.id) {
         mutableStateOf(null)
@@ -194,6 +184,13 @@ fun TransactionReceiptSheet(
         automaticChecksEnabled = settings.checkSentTokens,
         transaction = current,
     )
+
+    val offersPendingRecovery = current.pendingSendRecovery() != null
+    val offersClaim = pendingReceiveToken != null && onClaimReceiveToken != null
+    // A receipt with nothing to do (a settled payment with no code to copy)
+    // has no button bar at all, so its rows run to the bottom of the page.
+    val hasActions = pendingDeposit?.needsAttention == true || offersClaim ||
+        copyableContent != null || offersManualClaimCheck
 
     val hero: @Composable (Dp) -> Unit = { qrSize ->
         when {
@@ -289,12 +286,21 @@ fun TransactionReceiptSheet(
                     if (explorerUrl != null) {
                         ExplorerLinkRow(onClick = { context.openInBrowser(explorerUrl) }, style = InspectorRowStyle.History)
                     }
+                    // Ecash the mint hasn't settled can be checked or reclaimed
+                    // on a page of its own, reached like Details below it.
+                    if (offersPendingRecovery) {
+                        DisclosureRow(
+                            label = "Manage pending ecash",
+                            onClick = { onManagePendingEcash(current) },
+                            modifier = Modifier.testTag(UiTestTags.HistoryManagePendingSend),
+                        )
+                    }
                     // Last row: the identifiers behind the payment (quote ID,
-                    // request, proof) open in a nested full-height sheet, like the
-                    // description reader (iOS parity).
+                    // request, proof) push a page of their own, as the
+                    // description reader does.
                     DisclosureRow(
                         label = "Details",
-                        onClick = { showTechnicalDetails = true },
+                        onClick = { onOpenDetails(current) },
                         modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
                     )
                 }
@@ -328,7 +334,7 @@ fun TransactionReceiptSheet(
             if (pendingReceiveToken != null && onClaimReceiveToken != null) {
                 PrimaryButton(
                     text = "Receive",
-                    onClick = { dismiss { onClaimReceiveToken(pendingReceiveToken) } },
+                    onClick = { onClaimReceiveToken(pendingReceiveToken) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
@@ -342,15 +348,6 @@ fun TransactionReceiptSheet(
                         modifier = Modifier.semantics {
                             liveRegion = LiveRegionMode.Polite
                         },
-                    )
-                }
-                if (current.kind == TransactionKind.Ecash && current.type == TransactionType.Outgoing &&
-                    current.status == TransactionStatus.Pending && current.sagaId != null && current.mintUrl != null
-                ) {
-                    SecondaryButton(
-                        text = "Manage pending ecash", compact = true,
-                        onClick = { sendRecovery = PendingSendRecovery(current.mintUrl, current.unit, listOf(current.sagaId)) },
-                        modifier = Modifier.testTag("cashu.history.manage-pending-send"),
                     )
                 }
                 if (offersManualClaimCheck) {
@@ -390,64 +387,75 @@ fun TransactionReceiptSheet(
         }
     }
 
-    ActivityDetailSheet(
+    ActivityDetailPage(
         title = title,
-        fitsContent = sendRecovery == null && !(showsQr && description != null),
-        onDismissRequest = { if (!recoveringSend) onDismissRequest() },
-        sheetState = sheetState,
-        sheetGesturesEnabled = !dismiss.isDismissing && !recoveringSend,
-        // While a check or reclaim runs, a tap above the sheet (or Back) slid
-        // it away without closing it: the refused close left an invisible
-        // sheet over Home, eating every tap and holding arrivals, until a
-        // second Back. Refuse it before the sheet moves, as the drag is.
-        properties = ModalBottomSheetProperties(
-            shouldDismissOnBackPress = !recoveringSend,
-            shouldDismissOnClickOutside = !recoveringSend,
-        ),
-        onBackdropVisibilityChanged = onBackdropVisibilityChanged,
+        onBack = onBack,
         onShare = if (showsQr && qrContent != null) {
             { context.shareText(qrContent, subject = title) }
         } else null,
+        bottomBar = if (hasActions) actions else null,
         modifier = Modifier.testTag(UiTestTags.TransactionReceiptSheet),
-    ) {
-        if (showTechnicalDetails) {
-            TransactionTechnicalDetailsSheet(
-                transaction = current,
-                walletManager = walletManager,
-                onDismissRequest = { showTechnicalDetails = false },
-            )
-        }
-        if (sendRecovery != null) {
-            PendingSendRecoveryContent(
-                checkNotNull(sendRecovery), walletManager, settingsManager, priceService, onDone = { sendRecovery = null },
-                modifier = Modifier.weight(1f), onWorkingChanged = { recoveringSend = it },
-            )
-        } else if (showsQr && description != null) {
-            PaymentDetailContent(
-                modifier = Modifier.weight(1f, fill = false),
-                hero = hero,
-            ) { details() }
-            Column(modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable)) {
-                actions()
-            }
-            Spacer(Modifier.height(CashuTheme.spacing.comfortable))
-        } else {
+    ) { padding ->
+        CompositionLocalProvider(LocalDescriptionReader provides onReadMore) {
+            // The code always keeps its full size on a page, a description
+            // or not; the rows scroll under it instead.
+            val scroll = rememberScrollState()
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .then(if (hasActions) Modifier.scrollEndDivider(scroll, CashuTheme.colors.canvasDivider) else Modifier)
+                    .verticalScroll(scroll)
                     .padding(horizontal = CashuTheme.spacing.comfortable)
-                    .padding(bottom = CashuTheme.spacing.comfortable),
-                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+                    .padding(bottom = CashuTheme.spacing.section),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.comfortable),
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.comfortable),
-                ) {
-                    hero(280.dp)
-                    details()
-                }
-                actions()
+                hero(280.dp)
+                details()
             }
         }
+    }
+}
+
+/**
+ * The pending send a receipt's Manage pending ecash opens: an outgoing ecash
+ * payment the mint has not settled, with the saga that can reclaim it.
+ */
+internal fun WalletTransaction.pendingSendRecovery(): PendingSendRecovery? {
+    if (kind != TransactionKind.Ecash || type != TransactionType.Outgoing || status != TransactionStatus.Pending) return null
+    val mint = mintUrl ?: return null
+    val saga = sagaId ?: return null
+    return PendingSendRecovery(mint, unit, listOf(saga))
+}
+
+/**
+ * Manage pending ecash, pushed over the receipt it was opened from. While a
+ * check or reclaim runs, Back waits for it (the content holds the system Back
+ * itself), so the result is never lost behind the receipt.
+ */
+@Composable
+fun PendingEcashPage(
+    recovery: PendingSendRecovery,
+    walletManager: WalletManager,
+    settingsManager: SettingsManager,
+    priceService: PriceService,
+    onBack: () -> Unit,
+) {
+    var working by remember { mutableStateOf(false) }
+    ActivityDetailPage(
+        // Named as Recover Deposit names the same screen.
+        title = "Pending Ecash",
+        onBack = { if (!working) onBack() },
+        backEnabled = !working,
+        modifier = Modifier.testTag(UiTestTags.PendingEcashPage),
+    ) { padding ->
+        PendingSendRecoveryContent(
+            recovery, walletManager, settingsManager, priceService, onDone = onBack,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            onWorkingChanged = { working = it },
+            showsHeading = false,
+        )
     }
 }
 
@@ -498,6 +506,7 @@ private fun HeroAmount(
         AmountHero(
             parts = display.primaryParts,
             scale = if (compact) AmountScale.Compact else AmountScale.Confirm,
+            rollDigits = true,
             accessibilityPrefix = "Amount",
         )
         display.secondary?.let { secondary ->

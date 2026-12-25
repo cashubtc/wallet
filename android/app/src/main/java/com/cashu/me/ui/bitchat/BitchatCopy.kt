@@ -38,13 +38,15 @@ internal object BitchatCopy {
     }
 
     // Setup faces.
-    const val PermissionTitle = "Allow Bluetooth"
-    const val PermissionBody = "Find people nearby who are asking to be paid."
+    /** What Nearby does, before it has asked: the button asks. */
+    const val PermissionTitle = "Pay people nearby"
+    const val PermissionBody = "Use Bluetooth to find people next to you who are asking to be paid."
     const val PermissionAction = "Allow Bluetooth"
-    const val OpenAppSettings = "Open App Settings"
+    /** After a refusal Android may still ask once more, so Allow stays and Settings joins it. */
+    const val OpenAppSettings = "Open Settings"
     const val BluetoothOffTitle = "Bluetooth is off"
     const val BluetoothOffBody = "Turn it on to find people nearby."
-    const val BluetoothOffAction = "Open Bluetooth Settings"
+    const val BluetoothOffAction = "Open Settings"
     const val CheckAgain = "Check Again"
     // Android 11 and older can only scan with Location on.
     const val LocationOffTitle = "Location is off"
@@ -98,6 +100,9 @@ internal object BitchatCopy {
     const val CouldNotConnect = "Couldn't connect"
     const val PaymentFailed = "Payment failed"
     const val PaymentFailedFallback = "The payment could not be sent."
+    const val AlreadyClaimed = "Already claimed"
+    const val AlreadyClaimedDetail = "This payment was already claimed at the mint. Check History before paying again."
+    const val ReclaimUnconfirmedDetail = "This payment couldn't be reclaimed yet. Check History before trying again."
     const val Stopped = "Stopped"
     const val NothingSent = "Nothing was sent."
     const val StoppedByReceiver = "They said the emojis didn't match. Nothing was sent."
@@ -117,12 +122,20 @@ internal object BitchatCopy {
     const val TryAgain = "Try Again"
     const val Done = "Done"
     const val To = "To"
+    /** The discover face's amount when the request takes any amount. */
+    const val AnyAmount = "Any amount"
     const val Mint = "Mint"
     const val Amount = "Amount"
 
-    // Nearby on a Cashu Request in the shared detail rows: a status line under
-    // the QR, then a row for your name (or what Bluetooth needs).
+    // Nearby on a Cashu Request: the radar under the QR with its line, then a
+    // row for your name while payers can see this phone.
     const val VisibleNearby = "Visible nearby"
+
+    /** The radar's line while payers can see this phone, before your name. */
+    const val VisibleNearbyAs = "Visible nearby as"
+
+    /** The radar's line while Bluetooth needs permission or is off, before what tapping it does. */
+    const val NearbyOff = "Nearby is off."
 
     /**
      * The status line once a payer has connected, in place of "Visible
@@ -131,7 +144,7 @@ internal object BitchatCopy {
     fun connected(senderName: String?): String =
         "${senderName?.trim()?.takeIf { it.isNotEmpty() } ?: "Sender"} connected"
 
-    /** What the Bluetooth setup rows do, for TalkBack. */
+    /** What the radar's off face does, for TalkBack. */
     const val AllowBluetooth = "Allow Bluetooth for Nearby"
     const val TurnOnBluetooth = "Turn on Bluetooth for Nearby"
     const val TurnOnLocation = "Turn on Location for Nearby"

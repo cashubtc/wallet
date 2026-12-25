@@ -70,12 +70,14 @@ Cashu Request payment, and NFC receive (Android-only surface).
 
 - **Meaning:** a celebration that funds just landed in the wallet. The user was
   waiting for this exact payment and watched the flow complete.
-- **Contract:** both platforms say **"Payment Received!"** (celebratory
-  exclamation). The rail is irrelevant — the detail rows (Amount, Mint) already
-  carry the specifics.
+- **Contract:** iOS says **"Payment Received"** and Android **"Payment
+  received"**, each platform's title casing. The green check is the
+  celebration; the title has no exclamation mark (2026-12-19), like every
+  other status title ("Payment Sent", "Payment Failed"). The rail is
+  irrelevant — the detail rows (Amount, Mint) already carry the specifics.
 - **Reference:** iOS `PaymentStatusView` call sites in `ReceiveLightningView`,
   `ReceiveTokenDetailView`, and `CashuRequestDetailView` all pass
-  `successTitle: "Payment Received!"`; Android `PaymentStatusScreen` terminals in
+  `successTitle: "Payment Received"`; Android `PaymentStatusScreen` terminals in
   `ReceiveLightningScreen`, `ReceiveTokenReview`, `CashuRequestDetailScreen`,
   and `NfcReceiveUi` use the same title.
 - **Not a transfer.** Moving ecash between two of the user's own mints ends on
@@ -147,7 +149,7 @@ indicator line, a home balance delta, a "N payments received" counter.
 
 - **Meaning:** "a payment just arrived" — enough to confirm the event at a
   glance; the terminal screen or History row is the durable record.
-- **Contract:** must name the receipt (e.g. "Payment Received!", "Received
+- **Contract:** must name the receipt (e.g. "Payment received", "Received
   21 sat", "Payment received — paying request…"). Celebration vs. neutral tone,
   capitalization, and punctuation are platform-native and may vary by surface.
 
@@ -267,18 +269,20 @@ are already on their row, so no caption repeats them.
 | --- | --- |
 | Send method row | "Nearby" / "Pay a phone close by" (TalkBack: "Nearby. Pay a phone close by") |
 | Sheet title | "Nearby" |
-| Your name | "You appear as" / "{your name}" / "Edit" |
 | List, nobody there | "Ask them to open a Cashu Request." |
 | Radar (TalkBack only) | "Looking for people nearby" / "1 person nearby" / "N people nearby" |
 | Row trust, remembered | "Remembered" under the name, in the memo's grey; a memo goes on the line below it. A new phone shows nothing on its row |
 | Row trust, impersonation | caution glyph + "Not the {saved name} you saved" |
 | Row being connected | spinner in the amount slot (TalkBack: "Connecting", tap to cancel) |
-| One phone (a card) | "{name}" + "Remembered" / "New" or the caution line; the amount or memo; "Pay {name}" (in progress while connecting) |
+| Discover header | "You appear as" / "{your name}" / "Edit" |
+| Open request (row and card) | "Any amount", in grey, where the amount goes |
+| One phone | "{name}"; "New", "Remembered" or the caution line under it; the amount; the memo; "Pay {name}" (in progress while connecting) |
 | Emoji check, payer | "Check the emojis"; the four labels under the emojis; "{name} should show the same four."; "They match" / "They don't match"; then "Matched", with the buttons and the line faded out |
 | Emoji check, impersonation | "Not the {saved name} you saved" above the emojis |
 | Emoji check, receiver | "Check the emojis"; "{sender name} wants to pay you. They should see the same four." ("Someone" with no name); "They don't match"; then "Matched" |
 | Emoji check (TalkBack) | the four labels in code order, comma-separated: "Tennis, Pineapple, Snowman, Beer" |
-| Permission | "Allow Bluetooth" / "Find people nearby who are asking to be paid." |
+| Permission | "Pay people nearby" / "Use Bluetooth to find people next to you who are asking to be paid." / button "Allow Bluetooth". The title says what Nearby does; only the button asks |
+| Permission refused | "Bluetooth is off for Cashu" / "Turn on Bluetooth for Cashu in Settings to find people nearby." / button "Open Settings" |
 | Bluetooth off | "Bluetooth is off" / "Turn it on to find people nearby." |
 | Location off (Android 11 and older) | "Location is off" / "This phone needs it on to find people nearby." |
 | No Bluetooth LE | "Nearby isn't available" / "This phone can't use Bluetooth LE." |
@@ -287,10 +291,10 @@ are already on their row, so no caption repeats them.
 | Status | "Processing…"; "Payment sent"; "Payment sent" + "Not confirmed yet." (pending clock); "Couldn't connect" (caution); "Payment failed" + Try Again / Done |
 | Status, check stopped | "Stopped" + "Nothing was sent." (this phone said no) or "They said the emojis didn't match. Nothing was sent." + Try Again / Done |
 | Status, receiver declined | "Payment failed" + one of: "They're no longer asking for this payment." / "They're receiving another payment. Try again in a moment." / "Their wallet couldn't read the payment." / "The payment didn't match their request." / "Their wallet couldn't claim the payment." / "They couldn't accept the payment." |
-| Receiver status line (Cashu Request) | "Visible nearby" beside the breathing dot |
-| Receiver status line, payer connected | "{sender name} connected", or "Sender connected" with no name, takes the line's place while connected or paying, and is announced |
+| Receiver radar line (Cashu Request) | "Visible nearby as {your name}", the name in primary semibold |
+| Receiver radar line, payer connected | "{sender name} connected", or "Sender connected" with no name, takes the line's place while connected or paying, and is announced |
 | Receiver name row | "Nearby name" / "{your name}", with the pencil; the pencil goes and the name can't be edited while a payer is connected |
-| Receiver row, setup | "Nearby" / "Allow Bluetooth" or "Turn on Bluetooth" (VoiceOver and TalkBack hint: "Allow Bluetooth for Nearby" / "Turn on Bluetooth for Nearby") |
+| Receiver radar, setup | "Nearby is off." then the fix, underlined: "Allow Bluetooth", "Turn on Bluetooth", "Turn on Location" (older Android), or "Open Settings" once permission was refused (iOS). The state comes first because a value reading "Allow Bluetooth" looked like a permission already granted. VoiceOver and TalkBack hint: "Allow Bluetooth for Nearby" / "Turn on Bluetooth for Nearby" |
 | Receiver overlay | the NFC overlay's titles ("Payment Received!" …), no transport line |
 | Settings | "Nearby payments"; "Your name"; "Remembered receivers" / "People you remember when paying appear here."; "Details" › "Key"; receiver page "Name", "Their name", "Key", "Forget Receiver" |
 

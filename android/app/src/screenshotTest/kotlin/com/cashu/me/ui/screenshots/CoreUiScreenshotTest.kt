@@ -269,7 +269,7 @@ fun paymentSuccessScreenshot() {
     PreviewFrame(contentPadding = 0.dp) {
         PaymentStatusScreen(
             phase = PaymentStatusPhase.Success,
-            title = "Payment Received!",
+            title = "Payment received",
             successAmount = "2,500 sat",
             onDone = {},
         )

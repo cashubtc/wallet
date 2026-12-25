@@ -10,14 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.cashu.me.bitchat.session.BitchatReceiveState
 import com.cashu.me.ui.bitchat.BitchatCopy
-import com.cashu.me.ui.bitchat.BreathingDot
+import com.cashu.me.ui.bitchat.NearbyReceiveRadar
 import com.cashu.me.ui.bitchat.NearbyReceiveActions
 import com.cashu.me.ui.bitchat.NearbyReceiveLook
 import com.cashu.me.ui.bitchat.connectedLine
@@ -51,6 +48,7 @@ import com.cashu.me.ui.components.DisclosureRow
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PaymentDetailContent
+import com.cashu.me.ui.components.LocalActivityDetailPage
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.QuietReveal
 import com.cashu.me.ui.components.SecondaryButton
@@ -152,6 +150,9 @@ internal fun CashuRequestDetailBody(
     Column(modifier = modifier.fillMaxSize()) {
         PaymentDetailContent(
             modifier = Modifier.weight(1f),
+            // Reopened from History the code keeps its full size and the rows
+            // scroll; a request just made in Receive still fits its window.
+            fitsContent = LocalActivityDetailPage.current,
             endsAboveButtons = true,
             hero = { qrSize ->
                 // A new request (New Request, or an edit) cross-fades in where
@@ -177,7 +178,7 @@ internal fun CashuRequestDetailBody(
                 // Whether the request can be paid at all comes first, under
                 // the code it is about (iOS orders it the same).
                 DeliveryNotice(model = model, animate = animate)
-                NearbyStatusLine(model = model, animate = animate)
+                NearbyRadarSection(model = model, actions = actions.nearby, animate = animate)
                 TapPill(model = model, actions = actions, animate = animate)
                 RequestRows(model = model, actions = actions, animate = animate)
                 // New Request failed: after the rows, by the actions (iOS places it the same).
@@ -220,42 +221,20 @@ internal fun CashuRequestDetailBody(
 }
 
 /**
- * Nearby's status, unboxed and centred under the QR: the dot and "Visible
- * nearby", or "{sender} connected" with the dot still while a payer is on the
- * line. Only while this phone is visible; the Bluetooth setup states say what
- * is missing in the Nearby row instead.
+ * Nearby's radar, centred under the QR: whether payers can see this phone,
+ * and the way to fix it when they can't ([NearbyReceiveRadar]). A closing
+ * radar keeps the face it had.
  */
 @Composable
-private fun NearbyStatusLine(model: CashuRequestDetailModel, animate: Boolean) {
-    val connected = model.nearbyState.connectedLine()
-    QuietReveal(visible = model.nearby == NearbyReceiveLook.Visible, animate = animate) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = CashuTheme.spacing.default)
-                .testTag("bitchatReceiveIndicator")
-                .semantics { liveRegion = LiveRegionMode.Polite },
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BreathingDot(breathes = connected == null)
-            Spacer(Modifier.width(CashuTheme.spacing.tight))
-            AnimatedContent(
-                targetState = connected ?: BitchatCopy.VisibleNearby,
-                transitionSpec = { quietFade() using SizeTransform(clip = false) { _, _ -> quietSizeSpec() } },
-                label = "nearby-status",
-            ) { line ->
-                Text(
-                    text = line,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = morphBlur().then(
-                        if (connected != null) Modifier.testTag("bitchatReceiveConnected") else Modifier,
-                    ),
-                )
-            }
-        }
+private fun NearbyRadarSection(model: CashuRequestDetailModel, actions: NearbyReceiveActions, animate: Boolean) {
+    val look = rememberLastNonNull(model.nearby.takeIf { it != NearbyReceiveLook.Hidden }) ?: NearbyReceiveLook.Visible
+    QuietReveal(visible = model.nearby != NearbyReceiveLook.Hidden, animate = animate) {
+        NearbyReceiveRadar(
+            look = look,
+            name = model.nearbyState.localNickname,
+            connectedLine = model.nearbyState.connectedLine(),
+            actions = actions,
+        )
     }
 }
 
@@ -376,14 +355,15 @@ private fun RequestRows(
     val description = rememberLastNonNull(model.description)
     val total = rememberLastNonNull(model.totalReceived)
     DetailRowGroup {
-        QuietReveal(visible = model.nearby != NearbyReceiveLook.Hidden, animate = animate) {
-            NearbyRow(model = model, actions = actions.nearby, animate = animate)
+        QuietReveal(visible = model.nearby == NearbyReceiveLook.Visible, animate = animate) {
+            NearbyNameRow(model = model, actions = actions.nearby)
         }
         SwapsInPlace(target = model.amount == null, animate = animate, label = "creq-amount-row") { unset ->
             InspectorRow(
                 label = "Amount",
                 value = model.amount ?: AnyAmountLabel,
                 valueMonospaced = model.amount != null,
+                rollsDigits = true,
                 editable = model.amountEditable,
                 onClick = actions.onEditAmount.takeIf { model.amountEditable },
                 unsetAction = SetAmountAction.takeIf { unset },
@@ -414,6 +394,7 @@ private fun RequestRows(
                 label = "Total received",
                 value = total.orEmpty(),
                 valueMonospaced = true,
+                rollsDigits = true,
             )
         }
         // One line at every text size, as on the other request pages: an
@@ -451,55 +432,19 @@ private fun <T> SwapsInPlace(
 }
 
 /**
- * Nearby's row. Visible, it is your name as payers see it, with the pencil
- * (Edit rests while a payer is connected, as on iOS). Without Bluetooth it
- * says what is missing and the row fixes it. The faces trade places in one
- * spot; a closing row keeps the face it had.
+ * Nearby's row: your name as payers see it, with the pencil (Edit rests
+ * while a payer is connected, as on iOS). Only while this phone is visible;
+ * without Bluetooth the radar above asks for it instead.
  */
 @Composable
-private fun NearbyRow(model: CashuRequestDetailModel, actions: NearbyReceiveActions, animate: Boolean) {
-    val look = rememberLastNonNull(model.nearby.takeIf { it != NearbyReceiveLook.Hidden }) ?: return
-    SwapsInPlace(target = look, animate = animate, label = "creq-nearby-row") { face ->
-        NearbyRowFace(look = face, model = model, actions = actions)
-    }
-}
-
-@Composable
-private fun NearbyRowFace(look: NearbyReceiveLook, model: CashuRequestDetailModel, actions: NearbyReceiveActions) {
-    when (look) {
-        NearbyReceiveLook.Visible -> {
-            val editable = model.nearbyState.connectedLine() == null
-            InspectorRow(
-                label = BitchatCopy.NearbyNameLabel,
-                value = model.nearbyState.localNickname,
-                editable = editable,
-                onClick = actions.onEditName.takeIf { editable },
-                onClickLabel = BitchatCopy.Edit.takeIf { editable },
-                modifier = Modifier.testTag("bitchatEditName"),
-            )
-        }
-        NearbyReceiveLook.NeedsPermission -> InspectorRow(
-            label = BitchatCopy.NearbyLabel,
-            value = BitchatCopy.AllowBluetoothValue,
-            onClick = actions.onEnableBluetooth,
-            // What the row does, said in full (iOS reads it as the hint).
-            onClickLabel = BitchatCopy.AllowBluetooth,
-            trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-        )
-        NearbyReceiveLook.BluetoothOff -> InspectorRow(
-            label = BitchatCopy.NearbyLabel,
-            value = BitchatCopy.TurnOnBluetoothValue,
-            onClick = actions.onOpenBluetoothSettings,
-            onClickLabel = BitchatCopy.TurnOnBluetooth,
-            trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-        )
-        NearbyReceiveLook.LocationOff -> InspectorRow(
-            label = BitchatCopy.NearbyLabel,
-            value = BitchatCopy.TurnOnLocationValue,
-            onClick = actions.onOpenBluetoothSettings,
-            onClickLabel = BitchatCopy.TurnOnLocation,
-            trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-        )
-        NearbyReceiveLook.Hidden -> Unit
-    }
+private fun NearbyNameRow(model: CashuRequestDetailModel, actions: NearbyReceiveActions) {
+    val editable = model.nearbyState.connectedLine() == null
+    InspectorRow(
+        label = BitchatCopy.NearbyNameLabel,
+        value = model.nearbyState.localNickname,
+        editable = editable,
+        onClick = actions.onEditName.takeIf { editable },
+        onClickLabel = BitchatCopy.Edit.takeIf { editable },
+        modifier = Modifier.testTag("bitchatEditName"),
+    )
 }

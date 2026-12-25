@@ -11,6 +11,7 @@ struct CashuRequestDetailView: View {
     @ObservedObject private var bitchatCoordinator = BitchatPaymentCoordinator.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isActivityPage) private var isActivityPage
 
     let onClose: (() -> Void)?
     let showsNavigationHeader: Bool
@@ -169,7 +170,9 @@ struct CashuRequestDetailView: View {
             if shown { returningFromPaymentSuccess = true }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(true)
+        // Its own close button stands in for Back in Receive's flow. Pushed
+        // from History, Back is the way out, except while a nearby payment runs.
+        .navigationBarBackButtonHidden(!isActivityPage || nearbyTransferActive || nearbyCheckVisible)
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             if showsNavigationHeader && !nearbyOverlayVisible && !nearbyCheckVisible && !showPaymentSuccess {
@@ -195,10 +198,9 @@ struct CashuRequestDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $showTechnicalDetails) {
+        .activityNestedSurface(isPresented: $showTechnicalDetails, pushes: isActivityPage) {
             if let request {
                 RequestTechnicalDetailsView(request: request)
-                    .presentationDetents([.large])
             }
         }
         .sheet(isPresented: $showMintPicker) {
@@ -211,6 +213,7 @@ struct CashuRequestDetailView: View {
             )
             .environmentObject(walletManager)
             .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showAmountPicker) {
             CashuRequestAmountPickerSheet(
@@ -335,7 +338,7 @@ struct CashuRequestDetailView: View {
         PaymentStatusView(
             details: paymentSuccessRows,
             phase: .success,
-            successTitle: "Payment Received!",
+            successTitle: "Payment Received",
             onDone: {
                 if request?.reusable == true {
                     showPaymentSuccess = false

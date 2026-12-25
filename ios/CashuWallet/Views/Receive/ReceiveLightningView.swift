@@ -50,6 +50,10 @@ struct RequestSheetSize {
 
 struct ReceiveLightningView: View {
     private let opensOnRequest: Bool
+    /// Pushed from a History or Home row as a page on that tab's stack, rather
+    /// than presented as Receive's own sheet: no stack, close button or detent
+    /// of its own, and its nested Details push onto the same stack.
+    private let isPushedPage: Bool
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
@@ -114,8 +118,9 @@ struct ReceiveLightningView: View {
     @State private var selectedReceiveUnit: String?
     @State private var showUnitPicker = false
 
-    init(quote: MintQuoteInfo? = nil) {
+    init(quote: MintQuoteInfo? = nil, pushed: Bool = false) {
         opensOnRequest = quote != nil
+        isPushedPage = pushed && quote != nil
         _mintQuote = State(initialValue: quote)
         _selectedMethod = State(initialValue: quote?.paymentMethod ?? .bolt11)
         _isAmountless = State(initialValue: quote?.isAmountless ?? false)
@@ -144,7 +149,34 @@ struct ReceiveLightningView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        if isPushedPage {
+            screen
+                .accessibilityIdentifier("receive-lightning-screen")
+                .activityPageChrome(title: screenTitle)
+        } else {
+            NavigationStack { screen }
+                .accessibilityIdentifier("receive-lightning-screen")
+                .walletSheetSurface(fillsScreen: !showsCompactRequest)
+                .contentFitDetent(
+                    requestSize.height ?? 0,
+                    enabled: usesRequestDetent,
+                    estimate: 580,
+                    navigationBar: true,
+                    stabilizeOpening: opensOnRequest,
+                    // Keypad to request is a step change, as in Send: the sheet moves
+                    // from full height to the request's height with the face swap.
+                    // Flipping `enabled` alone asks UIKit to snap off `.large`, which
+                    // it ignores, leaving the request on a full-height sheet.
+                    step: usesRequestDetent,
+                    stepResize: SharedAxis.duration
+                )
+                .presentationDragIndicator(showsCompactRequest ? .visible : .automatic)
+                .accessibilityAction(.escape) { dismiss() }
+        }
+    }
+
+    /// The faces and their toolbar, shared by the sheet and the pushed page.
+    private var screen: some View {
             Group {
                 // Every face stops taking touches as it leaves: Copy and Share
                 // on the request sit where Done lands when the payment arrives.
@@ -191,7 +223,8 @@ struct ReceiveLightningView: View {
             // clear the safe-area inset so nothing overlaps.
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
-                if !showsCompactRequest {
+                // A pushed page leaves by Back, even once its payment lands.
+                if !showsCompactRequest && !isPushedPage {
                     ToolbarItem(placement: .cancellationAction) {
                         SheetCloseButton()
                     }
@@ -390,24 +423,6 @@ struct ReceiveLightningView: View {
                 onchainObservationTask?.cancel()
                 onchainObservationTask = nil
             }
-        }
-        .accessibilityIdentifier("receive-lightning-screen")
-        .walletSheetSurface(fillsScreen: !showsCompactRequest)
-        .contentFitDetent(
-            requestSize.height ?? 0,
-            enabled: usesRequestDetent,
-            estimate: 580,
-            navigationBar: true,
-            stabilizeOpening: opensOnRequest,
-            // Keypad to request is a step change, as in Send: the sheet moves
-            // from full height to the request's height with the face swap.
-            // Flipping `enabled` alone asks UIKit to snap off `.large`, which
-            // it ignores, leaving the request on a full-height sheet.
-            step: usesRequestDetent,
-            stepResize: SharedAxis.duration
-        )
-        .presentationDragIndicator(showsCompactRequest ? .visible : .automatic)
-        .accessibilityAction(.escape) { dismiss() }
     }
 
     // MARK: - Computed Properties
@@ -833,7 +848,7 @@ struct ReceiveLightningView: View {
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { requestSize.action = $0 }
         }
-        .sheet(isPresented: $showTechnicalDetails) {
+        .activityNestedSurface(isPresented: $showTechnicalDetails, pushes: isPushedPage) {
             if let request = CashuRequestStore.shared.intent(forQuoteId: quote.id) {
                 RequestTechnicalDetailsView(request: request)
             } else if let transaction = detailTransaction(for: quote) {
@@ -976,7 +991,7 @@ struct ReceiveLightningView: View {
         PaymentStatusView(
             details: receiveSuccessRows(quote: quote),
             phase: .success,
-            successTitle: "Payment Received!",
+            successTitle: "Payment Received",
             onDone: {
                 if quote.paymentMethod == .bolt12 {
                     isPaid = false
@@ -1114,7 +1129,7 @@ struct ReceiveLightningView: View {
                 // Quiet intermediate — payment seen but not yet minted into the
                 // balance, so it fades in plainly: no scale, no bounce.
                 // Monochrome (not green): green is reserved for the final
-                // "Payment Received!" celebration below (DESIGN.md — retired the
+                // "Payment Received" celebration below (DESIGN.md — retired the
                 // small worded green success badge).
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)

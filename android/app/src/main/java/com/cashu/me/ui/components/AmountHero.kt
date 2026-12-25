@@ -69,7 +69,9 @@ private const val SymbolScale = 0.85f
  * fixed `62.dp` had to go.
  *
  * [rollDigits] rolls the digits that changed instead of cross-fading the whole
- * lockup — the home balance only, matching its iOS `.numericText`.
+ * lockup, for an amount that takes a new value while it is on screen (iOS
+ * `.numericText`). [typed] is for an amount on a keypad, whose digits each keep
+ * their place (iOS `isEntry`).
  */
 @Composable
 fun AmountHero(
@@ -79,6 +81,7 @@ fun AmountHero(
     color: Color = LocalContentColor.current,
     animated: Boolean = true,
     rollDigits: Boolean = false,
+    typed: Boolean = false,
     accessibilityPrefix: String? = null,
     /** Replaces the spoken amount outright, e.g. "Balance hidden" in private mode. */
     accessibilityLabel: String? = null,
@@ -98,6 +101,7 @@ fun AmountHero(
             color = color,
             animated = animated,
             rollDigits = rollDigits,
+            typed = typed,
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(
                 // The floor is the default text size's floor: at large text a

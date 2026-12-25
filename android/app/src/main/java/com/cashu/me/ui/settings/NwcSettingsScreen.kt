@@ -25,8 +25,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -72,7 +70,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
 import com.cashu.me.ui.components.SheetHeader
-import com.cashu.me.ui.components.CompactSheetContent
+import com.cashu.me.ui.components.KeyboardBottomSheet
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -230,7 +228,6 @@ fun NwcSettingsScreen(
         NwcBudgetSheet(
             currentBudget = nwcState.budgetSats,
             onSave = { budget ->
-                budgetSheetOpen = false
                 walletManager.launch { nwcManager.setBudgetSats(budget) }
             },
             onDismiss = { budgetSheetOpen = false },
@@ -315,7 +312,6 @@ private fun NwcConnectionRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NwcBudgetSheet(
     currentBudget: Long?,
@@ -325,68 +321,58 @@ private fun NwcBudgetSheet(
     // Built like the reusable invoice's Description sheet (iOS parity): the
     // compact sheet, the canonical header with Close, and the keyboard up
     // on open, since typing a number is the only thing to do here.
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var text by rememberSaveable(currentBudget) { mutableStateOf(currentBudget?.toString().orEmpty()) }
     val focusRequester = remember { FocusRequester() }
-    fun save() = onSave(text.toLongOrNull()?.takeIf { it > 0 })
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        // No half-open stop, like the app's other sheets: a drag-handle tap
-        // could park the sheet where system Back did nothing.
-        sheetState = sheetState,
-        scrimColor = CashuTheme.colors.sheetScrim,
-        containerColor = CashuTheme.colors.compactSheetContainer,
-    ) {
-        CompactSheetContent {
-            Column(
+    KeyboardBottomSheet(onDismissRequest = onDismiss) { dismiss ->
+        fun save() = dismiss.choose({ onSave(text.toLongOrNull()?.takeIf { it > 0 }) }, onDismiss)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CashuTheme.spacing.loose)
+                .padding(bottom = CashuTheme.spacing.comfortable),
+        ) {
+            SheetHeader(
+                title = "Payment limit",
+                navigationIcon = Icons.Outlined.Close,
+                navigationContentDescription = "Close",
+                onNavigationClick = { dismiss(onDismiss) },
+            )
+            Text(
+                text = "Caps how much a single payment can spend.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = CashuTheme.spacing.comfortable),
+            )
+            CashuTextField(
+                value = text,
+                onValueChange = { value ->
+                    text = value.filter(Char::isDigit).take(12)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = CashuTheme.spacing.loose)
-                    .padding(bottom = CashuTheme.spacing.comfortable),
-            ) {
-                SheetHeader(
-                    title = "Payment limit",
-                    navigationIcon = Icons.Outlined.Close,
-                    navigationContentDescription = "Close",
-                    onNavigationClick = onDismiss,
-                )
-                Text(
-                    text = "Caps how much a single payment can spend.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = CashuTheme.spacing.comfortable),
-                )
-                CashuTextField(
-                    value = text,
-                    onValueChange = { value ->
-                        text = value.filter(Char::isDigit).take(12)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester),
-                    label = "Sats per payment",
-                    placeholder = "No limit",
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(onDone = { save() }),
-                    singleLine = true,
-                )
-                Text(
-                    text = "Leave blank for no limit.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = CashuTheme.spacing.snug, bottom = CashuTheme.spacing.section),
-                )
-                PrimaryButton(
-                    text = "Save",
-                    onClick = ::save,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+                    .focusRequester(focusRequester),
+                label = "Sats per payment",
+                placeholder = "No limit",
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                singleLine = true,
+            )
+            Text(
+                text = "Leave blank for no limit.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = CashuTheme.spacing.snug, bottom = CashuTheme.spacing.section),
+            )
+            PrimaryButton(
+                text = "Save",
+                onClick = ::save,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         LaunchedEffect(Unit) { focusRequester.requestFocus() }
     }

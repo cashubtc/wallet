@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -99,6 +100,8 @@ import com.cashu.me.Core.mintQuoteDisplayExpiry
 import com.cashu.me.Core.quoteExpiryText
 import com.cashu.me.Core.shouldPollMintQuote
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Models.MintQuoteRetryState
 import com.cashu.me.Models.MintQuoteState
@@ -107,7 +110,6 @@ import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.CashuTextField
-import com.cashu.me.ui.components.CompactSheetContent
 import com.cashu.me.ui.components.ExplorerLinkRow
 import com.cashu.me.ui.components.FlowSheetTitle
 import com.cashu.me.ui.components.IconSwap
@@ -126,6 +128,8 @@ import com.cashu.me.ui.components.PaymentDetailContent
 import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.SheetHeader
+import com.cashu.me.ui.components.ActivityDetailTopBar
+import com.cashu.me.ui.components.LocalActivityDetailPage
 import com.cashu.me.ui.components.TwoFaceScreen
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.UnitPickerSheet
@@ -165,6 +169,7 @@ import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.LocalInDetailRowGroup
 import com.cashu.me.ui.components.rememberCopyAction
 import com.cashu.me.ui.components.GhostButton
+import com.cashu.me.ui.components.KeyboardBottomSheet
 import com.cashu.me.ui.components.TextButtonContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -264,6 +269,12 @@ fun ReceiveLightningScreen(
     onClose: () -> Unit,
     initialQuote: MintQuoteInfo? = null,
     onCompactSheetChanged: (Boolean) -> Unit = {},
+    // Reopened from Home or History, a live request is a page: Back in its
+    // top bar, its buttons pinned to the bottom, and Details pushed as a page
+    // through these two. From Receive it stays the sheet.
+    asPage: Boolean = LocalActivityDetailPage.current,
+    onOpenRequestDetails: ((CashuRequest) -> Unit)? = null,
+    onOpenTransactionDetails: ((WalletTransaction) -> Unit)? = null,
 ) {
     val walletState by walletManager.state.collectAsState()
     val npcState by npcService.state.collectAsState()
@@ -300,6 +311,8 @@ fun ReceiveLightningScreen(
     var mintPickerOpen by remember { mutableStateOf(false) }
     var reusableAmountPickerOpen by remember { mutableStateOf(false) }
     var reusableDescriptionEditorOpen by remember { mutableStateOf(false) }
+    // Saved, and its sheet is sliding away over the new offer being made.
+    var reusableDescriptionSaved by remember { mutableStateOf(false) }
     // Description the next reusable BOLT12 offer is minted with. Initialized
     // once per mint/unit from the last presented amountless offer intent so
     // re-opening the screen reloads the described offer instead of minting a
@@ -327,11 +340,11 @@ fun ReceiveLightningScreen(
     }
     if (technicalDetailsOpen) {
         if (detailRequest != null) {
-            com.cashu.me.ui.history.RequestTechnicalDetailsSheet(detailRequest, walletManager) {
+            com.cashu.me.ui.history.RequestTechnicalDetailsSheet(detailRequest, walletManager, settings.useBitcoinSymbol) {
                 technicalDetailsOpen = false
             }
         } else if (detailTransaction != null) {
-            com.cashu.me.ui.history.TransactionTechnicalDetailsSheet(detailTransaction, walletManager) {
+            com.cashu.me.ui.history.TransactionTechnicalDetailsSheet(detailTransaction, walletManager, settings.useBitcoinSymbol) {
                 technicalDetailsOpen = false
             }
         }
@@ -700,7 +713,9 @@ fun ReceiveLightningScreen(
                 .testTag(UiTestTags.ReceiveLightningScreen)
                 .then(inertWhileLeaving()),
         ) {
-            SheetHeader(
+            if (asPage) {
+                ActivityDetailTopBar(title = receiveRequestHeaderTitle(terminal.method), onBack = onClose)
+            } else SheetHeader(
                 title = receiveRequestHeaderTitle(terminal.method),
                 navigationIcon = Icons.Outlined.Close,
                 navigationContentDescription = "Close",
@@ -721,21 +736,136 @@ fun ReceiveLightningScreen(
       } else {
         Column(
             modifier = Modifier
-                .then(if (compactRequest) Modifier.fillMaxWidth() else Modifier.fillMaxHeight())
+                .then(if (compactRequest && !asPage) Modifier.fillMaxWidth() else Modifier.fillMaxHeight())
                 .testTag(UiTestTags.ReceiveLightningScreen)
                 .then(inertWhileLeaving()),
         ) {
-        SheetHeader(
-            title = when (val current = face) {
-                ReceiveLnFace.Input -> "Receive"
-                // Not received until the ecash is in the wallet.
-                is ReceiveLnFace.Display -> if (onchainDeposit?.isSeen == true) {
-                    "Receiving Bitcoin"
+        val headerTitle = when (val current = face) {
+            ReceiveLnFace.Input -> "Receive"
+            // Not received until the ecash is in the wallet.
+            is ReceiveLnFace.Display -> if (onchainDeposit?.isSeen == true) {
+                "Receiving Bitcoin"
+            } else {
+                receiveRequestHeaderTitle(current.quote.paymentMethod)
+            }
+            is ReceiveLnFace.Failure -> receiveRequestHeaderTitle(current.retry.method)
+        }
+        val headerActions: @Composable RowScope.() -> Unit = {
+            val current = face
+            if (current is ReceiveLnFace.Display) {
+                val menuMethod = current.quote.paymentMethod
+                if (menuMethod == PaymentMethodKind.Bolt12 ||
+                    menuMethod == PaymentMethodKind.Onchain
+                ) {
+                    // Overflow menu keeps share + new-artifact secondary —
+                    // quieter than a prominent Share / New pair (iOS still
+                    // uses ShareLink; Android folds both into ⋮). On-chain
+                    // mirrors BOLT12 with a fresh deposit address.
+                    val isOnchainMenu = menuMethod == PaymentMethodKind.Onchain
+                    IconButton(onClick = { displayActionsOpen = true }) {
+                        ToolbarIcon(Icons.Filled.MoreVert, contentDescription = "More options")
+                    }
+                    DropdownMenu(
+                        expanded = displayActionsOpen,
+                        onDismissRequest = { displayActionsOpen = false },
+                        shape = MaterialTheme.shapes.large,
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Share") },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.IosShare, contentDescription = null)
+                            },
+                            enabled = !creating,
+                            onClick = {
+                                displayActionsOpen = false
+                                context.shareText(
+                                    current.quote.request,
+                                    subject = if (isOnchainMenu) "Bitcoin Address" else "Reusable Invoice",
+                                )
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    when {
+                                        creating -> "Creating…"
+                                        isOnchainMenu -> "New address"
+                                        else -> "New reusable invoice"
+                                    },
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    if (isOnchainMenu) Icons.Outlined.Refresh else Icons.Outlined.Repeat,
+                                    contentDescription = null,
+                                )
+                            },
+                            enabled = !creating,
+                            onClick = {
+                                displayActionsOpen = false
+                                if (isOnchainMenu) {
+                                    createNewOnchainAddress()
+                                } else {
+                                    createNewReusableInvoice()
+                                }
+                            },
+                        )
+                        if (isOnchainMenu && onchainDeposit?.isSeen == true) {
+                            DropdownMenuItem(
+                                text = { Text(if (onchainShowsPayment) "Show QR Code" else "Show Payment") },
+                                leadingIcon = {
+                                    Icon(
+                                        if (onchainShowsPayment) Icons.Outlined.QrCode else Icons.Outlined.CurrencyBitcoin,
+                                        contentDescription = null,
+                                    )
+                                },
+                                onClick = {
+                                    displayActionsOpen = false
+                                    onchainShowsQr = onchainShowsPayment
+                                },
+                            )
+                        }
+                    }
                 } else {
-                    receiveRequestHeaderTitle(current.quote.paymentMethod)
+                    IconButton(
+                        enabled = !creating,
+                        onClick = {
+                            context.shareText(current.quote.request, subject = "Payment request")
+                        },
+                    ) {
+                        ToolbarIcon(Icons.Outlined.IosShare, contentDescription = "Share")
+                    }
                 }
-                is ReceiveLnFace.Failure -> receiveRequestHeaderTitle(current.retry.method)
-            },
+            } else if (current is ReceiveLnFace.Input) {
+                // Method picker rides the header (iOS parity): an icon
+                // opening a bottom sheet, shown only when >1 method exists.
+                if (supportedMethods.size > 1) {
+                    IconButton(onClick = { methodPickerOpen = true }) {
+                        // Animated glyph replacement on method switch
+                        // (iOS .contentTransition(.symbolEffect(.replace))).
+                        IconSwap(
+                            icon = method.menuIcon,
+                            contentDescription = "Receive method: ${method.friendlyTitle}, ${method.friendlyDescriptor}",
+                            iconSize = CashuTheme.iconSizes.toolbar,
+                        )
+                    }
+                }
+                if (showsUnitSelector) {
+                    // A toolbar action: the shared compact text action.
+                    GhostButton(
+                        text = effectiveUnit.uppercase(),
+                        onClick = { unitPickerOpen = true },
+                        context = TextButtonContext.Compact,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+        if (asPage) {
+            // Back, not Close: the page sits on the back stack over the list.
+            ActivityDetailTopBar(title = headerTitle, onBack = onClose, actions = headerActions)
+        } else SheetHeader(
+            title = headerTitle,
             // Existing requests use the same dismissible sheet from Receive and History.
             // A back-to-input control would expose a different flow from History.
             navigationIcon = when (face) {
@@ -753,122 +883,12 @@ fun ReceiveLightningScreen(
                 is ReceiveLnFace.Display -> onClose
                 is ReceiveLnFace.Failure -> onClose
             },
-            actions = {
-                val current = face
-                if (current is ReceiveLnFace.Display) {
-                    val menuMethod = current.quote.paymentMethod
-                    if (menuMethod == PaymentMethodKind.Bolt12 ||
-                        menuMethod == PaymentMethodKind.Onchain
-                    ) {
-                        // Overflow menu keeps share + new-artifact secondary —
-                        // quieter than a prominent Share / New pair (iOS still
-                        // uses ShareLink; Android folds both into ⋮). On-chain
-                        // mirrors BOLT12 with a fresh deposit address.
-                        val isOnchainMenu = menuMethod == PaymentMethodKind.Onchain
-                        IconButton(onClick = { displayActionsOpen = true }) {
-                            ToolbarIcon(Icons.Filled.MoreVert, contentDescription = "More options")
-                        }
-                        DropdownMenu(
-                            expanded = displayActionsOpen,
-                            onDismissRequest = { displayActionsOpen = false },
-                            shape = MaterialTheme.shapes.large,
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Share") },
-                                leadingIcon = {
-                                    Icon(Icons.Outlined.IosShare, contentDescription = null)
-                                },
-                                enabled = !creating,
-                                onClick = {
-                                    displayActionsOpen = false
-                                    context.shareText(
-                                        current.quote.request,
-                                        subject = if (isOnchainMenu) "Bitcoin Address" else "Reusable Invoice",
-                                    )
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        when {
-                                            creating -> "Creating…"
-                                            isOnchainMenu -> "New address"
-                                            else -> "New reusable invoice"
-                                        },
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        if (isOnchainMenu) Icons.Outlined.Refresh else Icons.Outlined.Repeat,
-                                        contentDescription = null,
-                                    )
-                                },
-                                enabled = !creating,
-                                onClick = {
-                                    displayActionsOpen = false
-                                    if (isOnchainMenu) {
-                                        createNewOnchainAddress()
-                                    } else {
-                                        createNewReusableInvoice()
-                                    }
-                                },
-                            )
-                            if (isOnchainMenu && onchainDeposit?.isSeen == true) {
-                                DropdownMenuItem(
-                                    text = { Text(if (onchainShowsPayment) "Show QR Code" else "Show Payment") },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (onchainShowsPayment) Icons.Outlined.QrCode else Icons.Outlined.CurrencyBitcoin,
-                                            contentDescription = null,
-                                        )
-                                    },
-                                    onClick = {
-                                        displayActionsOpen = false
-                                        onchainShowsQr = onchainShowsPayment
-                                    },
-                                )
-                            }
-                        }
-                    } else {
-                        IconButton(
-                            enabled = !creating,
-                            onClick = {
-                                context.shareText(current.quote.request, subject = "Payment request")
-                            },
-                        ) {
-                            ToolbarIcon(Icons.Outlined.IosShare, contentDescription = "Share")
-                        }
-                    }
-                } else if (current is ReceiveLnFace.Input) {
-                    // Method picker rides the header (iOS parity): an icon
-                    // opening a bottom sheet, shown only when >1 method exists.
-                    if (supportedMethods.size > 1) {
-                        IconButton(onClick = { methodPickerOpen = true }) {
-                            // Animated glyph replacement on method switch
-                            // (iOS .contentTransition(.symbolEffect(.replace))).
-                            IconSwap(
-                                icon = method.menuIcon,
-                                contentDescription = "Receive method: ${method.friendlyTitle}, ${method.friendlyDescriptor}",
-                                iconSize = CashuTheme.iconSizes.toolbar,
-                            )
-                        }
-                    }
-                    if (showsUnitSelector) {
-                        // A toolbar action: the shared compact text action.
-                        GhostButton(
-                            text = effectiveUnit.uppercase(),
-                            onClick = { unitPickerOpen = true },
-                            context = TextButtonContext.Compact,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            },
+            actions = headerActions,
         )
         TwoFaceScreen(
             targetState = face,
             modifier = Modifier
-                .weight(1f, fill = !compactRequest)
+                .weight(1f, fill = !compactRequest || asPage)
                 .fillMaxWidth(),
             // Display → Display (fresh on-chain address) also slides forward.
             forward = { _, target ->
@@ -1288,9 +1308,14 @@ fun ReceiveLightningScreen(
                             null
                         },
                         onOpenExplorer = explorerUrl?.let { url -> { context.openInBrowser(url) } },
-                        onDetails = if (detailRequest != null || detailTransaction != null) {
-                            { technicalDetailsOpen = true }
-                        } else null,
+                        onDetails = when {
+                            asPage && detailRequest != null && onOpenRequestDetails != null ->
+                                { -> onOpenRequestDetails(detailRequest) }
+                            asPage && detailTransaction != null && onOpenTransactionDetails != null ->
+                                { -> onOpenTransactionDetails(detailTransaction) }
+                            detailRequest != null || detailTransaction != null -> { -> technicalDetailsOpen = true }
+                            else -> null
+                        },
                     )
                 }
 
@@ -1391,19 +1416,21 @@ fun ReceiveLightningScreen(
         )
     }
 
-    if (reusableDescriptionEditorOpen &&
-        displayQuote?.paymentMethod == PaymentMethodKind.Bolt12 &&
+    val canEditDescription = displayQuote?.paymentMethod == PaymentMethodKind.Bolt12 &&
         mintSupportsBolt12Description
-    ) {
+    if (reusableDescriptionEditorOpen && (canEditDescription || reusableDescriptionSaved)) {
         ReusableDescriptionEditSheet(
             initialDescription = cashuRequestState.requests
-                .firstOrNull { it.quoteId == displayQuote.id }?.memo
-                ?: displayQuote.description,
+                .firstOrNull { it.quoteId != null && it.quoteId == displayQuote?.id }?.memo
+                ?: displayQuote?.description,
             onDone = { next ->
-                reusableDescriptionEditorOpen = false
+                reusableDescriptionSaved = true
                 setReusableOfferDescription(next)
             },
-            onDismiss = { reusableDescriptionEditorOpen = false },
+            onDismiss = {
+                reusableDescriptionEditorOpen = false
+                reusableDescriptionSaved = false
+            },
         )
     }
 }
@@ -1612,10 +1639,14 @@ private fun DisplayFace(
     )
     val reduceMotion = rememberReducedMotion()
     val depositAmountFormatter = remember { AmountFormatter() }
+    // As a page the content takes the room above the buttons, so Copy sits at
+    // the bottom of the screen rather than under the last row.
+    val asPage = LocalActivityDetailPage.current
     Column(modifier = Modifier.fillMaxWidth()) {
         PaymentDetailContent(
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f, fill = asPage),
             fitsContent = true,
+            endsAboveButtons = asPage,
             hero = { qrSize ->
                 // Once a deposit is seen its amount stands in the QR's square,
                 // so the sheet keeps its height (see On-chain receive status in DESIGN.md).
@@ -1809,6 +1840,7 @@ private fun DisplayFace(
                 )
             }
         }
+        if (asPage) Spacer(Modifier.height(CashuTheme.spacing.comfortable))
         Spacer(Modifier.navigationBarsPadding())
     }
 }
@@ -1851,6 +1883,7 @@ internal fun GeneratedInvoiceAmount(
         AmountText(
             text = amountLabel,
             style = CashuTheme.type.amountCompact,
+            rollDigits = true,
         )
     }
 }
@@ -2157,80 +2190,71 @@ private fun ReusableAmountEditSheet(
  * never from profile or mint metadata. Empty →
  * removes the description (plain offer).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReusableDescriptionEditSheet(
     initialDescription: String?,
     onDone: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var description by rememberSaveable { mutableStateOf(initialDescription.orEmpty()) }
     val focusRequester = remember { FocusRequester() }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        scrimColor = CashuTheme.colors.sheetScrim,
-        containerColor = CashuTheme.colors.compactSheetContainer,
-    ) {
-        CompactSheetContent {
-            Column(
+    KeyboardBottomSheet(onDismissRequest = onDismiss) { dismiss ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CashuTheme.spacing.loose)
+                .padding(bottom = CashuTheme.spacing.comfortable),
+        ) {
+            SheetHeader(
+                title = "Description",
+                navigationIcon = Icons.Outlined.Close,
+                navigationContentDescription = "Close",
+                onNavigationClick = { dismiss(onDismiss) },
+            )
+            Text(
+                text = "Add a note for anyone paying this invoice.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = CashuTheme.spacing.comfortable),
+            )
+            CashuTextField(
+                value = description,
+                onValueChange = { description = it.take(MAX_OFFER_DESCRIPTION_LENGTH) },
+                label = "Description",
+                placeholder = "e.g. Coffee tips",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = CashuTheme.spacing.loose)
-                    .padding(bottom = CashuTheme.spacing.comfortable),
+                    .focusRequester(focusRequester)
+                    .testTag("reusable-description-field"),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                minLines = 3,
+                maxLines = 5,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = CashuTheme.spacing.snug, bottom = CashuTheme.spacing.section),
+                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
             ) {
-                SheetHeader(
-                    title = "Description",
-                    navigationIcon = Icons.Outlined.Close,
-                    navigationContentDescription = "Close",
-                    onNavigationClick = onDismiss,
+                Text(
+                    text = "Leave blank to remove.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "Add a note for anyone paying this invoice.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "${description.length} / $MAX_OFFER_DESCRIPTION_LENGTH",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(bottom = CashuTheme.spacing.comfortable),
-                )
-                CashuTextField(
-                    value = description,
-                    onValueChange = { description = it.take(MAX_OFFER_DESCRIPTION_LENGTH) },
-                    label = "Description",
-                    placeholder = "e.g. Coffee tips",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(focusRequester)
-                        .testTag("reusable-description-field"),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    minLines = 3,
-                    maxLines = 5,
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = CashuTheme.spacing.snug, bottom = CashuTheme.spacing.section),
-                    horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-                ) {
-                    Text(
-                        text = "Leave blank to remove.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "${description.length} / $MAX_OFFER_DESCRIPTION_LENGTH",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                PrimaryButton(
-                    text = "Save",
-                    onClick = { onDone(description.trim().ifEmpty { null }) },
-                    modifier = Modifier.fillMaxWidth().testTag("reusable-description-save"),
                 )
             }
+            PrimaryButton(
+                text = "Save",
+                onClick = { dismiss.choose({ onDone(description.trim().ifEmpty { null }) }, onDismiss) },
+                modifier = Modifier.fillMaxWidth().testTag("reusable-description-save"),
+            )
         }
         LaunchedEffect(Unit) { focusRequester.requestFocus() }
     }
@@ -2357,7 +2381,7 @@ private fun ReceiveSuccessTerminal(
 ) {
     PaymentStatusScreen(
         phase = PaymentStatusPhase.Success,
-        title = "Payment Received!",
+        title = "Payment received",
         onDone = onDone,
         modifier = modifier,
         successAmount = info.amountLabel,

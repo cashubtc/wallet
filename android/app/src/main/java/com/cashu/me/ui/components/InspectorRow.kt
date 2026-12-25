@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -38,6 +40,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import com.cashu.me.ui.testing.UiTestTags
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -46,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.rememberReducedMotion
 import com.cashu.me.ui.theme.withMonoDigits
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -62,6 +66,17 @@ private val InspectorEditHintSize = 16.dp
 internal val PaymentDetailMaxWidth = 320.dp
 
 enum class InspectorRowStyle { Payment, History, Standard }
+
+/**
+ * True under the status screen's rows (PaymentStatusScreen provides it), and
+ * under a review whose rows the status screen takes over in place (Transfer).
+ * Payment rows there use the body style of the status screen's message, so
+ * the face keeps to two text styles (iOS `PaymentDetailLayout.status`).
+ */
+internal val LocalStatusDetailRows = staticCompositionLocalOf { false }
+
+// A bodyLarge line and this padding make a 44dp row, as iOS's status rows.
+private val StatusRowVerticalPadding = 10.dp
 
 internal fun Modifier.paymentDetailWidth(): Modifier = fillMaxWidth()
     .wrapContentWidth(Alignment.CenterHorizontally)
@@ -88,6 +103,9 @@ internal fun Modifier.paymentDetailWidth(): Modifier = fillMaxWidth()
  *   ink, with no value, and the pencil. TalkBack hears a button by that name.
  *   Pass it only while nothing is set. A row that is not [editable] has no
  *   action to offer, so it ignores this and shows its [label] and [value].
+ * @param rollsDigits the value is money that can change while the row is on
+ *   screen, so its digits roll (iOS `rollsDigits(of:)`). Stacked under its
+ *   label the value may wrap, and then it changes in place.
  */
 @Composable
 fun InspectorRow(
@@ -113,8 +131,14 @@ fun InspectorRow(
     // the two do not fit side by side, as the other styles always do.
     canStack: Boolean = style != InspectorRowStyle.Standard,
     unsetAction: String? = null,
+    rollsDigits: Boolean = false,
 ) {
-    val rowStyle = if (style == InspectorRowStyle.Standard) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
+    val statusRow = style == InspectorRowStyle.Payment && LocalStatusDetailRows.current
+    val rowStyle = if (style == InspectorRowStyle.Standard || statusRow) {
+        MaterialTheme.typography.bodyLarge
+    } else {
+        MaterialTheme.typography.bodyMedium
+    }
     val columnModifier = when {
         LocalInDetailRowGroup.current -> modifier.fillMaxWidth()
         style == InspectorRowStyle.Payment -> modifier.paymentDetailWidth()
@@ -143,6 +167,7 @@ fun InspectorRow(
             secondaryValue = null,
             loading = false,
             isAction = true,
+            statusRow = statusRow,
             modifier = columnModifier,
         )
         return
@@ -159,6 +184,7 @@ fun InspectorRow(
             value = value,
             rowStyle = rowStyle,
             style = style,
+            statusRow = statusRow,
             stacked = false,
             leadingIcon = leadingIcon,
             editable = editable,
@@ -198,6 +224,7 @@ fun InspectorRow(
             value = value,
             rowStyle = rowStyle,
             style = style,
+            statusRow = statusRow,
             stacked = stacked,
             leadingIcon = leadingIcon,
             editable = editable,
@@ -210,6 +237,7 @@ fun InspectorRow(
             valueColor = valueColor,
             secondaryValue = secondaryValue,
             loading = loading,
+            rollsDigits = rollsDigits,
             modifier = Modifier,
         )
     }
@@ -221,6 +249,7 @@ private fun InspectorRowContent(
     value: String,
     rowStyle: TextStyle,
     style: InspectorRowStyle,
+    statusRow: Boolean,
     stacked: Boolean,
     leadingIcon: ImageVector?,
     editable: Boolean,
@@ -236,6 +265,7 @@ private fun InspectorRowContent(
     modifier: Modifier = Modifier,
     // The row is one action with no value (InspectorRow's unsetAction).
     isAction: Boolean = false,
+    rollsDigits: Boolean = false,
 ) {
     val grouped = LocalInDetailRowGroup.current
     val paymentDetails = style == InspectorRowStyle.Payment
@@ -258,7 +288,11 @@ private fun InspectorRowContent(
     Column(
         modifier = rowMod.padding(
             horizontal = CashuTheme.spacing.comfortable,
-            vertical = if (paymentDetails && !grouped) CashuTheme.spacing.snug else CashuTheme.spacing.default,
+            vertical = when {
+                statusRow -> StatusRowVerticalPadding
+                paymentDetails && !grouped -> CashuTheme.spacing.snug
+                else -> CashuTheme.spacing.default
+            },
         ),
         verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
     ) {
@@ -329,7 +363,19 @@ private fun InspectorRowContent(
                         // Stacked, a long value wraps: a mint's host at its dots and
                         // hyphens, not mid-word.
                         val drawnValue = if (stacked) withHostBreaks(value) else value
-                        Text(
+                        if (rollsDigits && !stacked && !rememberReducedMotion()) {
+                            RollingAmountText(
+                                text = AnnotatedString(value),
+                                style = (if (valueMonospaced) rowStyle.withMonoDigits() else rowStyle).copy(
+                                    color = valueColor ?: MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.End,
+                                ),
+                                modifier = Modifier,
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis,
+                                autoSize = null,
+                            )
+                        } else Text(
                             text = drawnValue,
                             modifier = if (stacked) Modifier.fillMaxWidth().plainTextSemantics(value, drawnValue) else Modifier,
                             style = if (valueMonospaced) {
@@ -404,6 +450,8 @@ fun DescriptionDetailRow(
     val rowStyle = MaterialTheme.typography.bodyMedium
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    // On a receipt page "Read more" pushes the reader as a page of its own.
+    val pageReader = LocalDescriptionReader.current
 
     BoxWithConstraints(modifier = frame, contentAlignment = Alignment.CenterStart) {
         // Beside the label when the whole description fits there on one line,
@@ -440,7 +488,13 @@ fun DescriptionDetailRow(
                 Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (overflowing) {
-                    GhostButton("Read more", onClick = { showFullDescription = true }, context = TextButtonContext.Compact)
+                    GhostButton(
+                        "Read more",
+                        onClick = {
+                            if (pageReader != null) pageReader(label, description) else showFullDescription = true
+                        },
+                        context = TextButtonContext.Compact,
+                    )
                 }
             }
             SelectionContainer {
@@ -482,6 +536,28 @@ internal fun DescriptionReaderSheet(label: String, description: String, onDismis
                 Text(description, style = MaterialTheme.typography.bodyLarge)
             }
             PrimaryButton("Done", onClick = onDismiss)
+        }
+    }
+}
+
+/**
+ * The whole of a description, pushed as a page from a receipt page's "Read
+ * more". Back closes it, so it has no Done of its own.
+ */
+@Composable
+fun DescriptionReaderPage(label: String, description: String, onBack: () -> Unit) {
+    ActivityDetailPage(title = label, onBack = onBack, modifier = Modifier.testTag(UiTestTags.DescriptionPage)) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CashuTheme.spacing.comfortable)
+                .padding(top = CashuTheme.spacing.snug, bottom = CashuTheme.spacing.section),
+        ) {
+            SelectionContainer {
+                Text(description, style = MaterialTheme.typography.bodyLarge)
+            }
         }
     }
 }

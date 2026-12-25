@@ -116,7 +116,7 @@ class LivePaymentUITestBase: UITestBase {
         // The fixture permits 30 seconds per upstream request. Quote creation,
         // status polling and issuance are separate operations, so a 30-second
         // end-to-end deadline can expire while a valid status check is running.
-        XCTAssertTrue(app.staticTexts["Payment Received!"].waitForExistence(timeout: 90),
+        XCTAssertTrue(app.staticTexts["Payment Received"].waitForExistence(timeout: 90),
                       "The live invoice must settle and issue ecash before continuing")
         tapWhenReady(app.buttons["Done"])
         waitForMainTab()
@@ -141,7 +141,7 @@ class LivePaymentUITestBase: UITestBase {
             ])
         }
         tapWhenReady(pay, timeout: 20)
-        XCTAssertTrue(app.staticTexts["Payment Sent!"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Payment Sent"].waitForExistence(timeout: 30))
         tapWhenReady(app.buttons["Done"])
         tapTab("History")
         XCTAssertTrue(app.staticTexts["Lightning paid"].firstMatch.waitForExistence(timeout: 10))
@@ -261,7 +261,7 @@ final class LiveCdkPaymentUITests: LivePaymentUITestBase {
         paymentCapture.name = "payment-processing"
         paymentCapture.lifetime = .keepAlways
         add(paymentCapture)
-        XCTAssertTrue(app.staticTexts["Payment Sent!"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["Payment Sent"].waitForExistence(timeout: 60))
     }
 
     func testReceivePayAndRelaunch() throws { try receiveThenPayAndReopenHistory() }
@@ -295,7 +295,7 @@ final class LiveCashuRequestRecoveryUITests: LivePaymentUITestBase {
         wait(for: [copied], timeout: 10)
         let invoice = try XCTUnwrap(copiedInvoice)
         _ = try fixtureCall("/sessions/" + fixtureSession + "/pay/controlled", method: "POST", body: ["invoice": invoice])
-        XCTAssertTrue(app.staticTexts["Payment Received!"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Payment Received"].waitForExistence(timeout: 30))
         tapWhenReady(app.buttons["Done"])
         waitForMainTab()
 
@@ -470,14 +470,10 @@ final class LivePendingEcashUITests: LivePaymentUITestBase {
         capture("ecash-reclaimed")
 
         tapWhenReady(app.buttons["Done"])
-        let receiptBar = app.navigationBars.firstMatch
-        if receiptBar.waitForExistence(timeout: 5) {
-            receiptBar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                .press(forDuration: 0.05,
-                       thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)),
-                       withVelocity: XCUIGestureVelocity(rawValue: 1_500), thenHoldForDuration: 0)
-            _ = receiptBar.waitForNonExistence(timeout: 5)
-        }
+        // Done returns to the receipt page, which hides the tab bar; Back
+        // leaves it for History.
+        let back = app.navigationBars.buttons["BackButton"]
+        if back.waitForExistence(timeout: 5) { tapWhenReady(back) }
         tapTab("Wallet")
         waitForMainTab()
         let balance = app.descendants(matching: .any).matching(NSPredicate(

@@ -90,6 +90,9 @@ import com.cashu.me.ui.components.rememberCopyAction
 import com.cashu.me.ui.components.rememberAccessibilityAnnouncer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import com.cashu.me.ui.components.PayFlowTopSpacer
+import com.cashu.me.ui.components.LocalStatusDetailRows
+import androidx.compose.runtime.CompositionLocalProvider
 
 internal enum class SendRecoveryActivity { Idle, Checking, Reclaiming }
 
@@ -146,8 +149,7 @@ internal data class ReclaimedEcash(val amount: Long, val fee: Long)
 private enum class SendRecoveryFace { Tokens, Status, Unconfirmed }
 
 // Exact geometry shared with PaymentStatusScreen, so the caution sits where
-// the spinner and check do.
-private const val StatusTopFraction = 0.16f
+// the spinner and check do (with PayFlowTopSpacer above it).
 private val StatusHeroMinHeight = 220.dp
 
 private val TokensTopPadding = 8.dp
@@ -176,6 +178,9 @@ internal fun PendingSendRecoveryContent(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     onWorkingChanged: (Boolean) -> Unit = {},
+    // A page titled "Pending Ecash" already says what this is; Send's sheet,
+    // with no title of its own, keeps the heading.
+    showsHeading: Boolean = true,
 ) {
     val walletState by walletManager.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
@@ -273,6 +278,7 @@ internal fun PendingSendRecoveryContent(
         onReclaim = { reclaimTarget = it },
         onDone = onDone,
         modifier = modifier,
+        showsHeading = showsHeading,
     )
 
     reclaimTarget?.let { send ->
@@ -337,6 +343,7 @@ internal fun PendingSendRecoveryLayout(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     amounts: SendRecoveryAmounts = SendRecoveryAmounts(recovery.unit),
+    showsHeading: Boolean = true,
 ) {
     val working = activity != SendRecoveryActivity.Idle
     val settled = recovery.outcome == SendRecoveryOutcome.Completed || recovery.outcome == SendRecoveryOutcome.Returned
@@ -366,6 +373,7 @@ internal fun PendingSendRecoveryLayout(
                     mintName = mintName,
                     onCheck = onCheck,
                     onReclaim = onReclaim,
+                    showsHeading = showsHeading,
                 )
                 SendRecoveryFace.Status -> PaymentStatusScreen(
                     phase = if (settled && !working) PaymentStatusPhase.Success else PaymentStatusPhase.Processing,
@@ -414,6 +422,7 @@ private fun TokensFace(
     mintName: String,
     onCheck: () -> Unit,
     onReclaim: (PendingSend) -> Unit,
+    showsHeading: Boolean,
 ) {
     val several = recovery.sends.size > 1
     val density = LocalDensity.current
@@ -476,13 +485,15 @@ private fun TokensFace(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
                 ) {
-                    Text(
-                        text = "Pending ecash",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.semantics { heading() },
-                    )
+                    if (showsHeading) {
+                        Text(
+                            text = "Pending ecash",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                    }
                     Text(
                         text = if (several) "Check whether these have been claimed, or reclaim them back to your wallet."
                         else "Check whether this ecash has been claimed, or reclaim it back to your wallet.",
@@ -704,7 +715,7 @@ private fun UnconfirmedFace(
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(scaffoldHeight * StatusTopFraction))
+                PayFlowTopSpacer(scaffoldHeight)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -719,7 +730,10 @@ private fun UnconfirmedFace(
                         .padding(horizontal = CashuTheme.spacing.comfortable)
                         .padding(top = CashuTheme.spacing.snug),
                 ) {
-                    InspectorRow(label = "Mint", value = mintName)
+                    // The status screen's rows.
+                    CompositionLocalProvider(LocalStatusDetailRows provides true) {
+                        InspectorRow(label = "Mint", value = mintName)
+                    }
                 }
             }
             Column(

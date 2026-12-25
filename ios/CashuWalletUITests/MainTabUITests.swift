@@ -175,7 +175,7 @@ final class MainTabUITests: UITestBase {
 }
 
 
-/// Actual receipt sheets with deterministic catalog records, without a live mint.
+/// Actual receipt pages with deterministic catalog records, without a live mint.
 final class ActivityDetailUITests: XCTestCase {
     override func setUp() {
         super.setUp()
@@ -185,16 +185,46 @@ final class ActivityDetailUITests: XCTestCase {
     }
 
     private func dismissReceipt(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let title = app.navigationBars.firstMatch
-        XCTAssertTrue(title.waitUntilEnabledAndHittable(timeout: 5), file: file, line: line)
-        // Start inside the navigation bar, below the system grabber's narrow
-        // hit region and outside the scrolling payment content. Release with
-        // enough velocity to dismiss both compact and full-height sheets.
-        title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.05,
-                   thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)),
-                   withVelocity: XCUIGestureVelocity(rawValue: 1_500), thenHoldForDuration: 0)
-        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "Receipt should dismiss", file: file, line: line)
+        // Receipts are pushed pages: Back pops them, as the edge swipe would.
+        let back = app.navigationBars.buttons["BackButton"]
+        XCTAssertTrue(back.waitUntilEnabledAndHittable(timeout: 5), file: file, line: line)
+        back.tap()
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5), "Receipt should pop", file: file, line: line)
+    }
+
+    /// A receipt pushed from History or Home keeps the tab bar where it was,
+    /// and Back and the edge swipe leave it there.
+    func testReceiptPageKeepsTabBarInPlace() {
+        continueAfterFailure = false
+        for page in ["tabs-history", "tabs"] {
+            let app = XCUIApplication()
+            app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": page, "CI_INTEGRATION_TEST": "1",
+                                     "UITEST_DISABLE_ANIMATIONS": "1"]
+            app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            app.launch()
+            let tabBar = app.tabBars.firstMatch
+            XCTAssertTrue(tabBar.waitUntilEnabledAndHittable(timeout: 10), page)
+            let home = tabBar.frame
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Lightning'")).firstMatch
+
+            for leave in ["Back", "edge swipe"] {
+                XCTAssertTrue(row.waitUntilEnabledAndHittable(timeout: 10), page)
+                row.tap()
+                XCTAssertTrue(app.staticTexts["Status"].waitForExistence(timeout: 5), page)
+                XCTAssertTrue(tabBar.waitUntilEnabledAndHittable(timeout: 5), "\(page): the receipt keeps the tab bar")
+                XCTAssertEqual(tabBar.frame, home, "\(page): the tab bar must not move on the receipt")
+                if leave == "Back" {
+                    app.navigationBars.buttons["BackButton"].tap()
+                } else {
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
+                        .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+                }
+                XCTAssertTrue(app.staticTexts["Status"].waitForNonExistence(timeout: 5), "\(page): \(leave) should pop")
+                XCTAssertTrue(tabBar.waitUntilEnabledAndHittable(timeout: 5), "\(page): the tab bar stays after \(leave)")
+                XCTAssertEqual(tabBar.frame, home, "\(page): the tab bar must stay where it was after \(leave)")
+            }
+            app.terminate()
+        }
     }
 
     func testFailedHistoryRowIsVisibleAndMatchesReceiptStatus() {
@@ -580,7 +610,8 @@ final class ActivityDetailUITests: XCTestCase {
         sheet.lifetime = .keepAlways
         add(sheet)
 
-        app.navigationBars["Details"].buttons["Done"].tap()
+        // Details is pushed after the receipt: Back returns to it.
+        app.navigationBars["Details"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Details"].waitForNonExistence(timeout: 5))
         XCTAssertTrue(details.exists)
     }
@@ -600,7 +631,8 @@ final class ActivityDetailUITests: XCTestCase {
         let completed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Completed'"), object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 5), .completed)
         let fee = app.descendants(matching: .any).matching(identifier: "Fee").firstMatch
-        XCTAssertEqual(fee.value as? String, "2 sat")
+        // The sheet follows the ₿ setting, on by default.
+        XCTAssertEqual(fee.value as? String, "₿2")
         XCTAssertTrue(app.buttons["Payment Proof"].exists)
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "same-id-completed-details"; capture.lifetime = .keepAlways; add(capture)
@@ -624,7 +656,7 @@ final class ActivityDetailUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Details"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Quote ID"].exists)
         let payment = app.buttons["cashu.history.details.payment.fixture-payment"]
-        // Swipe the inspector, not the receipt scroll view underneath its sheet.
+        // Swipe the inspector, not the receipt page underneath it.
         let scroll = app.scrollViews.containing(.button, identifier: "cashu.history.details.payment.fixture-payment").firstMatch
         for _ in 0..<8 {
             if payment.exists && scroll.frame.contains(payment.frame) { break }
@@ -637,9 +669,8 @@ final class ActivityDetailUITests: XCTestCase {
         XCTAssertTrue(id.isHittable)
         let method = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND value == %@", "Method", "Lightning (BOLT12)")).firstMatch
         XCTAssertTrue(method.exists)
-        let done = app.buttons.matching(identifier: "Done").allElementsBoundByIndex.first { $0.isHittable }
-        XCTAssertNotNil(done)
-        done?.tap()
+        // The payment's details push after the request's; Back returns to them.
+        app.navigationBars.buttons["BackButton"].tap()
         XCTAssertTrue(payment.waitForExistence(timeout: 5))
     }
 
@@ -667,10 +698,7 @@ final class ActivityDetailUITests: XCTestCase {
             attachment.name = id
             attachment.lifetime = .keepAlways
             add(attachment)
-            let title = app.navigationBars.firstMatch
-            title.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
-            XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+            dismissReceipt(in: app)
         }
     }
 }

@@ -402,7 +402,7 @@ struct LightningAddressReceiveContent: View {
                     PaymentStatusView(
                         details: [.init(label: "Amount", isAmount: true, value: receivedAmount)],
                         phase: .success,
-                        successTitle: "Payment Received!",
+                        successTitle: "Payment Received",
                         onDone: { dismiss() },
                         onRetry: {}
                     )

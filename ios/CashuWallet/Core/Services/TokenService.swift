@@ -112,7 +112,8 @@ class TokenService: ObservableObject {
         // Avoids calling token.proofsSimple() after confirm, which fails for
         // IDv2 keyset tokens because proofsSimple passes an empty keyset list
         // to the underlying token.proofs() call and can't resolve the short ID.
-        onPrepared(prepared.operationId())
+        let operationId = prepared.operationId()
+        onPrepared(operationId)
         let fee = prepared.fee().value
 
         let token: Token
@@ -125,8 +126,13 @@ class TokenService: ObservableObject {
                 },
                 confirm: { try await prepared.confirm(memo: memo) },
                 cancel: { try await prepared.cancel() },
-                reclaim: { _ = try await wallet.revokeSend(operationId: prepared.operationId()) },
-                deliver: { try await contactless.deliver($0.encode()) }
+                reclaim: {
+                    let reclaimed = try await wallet.revokeSend(operationId: operationId).value
+                    guard reclaimed > 0 else { throw ContactlessReclaimError.notReclaimed }
+                },
+                deliver: { try await contactless.deliver($0.encode()) },
+                checkClaimed: { try await wallet.checkSendStatus(operationId: operationId) },
+                onReclaimOutcome: contactless.onReclaimOutcome
             )
         } else {
             token = try await prepared.confirm(memo: memo)
@@ -135,7 +141,7 @@ class TokenService: ObservableObject {
         // CDK 0.18 records the send as a Pending transaction whose id derives
         // from the send saga's operation id, so it can be computed here without
         // a store round-trip.
-        let transactionId = SagaTransactionId.transactionIdHex(operationId: prepared.operationId())
+        let transactionId = SagaTransactionId.transactionIdHex(operationId: operationId)
 
         if let normalizedP2PKPubkey,
            SettingsManager.shared.p2pkKeys.contains(where: {

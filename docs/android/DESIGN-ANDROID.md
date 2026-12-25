@@ -109,6 +109,8 @@ like a port, make the Android-native choice instead.
   *(2026-12-18: the waiting pulse was named in this charter but missing from
   `CashuMotion`; it is now `CashuMotion.WaitingPulseMs`, first used by the
   Nearby radar.)*
+  *(2026-12-22: nothing waits with that pulse any more, so the constant is
+  gone. The Nearby rings keep their own period.)*
   *(2026-11-26: the two recipes that used to be typed at every call site are
   named there too. `quietSpec()` and `quietFade()` are the spring behind a
   value or label changing in place; `statusSwap()` is a sheet body giving way
@@ -140,7 +142,7 @@ like a port, make the Android-native choice instead.
   corners, Material's full-screen preview. Let go, it settles back; committed,
   it leaves from that pose. A redeem in flight takes back and shows no
   preview. `CashuApp.kt`.)*
-- **Sheet dismissal**: payment flows, activity receipts, and mint/unit/currency
+- **Sheet dismissal**: payment flows and mint/unit/currency
   pickers use `CashuModalBottomSheet`. It retains the native Material sheet and
   gestures, but uses a spatial spring for dismissal while Material3 applies an
   effects spring to that translation. Sheet content keeps the normal motion
@@ -148,11 +150,20 @@ like a port, make the Android-native choice instead.
   navigation callback; a picker's plain value choice applies on the tap
   (`SheetDismissAction.choose`) so the screen behind shows it as the sheet
   slides away. Repeated taps cannot dispatch twice and interruption cancels
-  the pending action. Receipt backdrop blur clears when
-  dismissal starts and returns if the sheet settles open again.
+  the pending action. Activity receipts are pages, not sheets
+  *(since 2026-12-21)*: they push on the navigation stack and leave with Back.
+- **Sheets that open the keyboard** (2026-12-22): a compact sheet that is there
+  to be typed in (Nearby name, Description, Payment limit) uses
+  `KeyboardBottomSheet`, so the sheet and the keyboard rise and leave as one
+  move, as on iOS. A plain sheet that focuses its own field stays under the
+  keyboard until the keyboard has stopped.
 - **No hard cuts**: full-screen overlays (scanner, contactless) slide over the
-  shell (`CashuApp.kt`); the bottom bar animates away on push
-  (`WalletScaffold.kt`). The payment terminal's entrance splits by mount:
+  shell (`CashuApp.kt`). The tab bar stays where it is when a page pushes,
+  as on iPhone, still showing the tab the page came from, and the page ends
+  above it; only Restore hides it, with a fade so it never moves
+  (`WalletScaffold.kt`, 2026-12-21). Tapping that tab pops back to its main
+  screen, as the iPhone tab bar does.
+  The payment terminal's entrance splits by mount:
   processing/failure mounts fade + settle in as one unit
   (`PaymentStatusScreen.kt`'s root layer), while a terminal **mounted directly
   at success** (payment landed while a waiting face was up) plays the staged
@@ -227,17 +238,40 @@ like a port, make the Android-native choice instead.
   cross-fades, and a terminal that shows its rows while processing
   (`showRowsDuringProcessing`) enters with the fade alone, without the 0.96
   settle, so those rows land where the review's were.)*
-- **Numbers are quiet**: `AmountText` cross-fades the whole string on change
-  (`Spring.StiffnessMedium`, no per-digit slide) — the same restrained
-  transition every other amount swap uses (`AmountFlipDisplay`, `BalanceDisplay`).
-  The earlier per-digit odometer roll read as too much and was retired
-  (2026-07-10). Home's received-delta beat still swaps into the fiat slot for
-  2.5s with the sanctioned celebration spring (`BalanceDisplay`).
-  *(2026-11-26, correction: the home balance and its fiat line are the
-  exception. Since the payment-arrival work they roll only the digits that
-  changed (`RollingAmountText`, a critically damped `Spring.StiffnessMediumLow`),
-  the twin of iOS `.numericText`, so an arriving payment reads as the balance
-  changing. A change of unit still cross-fades, as does every other amount.)*
+  *(2026-12-19: every terminal shows its rows while processing now (see
+  DESIGN.md, "The status screen is one frame"), so the flag became
+  `rowsContinueFromReview`: it only says the review below had the same rows
+  in the same place, and keeps the entrance to the fade alone. The hero's
+  top is `PayFlowTopSpacer`, a share of the window's height less the face's
+  height and the bottom insets its host consumed (`onConsumedWindowInsetsChanged`),
+  read in measure; never `positionInWindow`, which follows a sheet as it slides.)*
+- **Numbers move as they do on iOS** *(rewritten 2026-12-22, replacing the rule
+  that every amount but Home's cross-fades)*. Timings are measured from iOS, and
+  `RollingAmountText` draws all of it:
+  - *Typing on a keypad* (`AmountHero(typed = true)`, iOS `isEntry`): each digit
+    keeps its place in the typing. The new one fades in at the end, a deleted one
+    fades out, the others slide aside, and a separator that moves fades from one
+    place to the other, on `quietSpec()`. A key pressed mid-change carries on
+    from what is drawn. A flip between bitcoin and fiat holds the digits both
+    share, and an amount that runs out of room shrinks in place. `typedMoves`
+    plans it.
+  - *The converted line under a typed amount* is simply there with each key. It
+    cross-fades only when the units trade places.
+  - *An amount that takes a new value while on screen* (`rollDigits = true`): only
+    the digits that changed roll, up as it grows and down as it shrinks, one after
+    another from the left, 80ms apart and never more than 240ms in all. A second
+    value landing mid-roll turns only its own digits and the rest finish, unless
+    the amount is changing length, which fades. Home's
+    balance and fiat line, amounts under a price flip, receipts, deposits, History
+    and request rows, and the request page's Amount and Total received.
+  - *Everything else* cross-fades (`quietSpec()`): hiding the balance, a flip
+    between bitcoin and fiat away from a keypad, and a value that auto-sizes to
+    another step off the keypad. Reduced motion uses this for all of them, and rows then
+    change in place.
+  - The earlier odometer, which spun every digit, read as too much and stays
+    retired (2026-07-10). A digit that did not change never moves up or down.
+  - Home's received-delta beat still swaps into the fiat slot for 2.5s with the
+    sanctioned celebration spring (`BalanceDisplay`).
 - **Private balance** (2026-10-25): the home balance's tap cycle ends in a
   private step that masks the hero, Recent rows and History rows with fixed asterisks.
   It uses the same `AmountText` cross-fade as every other amount swap, and the
@@ -461,7 +495,31 @@ like a port, make the Android-native choice instead.
     request's rows, with the pencil while the name can change. Allow
     Bluetooth and Bluetooth off take that row's place; see "The Cashu
     Request uses the shared detail rows" below.)*
-  - *The radar is decoration.* At most 320dp: two hairline rings
+    *(2026-12-20: the status line and the setup row become the radar,
+    `NearbyReceiveRadar`, as on iOS: the pay radar's two hairline rings at
+    84dp (`NearbyReceiveRings`) with your ink dot at the centre and one
+    `bodyMedium` line under it. Visible, a ring leaves you every 1.3 s (the
+    same curve as iOS, counted from the moment you turn visible) and
+    the line reads "Visible nearby as" your name; connected, the rings rest,
+    the payer is a dot on the outer ring and "{sender name} connected" takes
+    the line; without Bluetooth (or Location) the rings dim and hold
+    still, the line reads "Nearby is off." and the underlined fix, and the
+    picture and line are one button. The name row shows only while visible.)*
+    *(2026-12-22: the rings sit before the line on every phone, at the
+    `bodyMedium` line's height and scaled with the text, instead of at 84dp
+    over it, so they never take room from the QR; as on iOS. The line's
+    words fade through (`fadeThrough`, blurring), and the payer's slow ping
+    is gone: at this size it ran over your own dot.)*
+  - *The discover faces fade through.* The empty line, the one phone's card
+    and the list land in one spot, so what leaves is gone before what arrives
+    shows (`fadeThrough`), while the height eases on `nearbySizeSpec`. In the
+    list a phone's row opens as it turns up and closes where it was as it
+    leaves. A tapped row's amount goes before
+    its spinner comes. *(2026-12-22)*
+  - *The radar is decoration.* At most 320dp, giving up size on a
+    short phone or at large text, never under 200dp; its band depends on the
+    page and the header only, so it never moves as phones come and go
+    (`NearbyDiscoverPage`, 2026-12-25). Two hairline rings
     (`Stroke.HairlineWidth`), a dot marking you at the centre (a 12dp ink
     dot in a 28dp halo of ink at 12%, since 2026-12-19; your monogram there
     read as one more phone), and a
@@ -484,12 +542,15 @@ like a port, make the Android-native choice instead.
     connecting the sweep fades out and the other phones step back to the
     rows' `WaitingRowAlpha`.)*
   - *One phone is a card, several are rows.* A single receiver gets a
-    `surfaceContainer` card: 48dp monogram, name in `titleLarge` (with the
+    `surfaceContainer` card docked at the bottom, 12dp from the edges with
+    36dp corners: 48dp monogram, name in `titleLarge` (with the
     caution glyph when it borrows a saved name), "Remembered" / "New" or
     the caution line, the amount in
-    `amountCompact` (or just the memo when open), and a `PrimaryButton`
-    "Pay {name}" that shows its loading state while connecting. Two or more
-    are rows; connecting there is a `LoadingIndicator` in the tapped row's
+    `amountCompact` ("Any amount" in `onSurfaceVariant` when open) with the
+    memo right under it, and a `PrimaryButton` in solid ink (`ButtonDefaults.buttonColors()`;
+    a grey fill vanishes on the grey card),
+    "Pay {name}", that shows its loading state while connecting. Two or more
+    are bare rows, with no `DetailRowGroup` around them; connecting there is a `LoadingIndicator` in the tapped row's
     amount slot, the other rows stepping back, never a face of its own.
   - *Paying reuses Send's faces.* `ui/send/PayFaces.kt` holds Send's pinned
     `ToRow`, `AmountFace` (keypad) and `PayReviewScaffold` (review skeleton);
@@ -555,10 +616,10 @@ like a port, make the Android-native choice instead.
     It is a button only when it can fix something. No HCE hides it; a
     transfer keeps the ready look under its overlay.
   - *The rows*, `InspectorRow` with the label on the left and the value on
-    the right, a pencil on what can change, all in one `DetailRowGroup`: "Nearby name" (no pencil while a
-    payer is connected), or "Nearby" with "Allow Bluetooth" / "Turn on
-    Bluetooth" and a chevron while Bluetooth needs it (TalkBack hears "Allow
-    Bluetooth for Nearby" / "Turn on Bluetooth for Nearby"); Amount (the
+    the right, a pencil on what can change, all in one `DetailRowGroup`: "Nearby name" while this phone is
+    visible (no pencil while a payer is connected; without Bluetooth the
+    radar above asks for it, and TalkBack hears "Allow Bluetooth for Nearby"
+    / "Turn on Bluetooth for Nearby" as its action); Amount (the
     amount, or "Set an amount"), Mint (or "Choose a mint"; "Any amount" and
     "Any mint" while the rows can't be edited), Unit, Description when
     set, Total received when above zero, and Details, which opens the

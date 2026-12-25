@@ -202,7 +202,7 @@ internal fun LightningAddressReceiveContent(
             if (amount != null) {
                 PaymentStatusScreen(
                     phase = PaymentStatusPhase.Success,
-                    title = "Payment Received!",
+                    title = "Payment received",
                     onDone = onDismiss,
                     successAmount = amount,
                     modifier = Modifier.testTag("lightning-address-payment-received"),

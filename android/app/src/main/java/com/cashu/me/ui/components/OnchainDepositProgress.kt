@@ -51,6 +51,7 @@ fun OnchainDepositProgress(
                 text = amountLabel,
                 style = CashuTheme.type.amountConfirm.copy(textAlign = TextAlign.Center),
                 color = MaterialTheme.colorScheme.onSurface,
+                rollDigits = true,
                 maxLines = 1,
             )
         }

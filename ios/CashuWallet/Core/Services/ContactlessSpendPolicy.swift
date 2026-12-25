@@ -111,10 +111,31 @@ final class ContactlessSpendPolicy {
     private func day() -> Int64 { Int64(now().timeIntervalSince1970 / 86_400) }
 }
 
+enum ContactlessReclaimOutcome: Equatable, Sendable {
+    case reclaimed
+    case alreadyClaimed
+    case unconfirmed
+}
+
+enum ContactlessReclaimError: Error {
+    case notReclaimed
+}
+
 @MainActor
 struct ContactlessSendCallbacks {
     let approve: (UInt64) async throws -> Void
     let deliver: (String) async throws -> Void
+    let onReclaimOutcome: ((ContactlessReclaimOutcome) async -> Void)?
+
+    init(
+        approve: @escaping (UInt64) async throws -> Void,
+        deliver: @escaping (String) async throws -> Void,
+        onReclaimOutcome: ((ContactlessReclaimOutcome) async -> Void)? = nil
+    ) {
+        self.approve = approve
+        self.deliver = deliver
+        self.onReclaimOutcome = onReclaimOutcome
+    }
 }
 
 @MainActor
@@ -123,7 +144,9 @@ func completeContactlessSend<T>(
     confirm: () async throws -> T,
     cancel: @escaping () async throws -> Void,
     reclaim: @escaping () async throws -> Void,
-    deliver: (T) async throws -> Void
+    deliver: (T) async throws -> Void,
+    checkClaimed: @escaping () async throws -> Bool = { false },
+    onReclaimOutcome: ((ContactlessReclaimOutcome) async -> Void)? = nil
 ) async throws -> T {
     var confirmationStarted = false
     do {
@@ -136,8 +159,19 @@ func completeContactlessSend<T>(
         return token
     } catch {
         let cleanup = Task {
-            if confirmationStarted { try? await reclaim() }
-            else { try? await cancel() }
+            if confirmationStarted {
+                let outcome: ContactlessReclaimOutcome
+                do {
+                    try await reclaim()
+                    outcome = .reclaimed
+                } catch {
+                    let claimed = (try? await checkClaimed()) ?? false
+                    outcome = claimed ? .alreadyClaimed : .unconfirmed
+                }
+                await onReclaimOutcome?(outcome)
+            } else {
+                try? await cancel()
+            }
         }
         await cleanup.value
         throw error

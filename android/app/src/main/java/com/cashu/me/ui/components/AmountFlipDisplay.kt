@@ -178,6 +178,7 @@ fun AmountFlipDisplay(
                     parts = display.primaryParts,
                     scale = entryScale,
                     color = color,
+                    typed = true,
                     accessibilityPrefix = primaryAccessibilityPrefix,
                 )
             } else {
@@ -203,6 +204,7 @@ fun AmountFlipDisplay(
                             parts = stateDisplay.primaryParts,
                             scale = primaryScale,
                             color = color,
+                            rollDigits = true,
                             accessibilityPrefix = primaryAccessibilityPrefix,
                         )
                     } else {
@@ -218,6 +220,7 @@ fun AmountFlipDisplay(
                             },
                             style = primaryStyle,
                             color = color,
+                            rollDigits = true,
                         )
                     }
                 }
@@ -231,14 +234,21 @@ fun AmountFlipDisplay(
                 LaunchedEffect(Unit) {
                     entrance.animateTo(1f, quietSpec())
                 }
+                // Cross-fades when the units trade places, and only then. A new
+                // value of the same unit is simply there, as on iOS: it changes
+                // on every key, and the typed amount is what to watch.
                 AnimatedContent(
-                    targetState = secondary,
+                    targetState = display.effectivePrimary to secondary,
+                    contentKey = { it.first },
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier.graphicsLayer { alpha = entrance.value },
                     transitionSpec = {
-                        quietFade()
+                        // No size transform: it would clip a value that
+                        // just grew until its own width caught up.
+                        quietFade().using(null)
                     },
                     label = "amount-flip-control",
-                ) { text ->
+                ) { (_, text) ->
                     Text(
                         text = text,
                         style = CashuTheme.type.amountSecondary,

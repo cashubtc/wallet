@@ -133,6 +133,7 @@ class ExplorerDriver(
     private fun pickScreenTag(topTags: List<String>, behindTags: List<String>): String {
         fun pick(tags: List<String>): String? =
             tags.firstOrNull { it.startsWith("cashu.sheet.") } ?: tags.firstOrNull { it.startsWith("cashu.screen.") }
+                ?: tags.firstOrNull { it.startsWith("cashu.page.") }
                 ?: tags.firstOrNull { it == "cashu.onboarding" || it == "cashu.scanner" }
                 ?: tags.firstOrNull { it.startsWith("cashu.receive.") || it.startsWith("cashu.restore.") }
         return pick(topTags) ?: pick(behindTags)?.let { "over:$it" } ?: "unknown"

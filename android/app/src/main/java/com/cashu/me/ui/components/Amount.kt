@@ -75,6 +75,9 @@ internal fun AnnotatedString.withLoweredHiddenDigits(fonts: CashuFonts): Annotat
  * @param rollDigits roll changed digits instead of cross-fading the whole
  *   amount (iOS `.numericText`); see [RollingAmountText]. Reduced motion keeps
  *   the cross-fade, which [animated] then governs.
+ * @param typed the amount is being typed on a keypad: digits keep their place
+ *   and only the new one arrives (iOS `AmountLockup(isEntry:)`). Reduced motion
+ *   keeps the cross-fade here too.
  */
 @Composable
 fun AmountText(
@@ -84,6 +87,7 @@ fun AmountText(
     color: Color = Color.Unspecified,
     animated: Boolean = true,
     rollDigits: Boolean = false,
+    typed: Boolean = false,
     maxLines: Int = Int.MAX_VALUE,
     // Ellipsis, not Clip: a hard cut mid-glyph reads as a rendering fault,
     // and every caller that had thought about it was already overriding this.
@@ -106,7 +110,7 @@ fun AmountText(
     // Auto-size needs a bounded width; fill so the Text sees the parent's max.
     val textModifier = (if (autoSize != null) Modifier.fillMaxWidth() else Modifier).then(semantics)
 
-    if (rollDigits && !rememberReducedMotion()) {
+    if ((rollDigits || typed) && !rememberReducedMotion()) {
         RollingAmountText(
             text = styledText,
             style = finalStyle,
@@ -114,6 +118,7 @@ fun AmountText(
             maxLines = maxLines,
             overflow = overflow,
             autoSize = autoSize,
+            typed = typed,
         )
         return
     }
