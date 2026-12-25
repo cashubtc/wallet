@@ -281,6 +281,9 @@ class BitchatPaymentCoordinator(
                     return runCatching { CdkToken.decode(extracted) }.isSuccess
                 }
 
+                override fun prevalidateToken(requestId: String, token: String): PaymentReceiptReason? =
+                    prevalidateInboundToken(requestId, token)
+
                 override suspend fun settleToken(
                     requestId: String,
                     token: String,
@@ -302,6 +305,33 @@ class BitchatPaymentCoordinator(
         receiveStateCollector = null
         receiveSession?.stop()
         receiveSession = null
+    }
+
+    private fun prevalidateInboundToken(requestId: String, rawToken: String): PaymentReceiptReason? {
+        val ctx = activeReceiveContext ?: return PaymentReceiptReason.REQUEST_INACTIVE
+        if (ctx.request.id != requestId) return PaymentReceiptReason.REQUEST_INACTIVE
+        val tokenString = TokenParser.extractToken(rawToken) ?: rawToken.trim()
+        val token = runCatching { CdkToken.decode(tokenString) }.getOrNull()
+            ?: return PaymentReceiptReason.INVALID_TOKEN
+        val sourceMint = runCatching { normalizeNfcMint(token.mintUrl().url) }.getOrNull()
+            ?: return PaymentReceiptReason.INVALID_TOKEN
+        val unit = token.unit()?.toDomainUnit() ?: "sat"
+        val grossAmount = runCatching { token.value().value.toLong() }.getOrNull()
+            ?: return PaymentReceiptReason.INVALID_TOKEN
+        return try {
+            validateNfcReceiveTerms(
+                request = ctx.request,
+                sourceMint = sourceMint,
+                tokenUnit = unit,
+                grossAmount = grossAmount,
+                settlementMint = ctx.settlementMint,
+                requireKnownForeignMint = true,
+                isMintKnown = walletManager::isMintKnown,
+            )
+            null
+        } catch (_: IllegalArgumentException) {
+            PaymentReceiptReason.TERMS_NOT_MET
+        }
     }
 
     private suspend fun settleInboundToken(
@@ -337,6 +367,8 @@ class BitchatPaymentCoordinator(
                     tokenUnit = unit,
                     grossAmount = grossAmount,
                     settlementMint = ctx.settlementMint,
+                    requireKnownForeignMint = true,
+                    isMintKnown = walletManager::isMintKnown,
                 )
             } catch (e: IllegalArgumentException) {
                 return TokenSettlementResult.Rejected(

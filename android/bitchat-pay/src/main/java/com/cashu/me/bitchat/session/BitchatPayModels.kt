@@ -160,10 +160,17 @@ sealed interface TokenSettlementResult {
  */
 interface BitchatTokenSettlementHandler {
     /**
-     * Fast pre-check before disarming the receiver or raising the full-screen overlay.
-     * Prevents unauthenticated peers from DoS'ing a broadcasting receiver with junk text.
+     * Fast local syntax check for inbound tokens.
      */
     fun isPlausibleToken(token: String): Boolean = token.trim().startsWith("cashu", ignoreCase = true)
+
+    /**
+     * Fast local validation (syntax, request terms, mint policy) executed before disarming
+     * the receiver or raising the full-screen overlay. Returns `null` when valid to proceed
+     * with settlement, or a [PaymentReceiptReason] to reject immediately while staying armed.
+     */
+    fun prevalidateToken(requestId: String, token: String): PaymentReceiptReason? =
+        if (isPlausibleToken(token)) null else PaymentReceiptReason.INVALID_TOKEN
 
     suspend fun settleToken(
         requestId: String,

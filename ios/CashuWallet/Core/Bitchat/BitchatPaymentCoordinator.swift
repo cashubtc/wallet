@@ -42,7 +42,9 @@ final class BitchatPaymentCoordinator: ObservableObject {
 
     private var activeReceiveContext: ReceiveRequestContext?
     private var receiveSession: BitchatReceiveSession?
+    private var receiveSettlementHandler: CoordinatorSettlementHandler?
     private var receiveStateCancellable: AnyCancellable?
+    private var mintsCancellable: AnyCancellable?
 
     private var sendSession: BitchatSendSession?
     private var sendStateCancellable: AnyCancellable?
@@ -80,6 +82,13 @@ final class BitchatPaymentCoordinator: ObservableObject {
 
     func attach(walletManager: WalletManager) {
         self.walletManager = walletManager
+        mintsCancellable?.cancel()
+        mintsCancellable = walletManager.mintService.$mints
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.syncPrevalidationSnapshot()
+            }
+        syncPrevalidationSnapshot()
         refreshIdentityMetadata()
     }
 
@@ -218,6 +227,7 @@ final class BitchatPaymentCoordinator: ObservableObject {
         )
 
         let session = ensureReceiveSession(for: id)
+        syncPrevalidationSnapshot()
         session.start(
             requestId: request.id,
             encodedRequest: bitchatCreq,
@@ -229,6 +239,7 @@ final class BitchatPaymentCoordinator: ObservableObject {
     func deactivateReceive() {
         pendingReceiveActivation = nil
         activeReceiveContext = nil
+        receiveSettlementHandler?.clearSnapshot()
         stopReceiveSessionOnly()
         let id = cachedIdentity
         receiveState = BitchatReceiveState(
@@ -253,6 +264,8 @@ final class BitchatPaymentCoordinator: ObservableObject {
         }
         stopReceiveSessionOnly()
         let handler = CoordinatorSettlementHandler(coordinator: self)
+        receiveSettlementHandler = handler
+        syncPrevalidationSnapshot()
         let session = BitchatReceiveSession(
             identity: identity,
             transport: CoreBluetoothMeshTransport(),
@@ -272,6 +285,23 @@ final class BitchatPaymentCoordinator: ObservableObject {
         receiveStateCancellable = nil
         receiveSession?.stop()
         receiveSession = nil
+        receiveSettlementHandler = nil
+    }
+
+    private func syncPrevalidationSnapshot() {
+        guard let handler = receiveSettlementHandler else { return }
+        guard let ctx = activeReceiveContext else {
+            handler.clearSnapshot()
+            return
+        }
+        let knownMints = Set(
+            walletManager?.mints.map { BitchatReceiveTerms.normalizeMint($0.url) } ?? []
+        )
+        handler.updateSnapshot(
+            request: ctx.request,
+            settlementMint: ctx.settlementMint,
+            knownMintURLs: knownMints
+        )
     }
 
     private func settleInboundToken(
@@ -315,7 +345,9 @@ final class BitchatPaymentCoordinator: ObservableObject {
                     sourceMint: sourceMint,
                     tokenUnit: unit,
                     grossAmount: grossAmount,
-                    settlementMint: ctx.settlementMint
+                    settlementMint: ctx.settlementMint,
+                    requireKnownForeignMint: true,
+                    isMintKnown: { walletManager.isMintKnown(url: $0) }
                 )
             } catch {
                 return .rejected(
@@ -647,15 +679,68 @@ final class BitchatPaymentCoordinator: ObservableObject {
     // MARK: - Settlement bridge
 
     private final class CoordinatorSettlementHandler: BitchatTokenSettlementHandler, @unchecked Sendable {
+        private struct PrevalidationSnapshot {
+            let request: CashuRequest
+            let settlementMint: String
+            let knownMintURLs: Set<String>
+        }
+
         private weak var coordinator: BitchatPaymentCoordinator?
+        private let lock = NSLock()
+        private var snapshot: PrevalidationSnapshot?
 
         init(coordinator: BitchatPaymentCoordinator) {
             self.coordinator = coordinator
         }
 
+        func updateSnapshot(request: CashuRequest, settlementMint: String, knownMintURLs: Set<String>) {
+            lock.withLock {
+                snapshot = PrevalidationSnapshot(
+                    request: request,
+                    settlementMint: settlementMint,
+                    knownMintURLs: knownMintURLs
+                )
+            }
+        }
+
+        func clearSnapshot() {
+            lock.withLock { snapshot = nil }
+        }
+
         func isPlausibleToken(_ token: String) -> Bool {
             let extracted = TokenParser.normalizedToken(from: token) ?? token.trimmingCharacters(in: .whitespacesAndNewlines)
             return (try? Token.decode(encodedToken: extracted)) != nil
+        }
+
+        func prevalidateToken(requestId: String, token: String) -> PaymentReceiptReason? {
+            guard let snap = lock.withLock({ snapshot }), snap.request.id == requestId else {
+                return .requestInactive
+            }
+            let extracted = TokenParser.normalizedToken(from: token) ?? token.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let decoded = try? Token.decode(encodedToken: extracted) else {
+                return .invalidToken
+            }
+            guard let rawMint = try? decoded.mintUrl().url,
+                  let gross = try? decoded.value().value
+            else {
+                return .invalidToken
+            }
+            let sourceMint = BitchatReceiveTerms.normalizeMint(rawMint)
+            let unit = decoded.unit().map(PaymentRequestDecoder.unitDescription) ?? "sat"
+            do {
+                _ = try BitchatReceiveTerms.validate(
+                    request: snap.request,
+                    sourceMint: sourceMint,
+                    tokenUnit: unit,
+                    grossAmount: gross,
+                    settlementMint: snap.settlementMint,
+                    requireKnownForeignMint: true,
+                    isMintKnown: { snap.knownMintURLs.contains(BitchatReceiveTerms.normalizeMint($0)) }
+                )
+                return nil
+            } catch {
+                return .termsNotMet
+            }
         }
 
         func settleToken(

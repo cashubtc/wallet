@@ -151,9 +151,13 @@ enum TokenSettlementResult: Sendable {
 
 /// Callback protocol bridging `BitchatReceiveSession` to wallet redemption logic.
 protocol BitchatTokenSettlementHandler: Sendable {
-    /// Fast pre-check before disarming the receiver or raising the full-screen overlay.
-    /// Prevents unauthenticated peers from DoS'ing a broadcasting receiver with junk text.
+    /// Fast local syntax check for inbound tokens.
     func isPlausibleToken(_ token: String) -> Bool
+
+    /// Fast local validation (syntax, request terms, mint policy) executed before disarming
+    /// the receiver or raising the full-screen overlay. Returns `nil` when valid to proceed
+    /// with settlement, or a `PaymentReceiptReason` to reject immediately while staying armed.
+    func prevalidateToken(requestId: String, token: String) -> PaymentReceiptReason?
 
     func settleToken(
         requestId: String,
@@ -165,5 +169,9 @@ protocol BitchatTokenSettlementHandler: Sendable {
 extension BitchatTokenSettlementHandler {
     func isPlausibleToken(_ token: String) -> Bool {
         token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("cashu")
+    }
+
+    func prevalidateToken(requestId: String, token: String) -> PaymentReceiptReason? {
+        isPlausibleToken(token) ? nil : .invalidToken
     }
 }
