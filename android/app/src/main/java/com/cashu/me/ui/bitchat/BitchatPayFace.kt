@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountDisplayPrimary
+import com.cashu.me.Core.AmountEntry
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.R
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
@@ -34,8 +35,6 @@ import com.cashu.me.ui.send.AmountFace
 import com.cashu.me.ui.send.ConfirmCautionFace
 import com.cashu.me.ui.send.PayReviewScaffold
 import com.cashu.me.ui.send.PaymentConfirmationAmount
-import com.cashu.me.ui.send.UnifiedSendAmountEntry
-import com.cashu.me.ui.send.UnifiedSendEntryContext
 import com.cashu.me.ui.theme.CashuTheme
 
 /** The pay face's two steps; an amountless request starts on [Amount]. */
@@ -44,7 +43,7 @@ internal enum class NearbyPayStep { Amount, Confirm }
 /** What the payer has chosen so far, held by the sheet so Back can step through it. */
 internal data class NearbyPayDraft(
     val step: NearbyPayStep,
-    val amountRaw: String = "",
+    val amount: AmountEntry,
     val mintUrl: String? = null,
 )
 
@@ -75,10 +74,8 @@ internal fun BitchatPayFace(
     val summary = remember(offer) { BitchatPresentation.summaryOf(offer) }
     val compatible = remember(summary, context.mints) { compatibleMintsForCashuPaymentRequest(summary, context.mints) }
     val block = BitchatPresentation.payBlock(offer, compatible.size)
-    val entryContext = context.entryContext()
     val fixedAmount = offer.amount?.takeIf { it > 0L }
-    val enteredSats = UnifiedSendAmountEntry.amountSats(draft.amountRaw, entryContext)
-    val amountSats = fixedAmount ?: enteredSats.takeIf { it > 0L }
+    val amountSats = fixedAmount ?: draft.amount.baseUnits.takeIf { it > 0L }
     // The mint shown never jumps: the chosen one, else the active one, else the fullest.
     val shownMint = selectMintForCashuPaymentRequest(summary, context.mints, draft.mintUrl, context.activeMintUrl, null)
     val payingMint = amountSats?.let {
@@ -104,26 +101,20 @@ internal fun BitchatPayFace(
                 when (step) {
                     null -> PayBlockedFace(block ?: NearbyPayBlock.NoAcceptedMint)
                     NearbyPayStep.Amount -> AmountFace(
-                        amount = draft.amountRaw,
-                        onAmountChange = { onDraftChange(draft.copy(amountRaw = it)) },
+                        amount = draft.amount,
+                        onAmountChange = { onDraftChange(draft.copy(amount = draft.amount.withRaw(it))) },
                         mint = shownMint,
-                        balanceText = shownMint?.let { context.formatter.formatWalletSats(it.balance, context.useBitcoinSymbol) },
+                        balanceText = shownMint?.let { context.formatter.formatWalletSats(it.balance, context.display.useBitcoinSymbol) },
                         onPickMint = pickMint,
                         onUseMax = {
                             shownMint?.let {
-                                onDraftChange(draft.copy(amountRaw = UnifiedSendAmountEntry.maxRawForBalance(it.balance, entryContext)))
+                                onDraftChange(draft.copy(amount = draft.amount.filledMax(it.balance)))
                             }
                         },
                         isFindingMax = false,
                         notice = null,
                         maxFeedback = null,
-                        amountSats = enteredSats,
-                        entryPrimary = entryContext.primary,
                         onFlipEntryPrimary = onFlipEntryPrimary,
-                        btcPrice = context.entryBtcPrice,
-                        fiatCurrencyCode = context.currencyCode,
-                        useBitcoinSymbol = context.useBitcoinSymbol,
-                        formatter = context.formatter,
                         cashuRequestFeePresentation = null,
                         onContinue = { onDraftChange(draft.copy(step = NearbyPayStep.Confirm)) },
                     )
@@ -173,7 +164,7 @@ private fun ConfirmStep(
     onPay: (amountSats: Long, mintUrl: String) -> Unit,
 ) {
     val formatter = context.formatter
-    val amountLabel = BitchatPresentation.formatAmount(amountSats, offer.unit, formatter, context.useBitcoinSymbol)
+    val amountLabel = formatter.mintUnitText(amountSats, offer.unit, context.display.useBitcoinSymbol)
     val shortfall = payingMint == null
     PayReviewScaffold(
         hero = {
@@ -182,18 +173,14 @@ private fun ConfirmStep(
                 ConfirmCautionFace(
                     message = BitchatCopy.NotEnoughBalance,
                     detail = shownMint?.let {
-                        BitchatCopy.mintHolds(formatter.formatWalletSats(it.balance, context.useBitcoinSymbol))
+                        BitchatCopy.mintHolds(formatter.formatWalletSats(it.balance, context.display.useBitcoinSymbol))
                     },
                 )
             } else {
                 PaymentConfirmationAmount(
                     amount = amountSats,
                     unit = offer.unit,
-                    preferredPrimary = context.preferredPrimary,
-                    showFiat = context.showFiat,
-                    btcPrice = context.btcPrice,
-                    currencyCode = context.currencyCode,
-                    useBitcoinSymbol = context.useBitcoinSymbol,
+                    display = context.display,
                     formatter = formatter,
                 )
             }
@@ -259,14 +246,3 @@ private fun PayBlockedFace(block: NearbyPayBlock) {
         footer = {},
     )
 }
-
-/** The keypad's sats/fiat context, as Send builds it. */
-internal fun BitchatPayContext.entryContext(): UnifiedSendEntryContext = UnifiedSendAmountEntry.context(
-    preferredPrimary = preferredPrimary,
-    btcPrice = entryBtcPrice ?: 0.0,
-    fiatCurrencyCode = currencyCode,
-)
-
-/** The price fiat entry may use: only when fiat is shown and a price is known. */
-internal val BitchatPayContext.entryBtcPrice: Double?
-    get() = btcPrice?.takeIf { showFiat && it > 0 }

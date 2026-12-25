@@ -1,6 +1,9 @@
 package com.cashu.me.ui.send
 
 import android.content.ClipboardManager
+import com.cashu.me.Core.AmountDisplayContext
+import com.cashu.me.Core.AmountEntry
+import com.cashu.me.Core.fiatText
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.PendingTokenClaimNotice
 import androidx.activity.compose.BackHandler
@@ -81,8 +84,6 @@ import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.PendingTokenClaimCheckResult
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.Wallet.isInsufficientBalance
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
@@ -94,10 +95,7 @@ import com.cashu.me.Models.SendTokenResult
 import com.cashu.me.Views.Components.ScannerQuickAction
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.AmountEntryHero
-import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountNote
-import com.cashu.me.ui.components.AmountNoteLine
-import com.cashu.me.ui.components.AmountNoteLinePlaceholder
 import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.AmountEntryMintSelector
 import com.cashu.me.ui.components.MintSelectorDirection
@@ -114,6 +112,7 @@ import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.TwoFaceScreen
 import com.cashu.me.ui.components.UnitPickerSheet
 import com.cashu.me.ui.components.neutralActionButtonColors
+import com.cashu.me.ui.components.rememberAmountEntry
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.components.amountHeroHeight
 import com.cashu.me.ui.components.entryNoteRoom
@@ -166,7 +165,7 @@ internal object LockEcashCopy {
  * amount evaporates on every "Lock ecash" scan.
  */
 data class SendEcashDraft(
-    val amount: String,
+    val amount: AmountEntry,
     val mintUrl: String?,
     val unit: String?,
     val p2pkOn: Boolean,
@@ -234,7 +233,6 @@ fun SendEcashScreen(
     val haptics = rememberWalletHaptics()
 
     var face: SendFace by remember { mutableStateOf(SendFace.Input) }
-    var amount by remember { mutableStateOf(initialDraft?.amount ?: "") }
     var sending by remember { mutableStateOf(false) }
     var sendGeneration by remember { mutableStateOf(0L) }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -265,20 +263,12 @@ fun SendEcashScreen(
             else units.firstOrNull(::holdsBalance) ?: fallback
         }
     }
-    val currency = CurrencyRegistry.currencyForMintUnit(effectiveUnit)
+    // Picks the balance, so it is the exact account name and not an alias.
     val isSatUnit = effectiveUnit.equals("sat", ignoreCase = true)
-    val entryFiatPrice = priceState.btcPrice.takeIf {
-        settings.showFiatBalance && it > 0
+    val amountDisplay = AmountDisplayContext.of(settings, priceState)
+    var amount by rememberAmountEntry(effectiveUnit, amountDisplay) {
+        initialDraft?.amount ?: AmountEntry(unit = effectiveUnit, display = amountDisplay)
     }
-    val amountEntryContext = SendEcashAmountEntry.context(
-        unit = effectiveUnit,
-        unitDecimals = currency.decimals,
-        preferredPrimary = settings.amountDisplayPrimary,
-        btcPrice = entryFiatPrice ?: 0.0,
-        fiatCurrencyCode = priceState.currencyCode,
-    )
-    var previousAmountEntryContext by remember { mutableStateOf(amountEntryContext) }
-    val amountValue = amountEntryContext.amountBaseUnits(amount)
 
     // Per-(mint, unit) spendable balance. Sat answers from cache; non-sat loads
     // through the CDK unit wallet on demand.
@@ -290,17 +280,6 @@ fun SendEcashScreen(
     }
     val mintBalance = if (isSatUnit) activeMint?.balance ?: 0L else nonSatBalance ?: 0L
     val balanceLoading = !isSatUnit && nonSatBalance == null
-
-    // Re-express a live sat amount when fiat entry becomes available or the
-    // saved primary changes. The conversion boundary preserves its sat value.
-    LaunchedEffect(amountEntryContext) {
-        amount = SendEcashAmountEntry.convert(
-            raw = amount,
-            from = previousAmountEntryContext,
-            to = amountEntryContext,
-        )
-        previousAmountEntryContext = amountEntryContext
-    }
 
     // Scan, paste, and the own-key shortcut all update [p2pkInput], so
     // normalization and error copy cannot diverge by source.
@@ -417,7 +396,7 @@ fun SendEcashScreen(
                 is SendFace.Input -> InputFace(
                     amount = amount,
                     onAmountChange = {
-                        amount = it
+                        amount = amount.withRaw(it)
                         errorText = null
                     },
                     activeMint = activeMint,
@@ -425,34 +404,22 @@ fun SendEcashScreen(
                     // its chevron and stops opening a single-row picker.
                     onPickMint = { pickerOpen = true }.takeIf { walletState.mints.size > 1 },
                     onUseMax = {
-                        if (mintBalance > 0L) {
-                            amount = amountEntryContext.maxRawForBalance(mintBalance)
-                        }
+                        if (mintBalance > 0L) amount = amount.filledMax(mintBalance)
                     },
                     canUseMax = mintBalance > 0L,
-                    amountValue = amountValue,
                     mintBalance = mintBalance,
                     balanceLoading = balanceLoading,
                     // Per-mint spendable balance. No longer rendered in the
                     // selector row — it feeds the row's accessibility label and
                     // the insufficient-balance notice.
-                    balanceText = when {
-                        balanceLoading -> "…"
-                        isSatUnit -> formatter.formatWalletSats(mintBalance, settings.useBitcoinSymbol)
-                        else -> CurrencyAmount(mintBalance, currency).formatted()
+                    balanceText = if (balanceLoading) {
+                        "…"
+                    } else {
+                        formatter.mintUnitText(mintBalance, effectiveUnit, settings.useBitcoinSymbol)
                     },
-                    isSatUnit = isSatUnit,
-                    unit = effectiveUnit,
-                    amountSats = amountValue,
-                    entryPrimary = amountEntryContext.satEntry.primary,
                     onFlipEntryPrimary = {
                         settingsManager.setAmountDisplayPrimary(it.rawValue)
                     },
-                    btcPrice = entryFiatPrice,
-                    useBitcoinSymbol = settings.useBitcoinSymbol,
-                    formatter = formatter,
-                    decimals = amountEntryContext.keypadDecimals,
-                    fiatCurrencyCode = priceState.currencyCode,
                     sending = sending,
                     errorText = errorText,
                     confirmedP2pkPubkey = validatedP2pkPubkey,
@@ -465,12 +432,15 @@ fun SendEcashScreen(
                     },
                     canSendWithP2pk = !p2pkOn || validatedP2pkPubkey != null,
                     onSend = {
+                        // One read of the entry, so the amount checked, sent and
+                        // shown on the receipt is the same, in the same unit.
+                        val sent = amount
                         val mintUrl = activeMintUrl ?: walletState.activeMint?.url
                         if (mintUrl == null) {
                             errorText = "Add a mint first."
                             return@InputFace
                         }
-                        if (amountValue <= 0L) {
+                        if (sent.isZero) {
                             errorText = "Enter an amount."
                             return@InputFace
                         }
@@ -484,21 +454,21 @@ fun SendEcashScreen(
                         scope.launch {
                             try {
                                 val result = walletManager.sendTokens(
-                                    amount = amountValue,
+                                    amount = sent.baseUnits,
                                     // iOS Send Ecash has no memo field — always nil.
                                     memo = null,
                                     p2pkPubkey = validatedP2pkPubkey,
                                     mintUrl = mintUrl,
-                                    unit = effectiveUnit,
+                                    unit = sent.unit,
                                 )
                                 if (sendGeneration == generation) {
-                                    face = SendFace.Generated(result, mintUrl, effectiveUnit, amountValue)
-                                    amount = ""
+                                    face = SendFace.Generated(result, mintUrl, sent.unit, sent.baseUnits)
+                                    amount = amount.withRaw("")
                                 }
                             } catch (t: Throwable) {
                                 if (t is CancellationException) throw t
                                 if (sendGeneration == generation) {
-                                    val detail = if (t.isInsufficientBalance && amountValue <= mintBalance) {
+                                    val detail = if (t.isInsufficientBalance && !sent.exceeds(mintBalance)) {
                                         // The balance covers the amount, but the
                                         // swap that makes change for it carries a
                                         // fee the remainder can't absorb — the
@@ -531,24 +501,10 @@ fun SendEcashScreen(
                     amountPresentation = paymentConfirmationAmountPresentation(
                         amount = current.amount,
                         unit = current.unit,
-                        preferredPrimary = settings.amountDisplayPrimary,
-                        showFiat = settings.showFiatBalance,
-                        btcPrice = priceState.btcPrice,
-                        currencyCode = priceState.currencyCode,
-                        useBitcoinSymbol = settings.useBitcoinSymbol,
+                        display = amountDisplay,
                         formatter = formatter,
                     ),
-                    fiatLabel = if (current.unit.equals("sat", ignoreCase = true) &&
-                        settings.showFiatBalance && priceState.btcPrice > 0
-                    ) {
-                        formatter.formatFiat(
-                            current.amount,
-                            priceState.btcPrice,
-                            priceState.currencyCode,
-                        )
-                    } else {
-                        null
-                    },
+                    fiatLabel = formatter.fiatText(current.amount, current.unit, amountDisplay),
                     onDone = onClose,
                 )
 
@@ -578,7 +534,7 @@ fun SendEcashScreen(
             onSelect = { mint ->
                 mint?.let { selectedMintUrl = it.url }
                 selectedUnit = null
-                amount = ""
+                amount = amount.withRaw("")
                 nonSatBalance = null
                 errorText = null
             },
@@ -594,7 +550,7 @@ fun SendEcashScreen(
                 val changedUnit = it != effectiveUnit
                 selectedUnit = it
                 if (changedUnit) {
-                    amount = ""
+                    amount = amount.withRaw("")
                     nonSatBalance = null
                     errorText = null
                 }
@@ -607,26 +563,16 @@ fun SendEcashScreen(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun InputFace(
-    amount: String,
+    amount: AmountEntry,
     onAmountChange: (String) -> Unit,
     activeMint: com.cashu.me.Models.MintInfo?,
     onPickMint: (() -> Unit)?,
     onUseMax: () -> Unit,
     canUseMax: Boolean,
-    amountValue: Long,
     mintBalance: Long,
     balanceLoading: Boolean,
     balanceText: String,
-    isSatUnit: Boolean,
-    unit: String,
-    amountSats: Long,
-    entryPrimary: AmountDisplayPrimary,
     onFlipEntryPrimary: (AmountDisplayPrimary) -> Unit,
-    btcPrice: Double?,
-    useBitcoinSymbol: Boolean,
-    formatter: AmountFormatter,
-    decimals: Int,
-    fiatCurrencyCode: String,
     sending: Boolean,
     errorText: String?,
     confirmedP2pkPubkey: String?,
@@ -636,8 +582,8 @@ private fun InputFace(
     canSendWithP2pk: Boolean,
     onSend: () -> Unit,
 ) {
-    val canSend = amountValue in 1..mintBalance && !sending && !balanceLoading && canSendWithP2pk
-    val insufficient = !balanceLoading && amountValue > 0 && amountValue > mintBalance
+    val insufficient = !balanceLoading && amount.exceeds(mintBalance)
+    val canSend = !amount.isZero && !insufficient && !sending && !balanceLoading && canSendWithP2pk
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val compactHeight = maxHeight < 600.dp
         val contentWidth = maxWidth - CashuTheme.spacing.comfortable * 2
@@ -684,39 +630,15 @@ private fun InputFace(
                 contentAlignment = Alignment.Center,
             ) {
                 val entryScale = fittingEntryScale(maxHeight, noteRoom)
-                if (isSatUnit) {
-                    AmountFlipDisplay(
-                        amountSats = amountSats,
-                        primary = entryPrimary,
-                        onFlip = onFlipEntryPrimary,
-                        btcPrice = btcPrice,
-                        currencyCode = fiatCurrencyCode,
-                        useBitcoinSymbol = useBitcoinSymbol,
-                        entryRaw = amount,
-                        entryScale = entryScale,
-                        primaryAccessibilityPrefix = "Send amount",
-                        color = amountColor,
-                        note = note,
-                        holdsNoteLine = true,
-                    )
-                } else {
-                    // A unit with no conversion keeps the line for its notes.
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-                    ) {
-                        AmountEntryHero(
-                            entryRaw = amount,
-                            isSat = false,
-                            unit = unit,
-                            useBitcoinSymbol = useBitcoinSymbol,
-                            formatter = formatter,
-                            color = amountColor,
-                            scale = entryScale,
-                        )
-                        if (note != null) AmountNoteLine(note) else AmountNoteLinePlaceholder()
-                    }
-                }
+                AmountEntryHero(
+                    entry = amount,
+                    onFlip = onFlipEntryPrimary,
+                    scale = entryScale,
+                    accessibilityPrefix = "Send amount",
+                    color = amountColor,
+                    note = note,
+                    holdsNoteLine = true,
+                )
             }
 
             // The lock arrives and leaves as a block: its height opens and
@@ -768,9 +690,9 @@ private fun InputFace(
         }
 
         NumberPadFooter(
-            amount = amount,
+            amount = amount.raw,
             onAmountChange = onAmountChange,
-            decimals = decimals,
+            decimals = amount.decimals,
             buttonText = if (sending) "Sending…" else "Send",
             onButtonClick = onSend,
             buttonEnabled = canSend,
