@@ -12,6 +12,5 @@ data class RestoreMintResult(
     val unspent: Long,
     val pending: Long,
 ) {
-    val id: String get() = mintUrl
     val totalRecovered: Long get() = unspent + pending
 }

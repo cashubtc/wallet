@@ -1589,14 +1589,6 @@ class WalletManager(
         amount
     }
 
-    suspend fun reclaimPendingSend(transaction: WalletTransaction): Long {
-        val sagaId = transaction.sagaId
-            ?: throw IllegalStateException("Transaction has no send operation to revoke.")
-        val mintUrl = transaction.mintUrl
-            ?: throw IllegalStateException("Transaction has no mint to revoke from.")
-        return reclaimPendingSend(sagaId, mintUrl, transaction.unit)
-    }
-
     suspend fun previewReceiveToken(tokenString: String): com.cashu.me.Models.ReceiveTokenPreview =
         gateway.previewReceiveToken(tokenString)
 

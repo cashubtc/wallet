@@ -19,8 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.displayMintUnitAmount
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
@@ -30,23 +28,6 @@ import com.cashu.me.ui.theme.withMonoDigits
  * received when payments landed, the fixed target while waiting, nothing for
  * a waiting any-amount request.
  */
-fun requestRowAmount(
-    request: CashuRequest,
-    formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
-): String? {
-    val amount = when {
-        request.totalReceived > 0L -> request.totalReceived
-        request.amount != null && request.amount > 0L -> request.amount
-        else -> return null
-    }
-    return if (CurrencyRegistry.isSatoshiUnit(request.unit)) {
-        formatter.formatWalletSats(amount, useBitcoinSymbol)
-    } else {
-        CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(request.unit)).formatted()
-    }
-}
-
 fun requestRowDisplay(
     request: CashuRequest,
     formatter: AmountFormatter,

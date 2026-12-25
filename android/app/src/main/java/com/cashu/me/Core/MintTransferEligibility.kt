@@ -37,19 +37,4 @@ internal object MintTransferEligibility {
         mint.bolt11Sat?.canMint
             ?: (mint.effectiveMintMethods.contains(PaymentMethodKind.Bolt11) &&
                 mint.effectiveMintUnits.contains("sat"))
-
-    /**
-     * Amounts both mints advertise they accept: the destination's mint limits
-     * intersected with the source's melt limits. Null when they do not overlap.
-     * Advisory only — limits may have changed since the last fetch, and the
-     * mint is the final judge.
-     */
-    fun amountRange(source: MintInfo, destination: MintInfo): LongRange? {
-        val lower = maxOf(destination.bolt11Sat?.mintMin ?: 1L, source.bolt11Sat?.meltMin ?: 1L, 1L)
-        val upper = minOf(
-            destination.bolt11Sat?.mintMax ?: Long.MAX_VALUE,
-            source.bolt11Sat?.meltMax ?: Long.MAX_VALUE,
-        )
-        return if (lower <= upper) lower..upper else null
-    }
 }

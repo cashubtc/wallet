@@ -2000,7 +2000,6 @@ struct CashuTopUpInvoiceSheet: View {
     let context: TopUpContext
     var onComplete: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
 

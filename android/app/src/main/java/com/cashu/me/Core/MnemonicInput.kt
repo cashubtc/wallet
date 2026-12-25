@@ -12,7 +12,4 @@ object MnemonicInput {
 
     fun hasSupportedWordCount(phrase: String): Boolean =
         words(phrase).size in supportedWordCounts
-
-    fun matches(left: String, right: String): Boolean =
-        normalize(left) == normalize(right)
 }

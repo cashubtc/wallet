@@ -127,7 +127,6 @@ class NostrServiceTest {
         assertEquals(expectedPublicKey, state.publicKeyHex)
         assertEquals(Bech32.encode("npub", NostrService.hexToBytes(expectedPublicKey)), state.npub)
         assertEquals(expectedPublicKey, service.seedDerivedPublicKeyHex())
-        assertEquals(state.npub, service.seedDerivedNpub())
     }
 
     @Test
@@ -171,8 +170,8 @@ class NostrServiceTest {
             service.deriveKeypairFromSeed(ByteArray(32))
         }
 
-        assertFalse(service.hasSeedDerivedKey())
-        assertEquals("", service.seedDerivedNpub())
+        assertNull(service.seedDerivedPrivateKeyHex())
+        assertEquals("", service.seedDerivedPublicKeyHex())
         assertFalse(service.state.value.isInitialized)
     }
 

@@ -140,14 +140,7 @@ enum class TransactionType {
 enum class TransactionKind {
     Ecash,
     Lightning,
-    Onchain;
-
-    val displayName: String
-        get() = when (this) {
-            Ecash -> "Ecash"
-            Lightning -> "Lightning"
-            Onchain -> "On-chain"
-        }
+    Onchain,
 }
 
 @Serializable

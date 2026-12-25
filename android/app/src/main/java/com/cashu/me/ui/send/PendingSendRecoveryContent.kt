@@ -628,7 +628,6 @@ private fun TokenBlock(
     dotsRoom: Boolean = false,
 ) {
     val copyAction = rememberCopyAction()
-    val scope = rememberCoroutineScope()
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,

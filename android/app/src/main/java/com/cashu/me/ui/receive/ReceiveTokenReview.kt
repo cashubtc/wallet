@@ -275,9 +275,6 @@ internal suspend fun claimToken(
 }
 
 /** "Receive later": persist the token for a future claim. */
-internal fun pendingReceiveTokenFrom(review: TokenReview): PendingReceiveToken =
-    pendingReceiveTokenFrom(review.token, review.info)
-
 internal fun pendingReceiveTokenFrom(token: String, info: TokenInfo): PendingReceiveToken =
     PendingReceiveToken(
         tokenId = PendingReceiveToken.idFor(token),

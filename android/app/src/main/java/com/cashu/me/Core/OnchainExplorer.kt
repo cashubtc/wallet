@@ -102,12 +102,6 @@ object OnchainExplorer {
         }.getOrNull()
     }
 
-    internal fun addressTransactionsApiUrl(address: String, mintUrl: String?): String? {
-        val descriptor = descriptor(address = address, mintUrl = mintUrl) ?: return null
-        val normalized = PaymentRequestParser.normalizeBitcoinRequest(address)
-        return "${descriptor.apiBaseUrl}/address/$normalized/txs"
-    }
-
     internal fun cacheBustedUrl(url: String, nowEpochMillis: Long): String {
         val separator = if (url.contains("?")) "&" else "?"
         return "$url${separator}_=$nowEpochMillis"

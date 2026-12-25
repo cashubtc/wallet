@@ -560,7 +560,7 @@ internal sealed interface HistoryItem {
     }
 }
 
-internal data class HistorySection2(
+internal data class HistorySection(
     val title: String,
     val items: List<HistoryItem>,
 )
@@ -626,7 +626,7 @@ internal fun unifiedFiltered(
 internal fun groupHistoryItems(
     items: List<HistoryItem>,
     nowEpochMillis: Long,
-): List<HistorySection2> {
+): List<HistorySection> {
     if (items.isEmpty()) return emptyList()
     val zone = java.time.ZoneId.systemDefault()
     val today = java.time.Instant.ofEpochMilli(nowEpochMillis).atZone(zone).toLocalDate()
@@ -652,7 +652,7 @@ internal fun groupHistoryItems(
         buckets.getValue(key).add(item)
     }
     return buckets.mapNotNull { (title, list) ->
-        list.takeIf { it.isNotEmpty() }?.let { HistorySection2(title, it) }
+        list.takeIf { it.isNotEmpty() }?.let { HistorySection(title, it) }
     }
 }
 

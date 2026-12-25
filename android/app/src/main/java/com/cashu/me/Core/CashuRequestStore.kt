@@ -171,11 +171,6 @@ class CashuRequestStore(
                 it.unit.equals(unit, ignoreCase = true)
         }.maxByOrNull { it.lastPresentedAtEpochMillis ?: it.createdAtEpochMillis }
 
-    fun attachPaymentByQuoteId(quoteId: String, transactionId: String, amount: Long, mintUrl: String? = null) {
-        val request = mutableState.value.requests.firstOrNull { it.quoteId == quoteId } ?: return
-        attachPayment(request.id, transactionId, amount, mintUrl)
-    }
-
     /**
      * Reconcile received wallet transactions with persistent quote-backed
      * requests. A reusable BOLT12 offer stays as one history item while each

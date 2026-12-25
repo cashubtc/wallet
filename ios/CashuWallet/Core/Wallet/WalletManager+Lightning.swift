@@ -122,13 +122,6 @@ extension WalletManager {
         }
     }
 
-    func createMeltQuote(
-        invoice: String,
-        preferredMintURL: String? = nil
-    ) async throws -> MeltQuoteInfo {
-        return try await createMeltQuote(request: invoice, amount: nil, preferredMintURL: preferredMintURL)
-    }
-
     func createHumanReadableMeltQuote(
         address: String,
         amount: UInt64,

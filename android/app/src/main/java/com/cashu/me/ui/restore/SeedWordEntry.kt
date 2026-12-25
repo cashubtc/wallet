@@ -136,11 +136,6 @@ class SeedPhraseEntryState(initial: SeedPhraseEntry = SeedPhraseEntry()) {
     val isReviewing: Boolean get() = entry.isReviewing
     val enteredCount: Int get() = entry.enteredCount
 
-    fun reset() {
-        entry = SeedPhraseEntry()
-        notice = null
-    }
-
     fun markReviewing() {
         entry = entry.reviewing()
     }

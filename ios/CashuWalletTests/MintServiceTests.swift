@@ -359,19 +359,19 @@ final class MintServiceTests: XCTestCase {
 
     func testUpdateMintBalanceUpdatesMatchingURL() {
         service.mints = [mint("https://mint.example.com", name: "X")]
-        service.updateMintBalance(url: "https://mint.example.com", balance: 100)
+        service.updateMintBalances(["https://mint.example.com": 100])
         XCTAssertEqual(service.mints[0].balance, 100)
     }
 
     func testUpdateMintBalanceIgnoresUnknownURL() {
         service.mints = [mint("https://mint.example.com", name: "X")]
-        service.updateMintBalance(url: "https://other.example.com", balance: 999)
+        service.updateMintBalances(["https://other.example.com": 999])
         XCTAssertEqual(service.mints[0].balance, 0)
     }
 
     func testUpdateMintBalanceNormalizesTrailingSlash() {
         service.mints = [mint("https://mint.example.com", name: "X")]
-        service.updateMintBalance(url: "https://mint.example.com/", balance: 42)
+        service.updateMintBalances(["https://mint.example.com/": 42])
         XCTAssertEqual(service.mints[0].balance, 42)
     }
 
@@ -379,7 +379,7 @@ final class MintServiceTests: XCTestCase {
         let m = mint("https://mint.example.com", name: "Active")
         service.mints = [m]
         service.activeMint = m
-        service.updateMintBalance(url: "https://mint.example.com", balance: 77)
+        service.updateMintBalances(["https://mint.example.com": 77])
         XCTAssertEqual(service.activeMint?.balance, 77)
     }
 
@@ -388,7 +388,7 @@ final class MintServiceTests: XCTestCase {
         m.balance = 50
         service.mints = [m]
         let before = service.mints[0].balance
-        service.updateMintBalance(url: "https://mint.example.com", balance: 50)
+        service.updateMintBalances(["https://mint.example.com": 50])
         XCTAssertEqual(service.mints[0].balance, before)
     }
 

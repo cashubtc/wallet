@@ -5,13 +5,12 @@ import java.text.DecimalFormatSymbols
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import com.cashu.me.Core.Protocols.CurrencyDisplay
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 
 class AmountFormatter(
     private val explicitLocale: Locale? = null,
-) : CurrencyDisplay {
+) {
 
     private val locale: Locale
         get() = explicitLocale ?: Locale.getDefault()
@@ -24,7 +23,7 @@ class AmountFormatter(
     val decimalSeparator: String
         get() = decimalSeparator(locale)
 
-    override fun formatSats(amount: Long, includeUnit: Boolean): String {
+    fun formatSats(amount: Long, includeUnit: Boolean = true): String {
         return formatSatsValue(amount, includeUnit = includeUnit, useBitcoinSymbol = false)
     }
 
@@ -167,13 +166,7 @@ class AmountFormatter(
         affix = currencyAffix(currencyCode),
     )
 
-    fun formatBitcoin(amountSats: Long, useBitcoinSymbol: Boolean): String {
-        val btc = amountSats.toDouble() / 100_000_000.0
-        val symbol = if (useBitcoinSymbol) "₿" else "BTC"
-        return "%,.8f %s".format(locale, btc, symbol)
-    }
-
-    override fun formatFiat(amountSats: Long, btcPrice: Double?, currencyCode: String): String? {
+    fun formatFiat(amountSats: Long, btcPrice: Double?, currencyCode: String): String? {
         val price = btcPrice ?: return null
         val fiat = amountSats.toDouble() / 100_000_000.0 * price
         // Less than the currency's smallest step (a cent, a yen) is never
@@ -190,12 +183,6 @@ class AmountFormatter(
         var smallestStep = 1.0
         repeat(FiatDecimals.of(currencyCode)) { smallestStep /= 10.0 }
         return fiat < smallestStep
-    }
-
-    fun compactSats(amount: Long): String = when {
-        amount >= 1_000_000 -> "${amount / 1_000_000}M sat"
-        amount >= 1_000 -> "${amount / 1_000}k sat"
-        else -> formatSats(amount)
     }
 
     private sealed interface FormatCacheKey {
@@ -284,9 +271,9 @@ class AmountFormatter(
     }
 }
 
-enum class AmountDisplayPrimary(val rawValue: String, val label: String) {
-    Fiat("fiat", "Fiat"),
-    Sats("sats", "Sats");
+enum class AmountDisplayPrimary(val rawValue: String) {
+    Fiat("fiat"),
+    Sats("sats");
 
     companion object {
         fun fromRaw(value: String?): AmountDisplayPrimary {

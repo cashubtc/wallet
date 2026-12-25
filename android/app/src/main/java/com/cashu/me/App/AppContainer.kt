@@ -16,7 +16,6 @@ import com.cashu.me.Core.NostrService
 import com.cashu.me.Core.NwcManager
 import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
 import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
-import com.cashu.me.Core.Platform.AndroidConnectivityObserver
 import com.cashu.me.Core.Platform.WalletDatabasePathManager
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.PrimaryP2PKKey
@@ -41,7 +40,6 @@ class AppContainer(
     val nostrService = NostrService(secureStorage, settingsStore)
     val navigationManager = NavigationManager()
     val snackbarHostState = SnackbarHostState()
-    val connectivityObserver = AndroidConnectivityObserver(appContext)
     val walletDatabasePathManager = WalletDatabasePathManager(appContext)
     val cdkGateway = dependencies.walletGateway()
     val nwcManager = NwcManager(

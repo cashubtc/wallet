@@ -738,15 +738,10 @@ class SettingsManager: ObservableObject {
 
     // MARK: - Formatting Helpers
     
-    func formatAmount(_ sats: UInt64) -> String {
-        AmountFormatter.sats(sats, useBitcoinSymbol: useBitcoinSymbol)
-    }
-    
     func formatAmountShort(_ sats: UInt64) -> String {
         // Delegate to the canonical formatter so grouping ("2,500") is
         // consistent app-wide. includeUnit:false preserves the original
-        // contract (symbol-or-nothing, never a " sat" suffix) — callers that
-        // append `unitSuffix` themselves must not get a second unit here.
+        // contract (symbol-or-nothing, never a " sat" suffix).
         AmountFormatter.sats(sats, useBitcoinSymbol: useBitcoinSymbol, includeUnit: false)
     }
     
@@ -760,14 +755,6 @@ class SettingsManager: ObservableObject {
     func formatBalanceWithUnit(_ sats: UInt64) -> String {
         let formatted = formatAmountBalance(sats)
         return useBitcoinSymbol ? "₿\(formatted)" : "\(formatted) sat"
-    }
-
-    var unitSuffix: String {
-        useBitcoinSymbol ? "" : " sat"
-    }
-    
-    var unitLabel: String {
-        useBitcoinSymbol ? "BTC" : "SAT"
     }
 }
 

@@ -104,16 +104,11 @@ class NostrService(
 
     fun hasCustomPrivateKey(): Boolean = secureStorage.contains(StorageKeys.secureNostrPrivateKey)
 
-    fun hasSeedDerivedKey(): Boolean = seedPrivateKeyBytes != null
-
     fun seedDerivedPublicKeyHex(): String =
         seedPrivateKeyBytes?.let { publicKeyOrNull(it)?.toHex() }.orEmpty()
 
     /** Seed-derived private key hex — the wallet's primary P2PK signing key (iOS primaryP2PKPrivateKeyHex). */
     fun seedDerivedPrivateKeyHex(): String? = seedPrivateKeyBytes?.toHex()
-
-    fun seedDerivedNpub(): String =
-        seedPrivateKeyBytes?.let { key -> publicKeyOrNull(key)?.let { Bech32.encode("npub", it) } }.orEmpty()
 
     fun resetForWalletBoundary(deleteStoredKey: Boolean) {
         if (deleteStoredKey) secureStorage.delete(StorageKeys.secureNostrPrivateKey)

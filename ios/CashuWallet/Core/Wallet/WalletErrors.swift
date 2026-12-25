@@ -32,7 +32,6 @@ struct WalletMessage {
 
     static func error(_ text: String) -> WalletMessage { .init(text: text, severity: .error) }
     static func caution(_ text: String) -> WalletMessage { .init(text: text, severity: .caution) }
-    static func info(_ text: String) -> WalletMessage { .init(text: text, severity: .info) }
 
     /// Mark this message as a permanent outcome that a retry cannot change.
     func terminal() -> WalletMessage {

@@ -247,10 +247,6 @@ final class MeshPacketRouter: MeshTransportListener, @unchecked Sendable {
         noiseSessions.hasEstablishedSession(peerId: peerId)
     }
 
-    func authenticatedRemoteStaticKey(_ peerId: String) -> Data? {
-        noiseSessions.authenticatedRemoteStaticKey(peerId: peerId)
-    }
-
     /// The established Noise session's handshake hash, for the emoji check.
     func handshakeHash(_ peerId: String) -> Data? {
         noiseSessions.handshakeHash(peerId: peerId)

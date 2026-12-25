@@ -8,20 +8,41 @@ import org.junit.Test
 
 class MintSelectionTest {
     @Test
-    fun recommendedSendMintPrefersActiveWhenAffordable() {
+    fun meltSelectionPrefersActiveWhenAffordable() {
         val active = mint("https://active.example", balance = 50)
         val larger = mint("https://larger.example", balance = 100)
 
-        assertEquals(active, recommendedSendMint(listOf(larger, active), active.url, minimumAmount = 25))
+        assertEquals(active, meltMint(listOf(larger, active), active = active))
     }
 
     @Test
-    fun recommendedSendMintFallsBackToLargestAffordableMint() {
+    fun meltSelectionPrefersTheChosenMintOverActiveWhileItCanPay() {
+        val chosen = mint("https://chosen.example", balance = 50)
+        val active = mint("https://active.example", balance = 60)
+        val larger = mint("https://larger.example", balance = 100)
+
+        assertEquals(chosen, meltMint(listOf(larger, active, chosen), selected = chosen, active = active))
+
+        val empty = chosen.copy(balance = 5)
+        assertEquals(active, meltMint(listOf(larger, active, empty), selected = empty, active = active))
+    }
+
+    @Test
+    fun meltSelectionFallsBackToLargestAffordableMint() {
         val active = mint("https://active.example", balance = 10)
         val larger = mint("https://larger.example", balance = 100)
         val smaller = mint("https://smaller.example", balance = 50)
 
-        assertEquals(larger, recommendedSendMint(listOf(active, smaller, larger), active.url, minimumAmount = 25))
+        assertEquals(larger, meltMint(listOf(active, smaller, larger), active = active))
+    }
+
+    @Test
+    fun meltSelectionBreaksBalanceTiesByName() {
+        val beta = mint("https://beta.example", name = "Beta", balance = 50)
+        val alpha = mint("https://alpha.example", name = "alpha", balance = 50)
+        val poor = mint("https://poor.example", name = "Aardvark", balance = 5)
+
+        assertEquals(alpha, meltMint(listOf(poor, beta, alpha)))
     }
 
     @Test
@@ -54,22 +75,15 @@ class MintSelectionTest {
         )
     }
 
-    @Test
-    fun rankedMintsPutSelectedThenAffordableThenBalanceAndName() {
-        val selected = mint("https://selected.example", name = "Zed", balance = 1)
-        val beta = mint("https://beta.example", name = "Beta", balance = 50)
-        val alpha = mint("https://alpha.example", name = "Alpha", balance = 50)
-        val poor = mint("https://poor.example", name = "Poor", balance = 5)
-
-        assertEquals(
-            listOf(selected, alpha, beta, poor),
-            rankedMintsForDisplay(
-                mints = listOf(poor, beta, selected, alpha),
-                selectedMintUrl = selected.url,
-                minimumAmount = 25,
-            ),
+    /** A 25 sat Lightning payment, which every mint here can make. */
+    private fun meltMint(mints: List<MintInfo>, selected: MintInfo? = null, active: MintInfo? = null) =
+        selectMintForMeltPayment(
+            mints = mints,
+            selectedMintUrl = selected?.url,
+            activeMintUrl = active?.url,
+            paymentMethod = PaymentMethodKind.Bolt11,
+            minimumAmount = 25,
         )
-    }
 
     private fun mint(
         url: String,

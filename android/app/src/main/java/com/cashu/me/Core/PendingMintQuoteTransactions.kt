@@ -145,9 +145,3 @@ internal fun pruneMintQuoteTimestamps(
         .toSet()
     return timestamps.filterKeys { it in quoteIds }
 }
-
-internal fun isPendingMintQuoteTransaction(transaction: WalletTransaction): Boolean =
-    transaction.type == TransactionType.Incoming &&
-        transaction.status == TransactionStatus.Pending &&
-        transaction.invoice != null &&
-        (transaction.kind == TransactionKind.Lightning || transaction.kind == TransactionKind.Onchain)

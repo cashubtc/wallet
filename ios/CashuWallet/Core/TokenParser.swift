@@ -15,10 +15,6 @@ enum TokenParser {
         return (try? Token.decode(encodedToken: normalized)) != nil
     }
 
-    static func isCashuToken(_ token: String) -> Bool {
-        normalizedToken(from: token) != nil
-    }
-
     static func isCashuDeepLinkToken(_ token: String) -> Bool {
         let lowercased = token.lowercased()
         return lowercased.hasPrefix("cashua") || lowercased.hasPrefix("cashub")
@@ -44,29 +40,6 @@ enum TokenParser {
             memo: token.memo(),
             proofCount: proofs.count
         )
-    }
-
-    /// Decode only the token's mint URL — enough to scope a NUT-07 spent
-    /// check without expanding proofs (`proofsSimple()` can fail for IDv2
-    /// keysets even though the token itself is valid).
-    static func mintUrl(from tokenString: String) -> String? {
-        guard let normalized = normalizedToken(from: tokenString),
-              let token = try? Token.decode(encodedToken: normalized),
-              let mint = try? token.mintUrl().url else {
-            return nil
-        }
-        return mint
-    }
-
-    /// Decode only the token's mint account unit. Unlike `tokenInfo(from:)`,
-    /// this deliberately does not expand proofs: `proofsSimple()` can fail for
-    /// IDv2 keysets even though the token itself and its unit are valid.
-    static func unit(from tokenString: String) -> String? {
-        guard let normalized = normalizedToken(from: tokenString),
-              let token = try? Token.decode(encodedToken: normalized) else {
-            return nil
-        }
-        return PaymentRequestDecoder.unitDescription(token.unit() ?? .sat)
     }
 
     private static func stripCashuScheme(from token: String) -> String {

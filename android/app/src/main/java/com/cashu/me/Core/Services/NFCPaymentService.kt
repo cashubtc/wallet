@@ -2,18 +2,9 @@ package com.cashu.me.Core.Services
 
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.PaymentRequestDecoder
-import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.LightningRequestParser
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.selectMintForCashuPaymentRequest
-
-data class NFCPaymentState(
-    val isReading: Boolean = false,
-    val isAuthorizing: Boolean = false,
-    val request: String? = null,
-    val preparedToken: String? = null,
-    val error: String? = null,
-)
 
 sealed interface NFCPaymentInput {
     data class CashuRequest(val summary: com.cashu.me.Core.CashuPaymentRequestSummary) : NFCPaymentInput
@@ -45,9 +36,6 @@ class NFCPaymentService(
     private val authenticate: suspend () -> Boolean,
     private val showPayment: suspend (String) -> Unit,
 ) {
-    fun decodeRequest(payload: String): PaymentRequestDecodeResult =
-        PaymentRequestDecoder.decode(payload, includeCashuPaymentRequests = true, preferCashuPaymentRequests = true)
-
     fun decodePaymentInput(payload: String): NFCPaymentInput = NFCPaymentInputDecoder.decode(payload)
 
     suspend fun pay(payload: String, deliver: suspend (String) -> Unit) {

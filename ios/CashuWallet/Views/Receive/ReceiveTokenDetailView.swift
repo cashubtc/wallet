@@ -3,7 +3,7 @@ import Cdk
 
 /// Immutable review copy derived from a decoded token before the recipient can
 /// claim it. Keeping normalization and accessibility text outside the view
-/// makes nil/blank handling and the review-before-claim order directly testable.
+/// makes nil/blank handling directly testable.
 struct ReceiveTokenReviewPresentation: Equatable {
     struct Memo: Equatable {
         let text: String
@@ -13,11 +13,6 @@ struct ReceiveTokenReviewPresentation: Equatable {
         var accessibilityIdentifier: String { "receive-token-review-memo" }
     }
 
-    enum ConfirmationElement: Equatable {
-        case memo(String)
-        case claimAction
-    }
-
     let memo: Memo?
 
     var claimActionTitle: String { "Receive" }
@@ -25,14 +20,6 @@ struct ReceiveTokenReviewPresentation: Equatable {
     init(rawMemo: String?) {
         let trimmed = rawMemo?.trimmingCharacters(in: .whitespacesAndNewlines)
         memo = trimmed.flatMap { $0.isEmpty ? nil : Memo(text: $0) }
-    }
-
-    /// The confirmation contract: when a sender memo exists, the recipient
-    /// reviews it before the claim action becomes the next flow element.
-    var confirmationElements: [ConfirmationElement] {
-        var elements = memo.map { [ConfirmationElement.memo($0.text)] } ?? []
-        elements.append(.claimAction)
-        return elements
     }
 }
 
