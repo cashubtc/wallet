@@ -41,8 +41,8 @@ class StoredCurrencyVisibilityInstrumentedTest {
             val row = device.wait(Until.findObject(By.res(UiTestTags.mintRow(FakeWalletGateway.TestMintUrl))), 5_000)
             assertNotNull(row)
             row.click()
-            assertTrue(device.wait(Until.hasObject(By.text("Balance (USD)")), 5_000))
-            assertTrue(device.hasObject(By.text(amount)))
+            // The mint's page says it on a line under the sats it holds.
+            assertTrue(device.wait(Until.hasObject(By.text("and $amount")), 5_000))
         }
     }
 }
