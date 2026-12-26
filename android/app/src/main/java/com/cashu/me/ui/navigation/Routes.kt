@@ -18,6 +18,7 @@ object Routes {
 
     // With arguments
     const val MINT_DETAIL = "mints/{mintUrl}"
+    const val MINT_TECHNICAL_DETAILS = "mints/{mintUrl}/details"
     // Keep the legacy `fresh` query in the route pattern so restored back stacks
     // from earlier builds continue to resolve. Success behavior is now uniform.
     // `history` marks a request reopened from History or Home: it wears Back

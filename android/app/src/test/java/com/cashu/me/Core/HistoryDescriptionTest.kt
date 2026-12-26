@@ -15,7 +15,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class HistoryDescriptionTest {
-    // Detail rows carry a date, which needs ICU.
+    // Details carries a date, which needs ICU.
     @get:Rule
     val icu = IcuDatePatternsRule()
 
@@ -41,7 +41,7 @@ class HistoryDescriptionTest {
             val receipt = payment(id).restoringDescription(listOf(reloaded))
             val restored = Json.decodeFromString<WalletTransaction>(Json.encodeToString(receipt))
             assertEquals(description, restored.memo)
-            assertEquals(description, TransactionDisplay.detailFields(restored).single { it.label == "Memo" }.value)
+            assertEquals(description, restored.displayDescription)
         }
     }
 
@@ -65,15 +65,16 @@ class HistoryDescriptionTest {
         assertNull(request.copy(encoded = "invalid", memo = " ").displayDescription)
     }
 
-    @Test fun hashedDescriptionUsesTruncatedCopyableRowWithoutChangingStoredText() {
+    @Test fun hashedDescriptionIsAnIdentifierOnDetailsWithoutChangingStoredText() {
         val hash = "0123456789abcdef".repeat(4)
         for (type in listOf(TransactionType.Incoming, TransactionType.Outgoing)) {
             val receipt = payment(type = type).copy(memo = "Hash: $hash", preimage = "proof")
             assertEquals(hash, receipt.descriptionHash)
             assertEquals(receipt.memo, receipt.displayDescription)
-            val fields = TransactionDisplay.detailFields(receipt)
-            assertEquals(listOf("Status", "Date", "Mint", "Hash", "Payment Proof"), fields.map { it.label })
-            assertEquals(TransactionDetailField("Hash", "01234567…abcdef", hash), fields.single { it.label == "Hash" })
+            val row = TransactionTechnicalDetails.sections(receipt).flatMap { it.rows }.single { it.label == "Hash" }
+            assertEquals("01234567…abcdef", row.value)
+            assertEquals(hash, row.fullValue)
+            assertEquals(true, row.copyable)
             assertEquals(hash.uppercase(), receipt.copy(memo = " \nHash:\n${hash.uppercase()} \n").descriptionHash)
         }
     }
@@ -84,7 +85,7 @@ class HistoryDescriptionTest {
             "Hash: ${"g".repeat(64)}", hash, "Personal memo")) {
             val receipt = payment().copy(memo = memo)
             assertNull(receipt.descriptionHash)
-            assertEquals(memo, TransactionDisplay.detailFields(receipt).single { it.label == "Memo" }.value)
+            assertEquals(memo, receipt.displayDescription)
         }
         assertNull(payment().copy(kind = TransactionKind.Ecash, memo = "Hash: $hash").descriptionHash)
     }

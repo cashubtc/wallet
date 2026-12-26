@@ -37,7 +37,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.cashu.me.ui.theme.statusSwap
-import java.net.URI
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.CashuRequestStore
 import com.cashu.me.Core.CashuRequestNostrReadiness
@@ -58,11 +57,11 @@ import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.CashuRequestPayment
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.ui.components.PaymentStatusFacts
 import com.cashu.me.ui.components.rememberEntranceSettled
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.history.RequestTechnicalDetailsSheet
-import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.MintPickerSheet
@@ -158,7 +157,7 @@ fun CashuRequestDetailScreen(
     val bitchatTransferActive = keepBitchatSessionMounted && bitchatState.phase.isBitchatTransferActive()
     val transferActive = nfcTransferActive || bitchatTransferActive
 
-    // What Nearby and the Tap pill show. Each keeps its look across the
+    // What Nearby and the tap line show. Each keeps its look across the
     // gap between two sessions, so an edit or a trip to Settings doesn't
     // close and reopen it.
     val tapLook = rememberTapReceiveLook(
@@ -393,11 +392,12 @@ fun CashuRequestDetailScreen(
                         } else {
                             CurrencyAmount(amount, requestCurrency).formatted()
                         }
-                        val activeMintUrl = request.mints.firstOrNull()
-                        val requestMint = activeMintUrl?.let { url -> walletState.mints.firstOrNull { it.url == url } }
-                        val requestEditable = request.isEcashRequest && !transferActive
-                        val amountEditable = requestEditable
-                        val unitEditable = requestEditable && requestMint?.supportsMultipleMintUnits == true
+                        val facts = cashuRequestFacts(
+                            request = request,
+                            mints = walletState.mints,
+                            transferActive = transferActive,
+                            formatAmount = ::formatRequestAmount,
+                        )
                         val deliveryNotice = requestReadiness.deliveryNoticeOrNull()
                             ?.takeIf { request.isEcashRequest && request.receivedPayments.isEmpty() }
                         CashuRequestDetailBody(
@@ -406,7 +406,8 @@ fun CashuRequestDetailScreen(
                                 shareSubject = request.displayTitle,
                                 tap = tapLook,
                                 tapAction = when {
-                                    tapLook == TapReceiveLook.NeedsAmount && amountEditable -> TapAction.AddAmount
+                                    tapLook == TapReceiveLook.NeedsAmount && request.isEcashRequest && !transferActive ->
+                                        TapAction.AddAmount
                                     tapLook == TapReceiveLook.NfcOff -> TapAction.OpenNfcSettings
                                     else -> TapAction.None
                                 },
@@ -414,24 +415,19 @@ fun CashuRequestDetailScreen(
                                 nearbyState = bitchatState,
                                 deliveryNoticeTitle = deliveryNotice?.title,
                                 deliveryNoticeMessage = deliveryNotice?.message,
-                                amount = request.amount?.takeIf { it > 0L }?.let(::formatRequestAmount),
-                                amountEditable = amountEditable,
-                                mint = activeMintUrl?.let { url ->
-                                    requestMint?.name ?: runCatching { URI(url).host }.getOrNull() ?: url
-                                },
-                                mintEditable = requestEditable,
-                                unit = request.unit.uppercase().takeIf { request.isEcashRequest },
-                                unitEditable = unitEditable,
-                                description = request.displayDescription,
-                                totalReceived = request.totalReceived.takeIf { it > 0L }?.let(::formatRequestAmount),
+                                facts = facts,
                                 regenerateError = regenerateError,
                                 canRegenerate = request.isEcashRequest,
                                 regenerateEnabled = !transferActive,
                             ),
                             actions = CashuRequestDetailActions(
-                                onEditAmount = { amountPickerOpen = true },
-                                onEditMint = { mintPickerOpen = true },
-                                onEditUnit = { unitPickerOpen = true },
+                                onEdit = { field ->
+                                    when (field) {
+                                        CashuRequestChoice.Field.Amount -> amountPickerOpen = true
+                                        CashuRequestChoice.Field.Mint -> mintPickerOpen = true
+                                        CashuRequestChoice.Field.Unit -> unitPickerOpen = true
+                                    }
+                                },
                                 onOpenNfcSettings = { context.openNfcSettings() },
                                 nearby = nearbyActions,
                                 onOpenDetails = {
@@ -699,14 +695,11 @@ internal fun CashuRequestSuccessTerminal(
         modifier = modifier,
         phase = PaymentStatusPhase.Success,
         title = "Payment received",
-        successAmount = amountLabel,
+        facts = PaymentStatusFacts(amount = amountLabel, to = mintName),
         onDone = onDone,
         // Lands where the request's own buttons were, or the last receipt's
         // Done, so a tap meant for those settles first.
         doneModifier = Modifier.settlesBeforePresses(),
-        rows = {
-            CashuRequestReceiptRows(amountLabel = null, mintName = mintName)
-        },
     )
 }
 
@@ -746,27 +739,6 @@ internal fun CashuRequestDetailTopBar(
     )
 }
 
-/** A request payment's receipt rows, one by one, for [PaymentStatusScreen]'s group. */
-@Composable
-internal fun CashuRequestReceiptRows(
-    amountLabel: String?,
-    mintName: String?,
-) {
-    if (amountLabel != null) {
-        InspectorRow(
-            label = "Amount",
-            value = amountLabel,
-            valueMonospaced = true,
-        )
-    }
-    if (mintName != null) {
-        InspectorRow(
-            label = "Mint",
-            value = mintName,
-        )
-    }
-}
-
 /**
  * Returns the newest payment that was not present in the last observed snapshot.
  * A null snapshot means the request has just opened, so its payments establish
@@ -783,7 +755,7 @@ internal fun newestUnseenPayment(
  * Names the mint a request payment was credited to, for its receipt: the mint
  * recorded on the payment, else its transaction's mint, else the NFC
  * settlement mint, else the request's only mint. Null when none says, so the
- * receipt leaves the row out rather than guessing. A blank URL counts as unknown.
+ * receipt leaves the line out rather than guessing. A blank URL counts as unknown.
  */
 internal fun receiptMintName(
     payment: CashuRequestPayment,

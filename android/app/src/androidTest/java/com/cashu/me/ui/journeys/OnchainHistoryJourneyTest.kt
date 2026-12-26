@@ -63,8 +63,9 @@ class OnchainHistoryJourneyTest {
             robot.tapText("History").awaitText("Bitcoin sent").awaitText("Bitcoin received")
                 .tapDescription("Filter transactions").tapText("Completed only")
                 .awaitText("Bitcoin sent").awaitText("Bitcoin received")
-                .tapText("Bitcoin sent").awaitText("Confirmed").awaitTextScrolledTo("Transaction ID")
-                .pressSystemBack()
+                .tapText("Bitcoin sent").awaitText(", confirmed", substring = true)
+                .tapTagScrolledTo(UiTestTags.HistoryTransactionDetails).awaitTextScrolledTo("Transaction ID")
+                .pressSystemBack().pressSystemBack()
             runBlocking {
                 container.cdkGateway.closeWalletRepository()
                 container.cdkGateway.openWalletRepository(FakeWalletGateway.FixedMnemonic, path)
@@ -74,7 +75,8 @@ class OnchainHistoryJourneyTest {
             fixture.scenario.recreate()
             robot.awaitTag(UiTestTags.HistoryScreen)
                 .awaitText("Bitcoin sent").awaitText("Bitcoin received")
-                .tapText("Bitcoin received").awaitText("Confirmed").awaitTextScrolledTo("Address")
+                .tapText("Bitcoin received").awaitText("Confirmed ", substring = true)
+                .tapTagScrolledTo(UiTestTags.HistoryTransactionDetails).awaitTextScrolledTo("Address")
                 .awaitTextScrolledTo("Transaction ID")
         }
     }
@@ -97,8 +99,10 @@ class OnchainHistoryJourneyTest {
             compose.onNodeWithTag(UiTestTags.transactionRow(sent.id)).assertIsDisplayed()
             compose.onNodeWithTag(UiTestTags.transactionRow(received.id)).assertIsDisplayed()
             robot.tapTag(UiTestTags.transactionRow(sent.id))
-                .awaitText("Pending").awaitTextScrolledTo("Address").awaitTextScrolledTo("Transaction ID")
-                .pressSystemBack()
+                .awaitText("Pending since ", substring = true)
+                .tapTagScrolledTo(UiTestTags.HistoryTransactionDetails)
+                .awaitTextScrolledTo("Address").awaitTextScrolledTo("Transaction ID")
+                .pressSystemBack().pressSystemBack()
 
             fixture.fakeGateway!!.addTransaction(sent.copy(status = TransactionStatus.Completed))
             runBlocking { fixture.container.walletManager.loadTransactions() }
@@ -107,7 +111,9 @@ class OnchainHistoryJourneyTest {
                 .tapDescription("Search history").typeIntoTag(UiTestTags.HistorySearch, "bitcoin")
                 .awaitText("Bitcoin sent").awaitText("Bitcoin received")
             robot.tapTag(UiTestTags.transactionRow(sent.id))
-                .awaitText("Confirmed").awaitTextScrolledTo("Address").awaitTextScrolledTo("Transaction ID")
+                .awaitText(", confirmed", substring = true)
+                .tapTagScrolledTo(UiTestTags.HistoryTransactionDetails)
+                .awaitTextScrolledTo("Address").awaitTextScrolledTo("Transaction ID")
         }
     }
 
@@ -130,7 +136,7 @@ class OnchainHistoryJourneyTest {
             compose.onAllNodesWithText("0 sat").assertCountEquals(0)
             robot.tapTag(UiTestTags.transactionRow(quote.id))
                 .awaitTag(UiTestTags.ReceiveLightningScreen)
-                .awaitTextScrolledTo("Address").awaitText("Copy address")
+                .awaitTextScrolledTo("bcrt1qde…ddress").awaitText("Copy address")
                 .tapTag(UiTestTags.HistoryTransactionDetails).awaitText("Quote ID")
                 .pressSystemBack().awaitTag(UiTestTags.ReceiveLightningScreen)
             compose.onAllNodesWithText("0 sat").assertCountEquals(0)

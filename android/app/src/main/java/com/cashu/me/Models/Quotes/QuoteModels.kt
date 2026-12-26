@@ -146,7 +146,6 @@ data class MeltPaymentSummary(
 
     val total: Long?
         get() = fee?.let { if (amount < 0 || it < 0 || amount > Long.MAX_VALUE - it) null else amount + it }
-    val totalLabel: String get() = if (excludesMintFees) "Amount + fee reserve" else "Total"
 }
 
 /** Finalized CDK melt fees exclude the preparatory swap's input fee. */

@@ -1,11 +1,25 @@
 package com.cashu.me.ui.history
 
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.MintUrlIdentity
+import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.ui.send.PendingSendRecoveryContent
 
+import com.cashu.me.ui.components.DetailChip
+import com.cashu.me.ui.components.DetailChips
+import com.cashu.me.ui.components.DetailFee
+import com.cashu.me.ui.components.DetailLine
+import com.cashu.me.ui.components.DetailLines
+import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
-import com.cashu.me.ui.components.DetailRowGroup
+import com.cashu.me.ui.components.DetailQuote
+import com.cashu.me.ui.components.DetailWords
+import com.cashu.me.ui.components.DetailsChip
+import com.cashu.me.ui.components.ExplorerChip
 import com.cashu.me.ui.components.detailNote
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,7 +32,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -38,7 +51,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -46,11 +58,12 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayText
-import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.PendingTokenClaimCheckResult
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.OnchainExplorer
 import com.cashu.me.Core.ReceiveConfirmationOwner
+import com.cashu.me.Core.formatMintUnitAmount
+import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.Core.runPendingTokenClaimCheck
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.shouldOfferManualClaimCheck
@@ -68,15 +81,9 @@ import com.cashu.me.ui.components.scrollEndDivider
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.AmountHero
-import com.cashu.me.ui.components.ExplorerLinkRow
-import com.cashu.me.ui.components.DescriptionDetailRow
-import com.cashu.me.ui.components.DisclosureRow
-import com.cashu.me.ui.components.InspectorRow
-import com.cashu.me.ui.components.InspectorRowStyle
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.SecondaryButton
-import com.cashu.me.ui.components.openInBrowser
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.testing.UiTestTags
@@ -89,8 +96,8 @@ import androidx.compose.runtime.setValue
 /**
  * A transaction's receipt, settled or live, pushed as a page over the list it
  * was opened from (Home or History): a live request shows its QR hero, a
- * completed receipt the green check, a failed one the red X, above the shared
- * rows. Its buttons are pinned under the content, which scrolls above them.
+ * completed receipt the green check, a failed one the red X, above the facts in
+ * words. Its buttons are pinned under the content, which scrolls above them.
  * Live artifacts share through the trailing Share action and the QR
  * long-press menu. Details, the description reader and Manage pending ecash
  * push pages of their own on the same back stack.
@@ -158,23 +165,10 @@ fun TransactionReceiptPage(
     val qrContent = TransactionDisplay.qrContent(current)
     val copyableContent = TransactionDisplay.copyableContent(current)
     val title = TransactionDisplay.title(current, walletState.mints)
-    val description = current.displayDescription?.takeIf { current.descriptionHash == null }
-    // A deposit on its way shows its stage under the amount, the same block
-    // the receive sheet shows, so the Status row waits for the result.
-    val pendingDeposit = current.onchainDeposit?.takeIf { current.isPendingOnchainDeposit && it.isSeen }
-    val requiredConfirmations = walletState.mints
-        .firstOrNull { m -> current.mintUrl?.let { MintUrlIdentity.normalized(it) } == MintUrlIdentity.normalized(m.url) }
-        ?.onchainMintConfirmations
+    val pendingDeposit = current.pendingDeposit
     LaunchedEffect(current.mintUrl, pendingDeposit != null) {
         if (pendingDeposit != null) current.mintUrl?.let(walletManager::refreshOnchainConfirmations)
     }
-    val uses24HourClock = DateDisplay.systemUses24HourClock
-    val fields = remember(current, walletState.mints, uses24HourClock) {
-        TransactionDisplay.detailFields(current) { com.cashu.me.Core.mintDisplayName(it, walletState.mints) }
-            .filterNot { it.label == "Memo" }
-            .filterNot { it.label == "Status" && current.isPendingOnchainDeposit && current.onchainDeposit?.isSeen == true }
-    }
-    val explorerUrl = remember(current) { current.explorerUrl() }
     val pendingReceiveToken = current.token?.takeIf {
         current.isPendingReceiveToken &&
             current.type == TransactionType.Incoming &&
@@ -188,128 +182,10 @@ fun TransactionReceiptPage(
     val offersPendingRecovery = current.pendingSendRecovery() != null
     val offersClaim = pendingReceiveToken != null && onClaimReceiveToken != null
     // A receipt with nothing to do (a settled payment with no code to copy)
-    // has no button bar at all, so its rows run to the bottom of the page.
+    // has no button bar at all, so its content runs to the bottom of the page.
     val hasActions = pendingDeposit?.needsAttention == true || offersClaim ||
         copyableContent != null || offersManualClaimCheck
 
-    val hero: @Composable (Dp) -> Unit = { qrSize ->
-        when {
-            showsQr && qrContent != null -> QrCard(
-                content = qrContent,
-                size = qrSize,
-                staticOnly = current.kind != TransactionKind.Ecash,
-                shareSubject = title,
-                confirmationMessage = TransactionDisplay.qrCopiedMessage(current),
-            )
-            current.status == TransactionStatus.Completed -> Icon(
-                imageVector = Icons.Filled.CheckCircle,
-                contentDescription = "Completed",
-                tint = CashuTheme.colors.received,
-                // iOS sets the receipt's check 16pt under the title.
-                modifier = Modifier.padding(top = CashuTheme.spacing.comfortable).size(COMPLETED_RECEIPT_GLYPH_SIZE),
-            )
-            current.showsFailure -> Icon(
-                imageVector = Icons.Filled.Cancel,
-                contentDescription = "Failed",
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = CashuTheme.spacing.comfortable).size(FAILED_GLYPH_SIZE),
-            )
-            else -> Unit
-        }
-    }
-    val details: @Composable () -> Unit = {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
-        ) {
-            // An unfunded deposit address has no amount to show yet.
-            if (!current.isUnfundedAddress) Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                // The hero amount's tight leading leaves less room under it than
-                // the sheet's amount, so the gap is wider to look the same: about
-                // 12dp of clear space above "Pending", as on iOS.
-                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-            ) {
-                HeroAmount(
-                    transaction = current,
-                    formatter = formatter,
-                    preferredPrimary = settings.homeBalancePrimary,
-                    useBitcoinSymbol = settings.useBitcoinSymbol,
-                    showFiat = settings.showFiatBalance,
-                    btcPrice = priceState.btcPrice,
-                    currencyCode = priceState.currencyCode,
-                    compact = showsQr,
-                )
-                if (pendingDeposit != null) {
-                    val spoken = listOfNotNull(
-                        pendingDeposit.progressLine?.lowercase(),
-                        pendingDeposit.confirmationLine(requiredConfirmations),
-                    ).joinToString(", ")
-                    OnchainDepositProgress(
-                        status = pendingDeposit,
-                        requiredConfirmations = requiredConfirmations,
-                        modifier = Modifier.clearAndSetSemantics {
-                            contentDescription = spoken
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    )
-                }
-            }
-
-            // The receipt's rows in one box, in the sheet's 16dp margins, then
-            // the notes about them under it.
-            Column(modifier = Modifier.fillMaxWidth()) {
-                DetailRowGroup {
-                    fields.forEach { field ->
-                        InspectorRow(
-                            style = InspectorRowStyle.History,
-                            label = field.label,
-                            value = field.value,
-                            valueMonospaced = field.label !in MintNameLabels &&
-                                (field.value.length > 24 || field.label in MonospacedLabels),
-                            onClick = field.copyValue?.let { full ->
-                                {
-                                    copyAction.copy(full, copyConfirmationMessage(field.label), label = field.label)
-                                }
-                            },
-                            trailingIcon = field.copyValue?.let { Icons.Outlined.ContentCopy },
-                        )
-                        if (field.label == "Mint" && description != null) {
-                            DescriptionDetailRow(description, style = InspectorRowStyle.History)
-                        }
-                    }
-                    if (fields.none { it.label == "Mint" } && description != null) {
-                        DescriptionDetailRow(description, style = InspectorRowStyle.History)
-                    }
-                    // Explorer link joins the detail rows (iOS parity) —
-                    // it's reference material, not an action.
-                    if (explorerUrl != null) {
-                        ExplorerLinkRow(onClick = { context.openInBrowser(explorerUrl) }, style = InspectorRowStyle.History)
-                    }
-                    // Ecash the mint hasn't settled can be checked or reclaimed
-                    // on a page of its own, reached like Details below it.
-                    if (offersPendingRecovery) {
-                        DisclosureRow(
-                            label = "Manage pending ecash",
-                            onClick = { onManagePendingEcash(current) },
-                            modifier = Modifier.testTag(UiTestTags.HistoryManagePendingSend),
-                        )
-                    }
-                    // Last row: the identifiers behind the payment (quote ID,
-                    // request, proof) push a page of their own, as the
-                    // description reader does.
-                    DisclosureRow(
-                        label = "Details",
-                        onClick = { onOpenDetails(current) },
-                        modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
-                    )
-                }
-                DetailNotes(
-                    notes = listOfNotNull(manualCheckResult.detailNote().takeIf { offersManualClaimCheck }),
-                )
-            }
-        }
-    }
     val actions: @Composable () -> Unit = {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -398,22 +274,30 @@ fun TransactionReceiptPage(
     ) { padding ->
         CompositionLocalProvider(LocalDescriptionReader provides onReadMore) {
             // The code always keeps its full size on a page, a description
-            // or not; the rows scroll under it instead.
+            // or not; the page scrolls instead.
             val scroll = rememberScrollState()
-            Column(
+            TransactionReceiptBody(
+                transaction = current,
+                mints = walletState.mints,
+                amount = transactionReceiptAmountDisplay(
+                    transaction = current,
+                    formatter = formatter,
+                    preferredPrimary = settings.homeBalancePrimary,
+                    showFiat = settings.showFiatBalance,
+                    btcPrice = priceState.btcPrice,
+                    currencyCode = priceState.currencyCode,
+                    useBitcoinSymbol = settings.useBitcoinSymbol,
+                ),
+                useBitcoinSymbol = settings.useBitcoinSymbol,
+                note = manualCheckResult.detailNote().takeIf { offersManualClaimCheck },
+                onManagePendingEcash = { onManagePendingEcash(current) }.takeIf { offersPendingRecovery },
+                onOpenDetails = { onOpenDetails(current) },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
                     .then(if (hasActions) Modifier.scrollEndDivider(scroll, CashuTheme.colors.canvasDivider) else Modifier)
-                    .verticalScroll(scroll)
-                    .padding(horizontal = CashuTheme.spacing.comfortable)
-                    .padding(bottom = CashuTheme.spacing.section),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.comfortable),
-            ) {
-                hero(280.dp)
-                details()
-            }
+                    .verticalScroll(scroll),
+            )
         }
     }
 }
@@ -459,46 +343,191 @@ fun PendingEcashPage(
     }
 }
 
+private val RECEIPT_QR_SIZE = 280.dp
+
 // Status glyphs stay at the same restrained scale for every outcome.
-private val COMPLETED_RECEIPT_GLYPH_SIZE = 64.dp
-private val FAILED_GLYPH_SIZE = 64.dp
+private val RECEIPT_GLYPH_SIZE = 64.dp
 
-// A mint's name reads as prose however long it is.
-private val MintNameLabels = setOf("Mint", "From", "To")
-private val MonospacedLabels = setOf("Request", "Address", "Hash", "Payment Proof", "Transaction ID", "Quote ID", "Mint")
+/**
+ * What a receipt shows: its code or its state's glyph, the amount, the facts in
+ * lines, then chips for what can be opened. The identifiers and proofs behind
+ * the payment are on Details. iOS: `TransactionDetailView`.
+ *
+ * @param note the answer to Check Status: last, so nothing above it moves when
+ *   it arrives.
+ */
+@Composable
+internal fun TransactionReceiptBody(
+    transaction: WalletTransaction,
+    mints: List<MintInfo>,
+    amount: AmountDisplayText,
+    useBitcoinSymbol: Boolean,
+    note: DetailNote?,
+    onManagePendingEcash: (() -> Unit)?,
+    onOpenDetails: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val formatter = remember { AmountFormatter() }
+    val showsQr = TransactionDisplay.showsQr(transaction)
+    val qrContent = TransactionDisplay.qrContent(transaction).takeIf { showsQr }
+    Column(
+        modifier = modifier
+            .padding(horizontal = CashuTheme.spacing.comfortable)
+            .padding(bottom = CashuTheme.spacing.section),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.comfortable),
+    ) {
+        when {
+            qrContent != null -> QrCard(
+                content = qrContent,
+                size = RECEIPT_QR_SIZE,
+                staticOnly = transaction.kind != TransactionKind.Ecash,
+                shareSubject = TransactionDisplay.title(transaction, mints),
+                confirmationMessage = TransactionDisplay.qrCopiedMessage(transaction),
+            )
+            transaction.status == TransactionStatus.Completed ->
+                ReceiptGlyph(Icons.Filled.CheckCircle, "Completed", CashuTheme.colors.received)
+            transaction.showsFailure ->
+                ReceiptGlyph(Icons.Filled.Cancel, "Failed", MaterialTheme.colorScheme.error)
+            // Still pending, or neither failed nor paid: the date line says so.
+            else -> Unit
+        }
 
-private fun copyConfirmationMessage(label: String): String = when (label) {
-    "Address" -> "Copied Bitcoin address"
-    "Transaction ID" -> "Copied transaction ID"
-    "Payment Proof" -> "Copied payment proof"
-    else -> "Copied ${label.lowercase()}"
+        // An unfunded deposit address has no amount to show yet.
+        if (!transaction.isUnfundedAddress) Column(
+            // First on the page, it sits as far under the title as a glyph does.
+            modifier = Modifier.padding(
+                top = CashuTheme.spacing.comfortable.takeIf {
+                    qrContent == null && transaction.status != TransactionStatus.Completed && !transaction.showsFailure
+                } ?: 0.dp,
+            ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            // The hero amount's tight leading leaves less room under it than
+            // the sheet's amount, so the gap is wider to look the same: about
+            // 12dp of clear space above "Pending", as on iOS.
+            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+        ) {
+            ReceiptAmount(amount, compact = showsQr)
+            transaction.pendingDeposit?.let { deposit ->
+                val requiredConfirmations = transaction.requiredConfirmations(mints)
+                val spoken = listOfNotNull(
+                    deposit.progressLine?.lowercase(),
+                    deposit.confirmationLine(requiredConfirmations),
+                ).joinToString(", ")
+                OnchainDepositProgress(
+                    status = deposit,
+                    requiredConfirmations = requiredConfirmations,
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = spoken
+                        liveRegion = LiveRegionMode.Polite
+                    },
+                )
+            }
+        }
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // What happened and when, which mint holds the money, and what the
+            // payment was for.
+            DetailLines {
+                // An address still on show says which one it is.
+                transaction.invoice
+                    ?.takeIf { showsQr && transaction.kind == TransactionKind.Onchain && transaction.type == TransactionType.Incoming }
+                    ?.let(TransactionDisplay::middleTruncated)
+                    ?.let { DetailLine(it, spoken = "Address, $it") }
+                DetailLine(DetailWords.receipt(transaction, date = DetailWords.date(transaction.dateEpochMillis)))
+                receiptParties(
+                    transaction = transaction,
+                    mintName = { mintDisplayName(it, mints) },
+                    formatFee = { formatter.formatMintUnitAmount(it, transaction.unit, useBitcoinSymbol) },
+                ).forEach { DetailLine(it) }
+                transaction.displayDescription
+                    ?.takeIf { transaction.descriptionHash == null }
+                    ?.let { DetailQuote(it) }
+            }
+            // With the touch room over the chips this is 20 dp to their faces.
+            DetailChips(topGap = CashuTheme.spacing.comfortable) {
+                // Ecash the mint hasn't settled can be checked or reclaimed on a
+                // page of its own, reached like Details beside it.
+                if (onManagePendingEcash != null) {
+                    DetailChip(
+                        title = "Manage",
+                        onClick = onManagePendingEcash,
+                        modifier = Modifier.testTag(UiTestTags.HistoryManagePendingSend),
+                        trailingIcon = Icons.AutoMirrored.Outlined.Undo,
+                        spokenTitle = "Manage pending ecash",
+                        onClickLabel = "Open the pending ecash screen",
+                    )
+                }
+                transaction.explorerUrl()?.let { ExplorerChip(it) }
+                DetailsChip(onClick = onOpenDetails)
+            }
+            DetailNotes(notes = listOfNotNull(note))
+        }
+    }
 }
 
-// Static receipt amount pair — direction already lives in the sheet title, so
-// historical details keep the settled sat amount quiet and unsigned. Fiat is a
-// subordinate live reference, never an interactive display-mode control.
-
-
-@Composable
-private fun HeroAmount(
+/**
+ * Which mint the money left or reached, with the fee, and the address an
+ * on-chain payment went to. Both ends of a transfer are the user's own mints.
+ */
+internal fun receiptParties(
     transaction: WalletTransaction,
-    formatter: AmountFormatter,
-    preferredPrimary: String,
-    useBitcoinSymbol: Boolean,
-    showFiat: Boolean,
-    btcPrice: Double,
-    currencyCode: String,
-    compact: Boolean,
-) {
-    val display = transactionReceiptAmountDisplay(
-        transaction = transaction,
-        formatter = formatter,
-        preferredPrimary = preferredPrimary,
-        showFiat = showFiat,
-        btcPrice = btcPrice,
-        currencyCode = currencyCode,
-        useBitcoinSymbol = useBitcoinSymbol,
+    mintName: (String) -> String,
+    formatFee: (Long) -> String,
+): List<String> {
+    // Money that left a mint over Lightning or Bitcoin paid the network;
+    // anything else is what the mint charged.
+    val fee = transaction.fee.takeIf { it > 0 }?.let {
+        DetailFee.Amount(
+            fee = formatFee(it),
+            isNetwork = transaction.kind != TransactionKind.Ecash && transaction.type == TransactionType.Outgoing,
+        )
+    }
+    transaction.transfer?.let { transfer ->
+        return DetailWords.parties(
+            to = mintName(transfer.destinationMintUrl),
+            from = mintName(transfer.sourceMintUrl),
+            fee = fee,
+        )
+    }
+    val mint = transaction.mintUrl?.let(mintName)
+    if (transaction.type == TransactionType.Incoming) return DetailWords.parties(to = mint, fee = fee)
+    val address = transaction.invoice
+        ?.takeIf { transaction.kind == TransactionKind.Onchain }
+        ?.let(TransactionDisplay::middleTruncated)
+    return DetailWords.parties(to = address, from = mint, fee = fee)
+}
+
+/**
+ * The stage of an incoming deposit that has been seen but not added yet. The
+ * receipt shows it under the amount, the same block the receive sheet shows.
+ */
+private val WalletTransaction.pendingDeposit: OnchainDepositStatus?
+    get() = onchainDeposit?.takeIf { isPendingOnchainDeposit && it.isSeen }
+
+private fun WalletTransaction.requiredConfirmations(mints: List<MintInfo>): Int? {
+    val url = MintUrlIdentity.normalized(mintUrl ?: return null)
+    return mints.firstOrNull { MintUrlIdentity.normalized(it.url) == url }?.onchainMintConfirmations
+}
+
+/** The state's glyph, still: the receipt is a record, not the moment of payment. */
+@Composable
+private fun ReceiptGlyph(icon: ImageVector, description: String, tint: Color) {
+    Icon(
+        imageVector = icon,
+        contentDescription = description,
+        tint = tint,
+        // iOS sets the receipt's glyph 16pt under the title.
+        modifier = Modifier.padding(top = CashuTheme.spacing.comfortable).size(RECEIPT_GLYPH_SIZE),
     )
+}
+
+/**
+ * The receipt's amount and its fiat reference. Direction already lives in the
+ * title, so the amount stays unsigned, and neither line is a control.
+ */
+@Composable
+private fun ReceiptAmount(display: AmountDisplayText, compact: Boolean) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),

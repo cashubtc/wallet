@@ -1,89 +1,66 @@
 package com.cashu.me.ui.receive
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Nfc
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import com.cashu.me.bitchat.session.BitchatReceiveState
-import com.cashu.me.ui.bitchat.BitchatCopy
 import com.cashu.me.ui.bitchat.NearbyReceiveRadar
 import com.cashu.me.ui.bitchat.NearbyReceiveActions
 import com.cashu.me.ui.bitchat.NearbyReceiveLook
 import com.cashu.me.ui.bitchat.connectedLine
+import com.cashu.me.ui.components.DetailChip
+import com.cashu.me.ui.components.DetailChips
+import com.cashu.me.ui.components.DetailLine
+import com.cashu.me.ui.components.DetailLines
+import com.cashu.me.ui.components.DetailQuote
+import com.cashu.me.ui.components.DetailsChip
+import com.cashu.me.ui.components.ReachLine
+import com.cashu.me.ui.components.appendAction
+import com.cashu.me.ui.components.detailLineColumn
+import com.cashu.me.ui.components.detailQuoteLine
 import com.cashu.me.ui.components.rememberLastNonNull
-import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.DetailActionFooter
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNoteText
 import com.cashu.me.ui.components.DetailNotes
-import com.cashu.me.ui.components.DetailRowGroup
-import com.cashu.me.ui.components.DisclosureRow
-import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PaymentDetailContent
 import com.cashu.me.ui.components.LocalActivityDetailPage
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.QuietReveal
 import com.cashu.me.ui.components.SecondaryButton
-import com.cashu.me.ui.components.detailGroupWidth
-import com.cashu.me.ui.components.morphBlur
 import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.receive.nfc.TapReceiveLook
-import com.cashu.me.ui.receive.nfc.TapReceivePillTag
+import com.cashu.me.ui.receive.nfc.TapReceiveLineTag
+import com.cashu.me.ui.receive.nfc.actionWords
 import com.cashu.me.ui.receive.nfc.supportingLine
-import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietFade
 import com.cashu.me.ui.theme.quietSizeSpec
-
-/** The Amount row's value when a request takes any amount and it can't be changed. */
-internal const val AnyAmountLabel = "Any amount"
-
-/** The Mint row's value when a request takes any mint and it can't be changed. */
-internal const val AnyMintLabel = "Any mint"
-
-/** The Amount row, while it can be changed and no amount is set. */
-internal const val SetAmountAction = "Set an amount"
-
-/** The Mint row, while it can be changed and the request takes any mint. */
-internal const val ChooseMintAction = "Choose a mint"
 
 /**
  * What the Cashu Request page shows, worked out by the screen from the
  * request, the wallet and the NFC and Nearby coordinators.
  *
- * @param amount the formatted amount, or null for any amount
- * @param mint the mint's name, or null for any mint
- * @param unit the unit row's value ("SAT"), or null when the request has no
- *   unit to change (a quote-backed invoice or address)
- * @param totalReceived the formatted total, or null before the first payment
  * @param tapAction what pressing the Tap line does in its current look
  * @param canRegenerate only a NUT-18 ecash request can be regenerated in place
  */
@@ -97,14 +74,7 @@ internal data class CashuRequestDetailModel(
     val nearbyState: BitchatReceiveState = BitchatReceiveState(),
     val deliveryNoticeTitle: String? = null,
     val deliveryNoticeMessage: String? = null,
-    val amount: String? = null,
-    val amountEditable: Boolean = false,
-    val mint: String? = null,
-    val mintEditable: Boolean = false,
-    val unit: String? = null,
-    val unitEditable: Boolean = false,
-    val description: String? = null,
-    val totalReceived: String? = null,
+    val facts: CashuRequestFacts = CashuRequestFacts(),
     val regenerateError: String? = null,
     val canRegenerate: Boolean = false,
     val regenerateEnabled: Boolean = true,
@@ -116,9 +86,7 @@ internal enum class TapAction { None, AddAmount, OpenNfcSettings }
 /** The page's callbacks. */
 @Immutable
 internal class CashuRequestDetailActions(
-    val onEditAmount: () -> Unit = {},
-    val onEditMint: () -> Unit = {},
-    val onEditUnit: () -> Unit = {},
+    val onEdit: (CashuRequestChoice.Field) -> Unit = {},
     val onOpenNfcSettings: () -> Unit = {},
     val nearby: NearbyReceiveActions = NearbyReceiveActions(),
     val onOpenDetails: () -> Unit = {},
@@ -127,17 +95,13 @@ internal class CashuRequestDetailActions(
 )
 
 /**
- * The Cashu Request page under its top bar, in the app's shared detail rows
- * (as the Lightning and on-chain requests, History and the reviews): the QR,
- * the delivery notice, Nearby's status line ("Visible nearby", or "{sender}
- * connected") and the Tap pill, and the rows in one grouped box, label on
- * the left and value on the right, a pencil on what can be changed. Nearby's
- * name is the first row; without Bluetooth that row says what is missing and
- * fixes it.
- * Details opens the technical sheet, a failed New Request says so after the
- * rows, and Copy / New Request stay pinned below.
+ * The Cashu Request page under its top bar: the QR, the delivery notice,
+ * Nearby's line ("Visible nearby as" your name, or "{sender} connected") and
+ * the tap line, what can be changed or opened on chips, what there is to know
+ * in centred lines, and why New Request failed. Copy / New Request stay pinned
+ * below. iOS: `CashuRequestInspectorDetails`.
  *
- * Lines and rows that come or go open and close in place on the quiet spring. [animate]
+ * What comes or goes opens and closes in place on the quiet spring. [animate]
  * false (while the page is still arriving) lands changes without motion.
  */
 @Composable
@@ -150,8 +114,8 @@ internal fun CashuRequestDetailBody(
     Column(modifier = modifier.fillMaxSize()) {
         PaymentDetailContent(
             modifier = Modifier.weight(1f),
-            // Reopened from History the code keeps its full size and the rows
-            // scroll; a request just made in Receive still fits its window.
+            // Reopened from History the code keeps its full size and the
+            // details scroll; a request just made in Receive still fits its window.
             fitsContent = LocalActivityDetailPage.current,
             endsAboveButtons = true,
             hero = { qrSize ->
@@ -179,9 +143,10 @@ internal fun CashuRequestDetailBody(
                 // the code it is about (iOS orders it the same).
                 DeliveryNotice(model = model, animate = animate)
                 NearbyRadarSection(model = model, actions = actions.nearby, animate = animate)
-                TapPill(model = model, actions = actions, animate = animate)
-                RequestRows(model = model, actions = actions, animate = animate)
-                // New Request failed: after the rows, by the actions (iOS places it the same).
+                TapLine(model = model, actions = actions, animate = animate)
+                RequestChips(facts = model.facts, actions = actions, animate = animate)
+                RequestLines(facts = model.facts, animate = animate)
+                // New Request failed: said last, by the actions (iOS places it the same).
                 DetailNotes(
                     notes = listOfNotNull(
                         model.regenerateError?.let { DetailNote(text = it, severity = NoticeSeverity.Error) },
@@ -239,81 +204,44 @@ private fun NearbyRadarSection(model: CashuRequestDetailModel, actions: NearbyRe
 }
 
 /**
- * "Receive by tap" as main drew it: a small centred pill with the NFC glyph
- * and what to do. The pill is the way to fix it when it can't take a tap yet
- * (add an amount, turn NFC on).
+ * Receiving by tap, as a line of its own under Nearby's: the NFC mark and what
+ * to do. While something is missing (an amount, NFC itself) the line is the way
+ * to fix it.
  */
 @Composable
-private fun TapPill(model: CashuRequestDetailModel, actions: CashuRequestDetailActions, animate: Boolean) {
+private fun TapLine(model: CashuRequestDetailModel, actions: CashuRequestDetailActions, animate: Boolean) {
     val look = rememberLastNonNull(model.tap.takeIf { it != TapReceiveLook.Hidden }) ?: TapReceiveLook.Ready
     val onClick = when (model.tapAction) {
         TapAction.None -> null
-        TapAction.AddAmount -> actions.onEditAmount
+        TapAction.AddAmount -> { { actions.onEdit(CashuRequestChoice.Field.Amount) } }
         TapAction.OpenNfcSettings -> actions.onOpenNfcSettings
     }
+    val ink = MaterialTheme.colorScheme.onSurface
     QuietReveal(visible = model.tap != TapReceiveLook.Hidden, animate = animate) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = CashuTheme.spacing.default),
-            contentAlignment = Alignment.Center,
-        ) {
-            val content: @Composable () -> Unit = {
-                Row(
-                    modifier = Modifier.padding(
-                        horizontal = CashuTheme.spacing.default,
-                        vertical = CashuTheme.spacing.snug,
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Nfc,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    AnimatedContent(
-                        targetState = look.supportingLine(),
-                        transitionSpec = { quietFade() using SizeTransform(clip = false) { _, _ -> quietSizeSpec() } },
-                        label = "tap-pill",
-                    ) { line ->
-                        Text(
-                            text = line,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = morphBlur(),
-                        )
-                    }
-                }
-            }
-            val pillModifier = Modifier
-                .testTag(TapReceivePillTag)
-                .semantics { liveRegion = LiveRegionMode.Polite }
-            if (onClick != null) {
-                Surface(
-                    onClick = onClick,
-                    modifier = pillModifier,
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    content = content,
-                )
-            } else {
-                Surface(
-                    modifier = pillModifier,
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    content = content,
-                )
-            }
+        ReachLine(
+            line = buildAnnotatedString {
+                val words = look.supportingLine()
+                val action = look.actionWords()?.takeIf { onClick != null }.orEmpty()
+                if (action.isNotEmpty()) appendAction(action, ink)
+                append(words.removePrefix(action))
+            },
+            tag = TapReceiveLineTag,
+            onClickLabel = look.actionWords(),
+            onClick = onClick,
+        ) { mark ->
+            Icon(
+                imageVector = Icons.Outlined.Nfc,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = mark,
+            )
         }
     }
 }
 
 /**
  * The request can be shared but this wallet won't hear its payments. Said
- * first, before the rows, in the rows' note style: no glyph, the tier in the
+ * first, in the lines' own note style: centred, no glyph, the tier in the
  * title's ink (iOS draws it the same).
  */
 @Composable
@@ -323,128 +251,52 @@ private fun DeliveryNotice(model: CashuRequestDetailModel, animate: Boolean) {
     QuietReveal(visible = model.deliveryNoticeMessage != null, animate = animate) {
         DetailNoteText(
             note = DetailNote(text = message.orEmpty(), severity = NoticeSeverity.Caution, title = title),
-            // As wide as the rows' box, its text lined up with the row labels in it.
-            modifier = Modifier
-                .detailGroupWidth()
-                .padding(horizontal = CashuTheme.spacing.comfortable)
-                .padding(bottom = CashuTheme.spacing.comfortable),
+            modifier = Modifier.detailLineColumn().padding(bottom = CashuTheme.spacing.default),
         )
     }
 }
 
 /**
- * The request's facts in the shared rows, in one box: Nearby's name (or what
- * Bluetooth needs), Amount, Mint, Unit, the description, the total received,
- * then Details. A pencil marks what can be changed. An Amount or Mint that can
- * be changed and is not set is the action that sets it ("Set an amount",
- * "Choose a mint"); while it can't be changed it reads "Any amount" or "Any mint".
- *
- * A row that comes or goes (Nearby, Unit, Description, Total received) opens
- * and closes in place with [QuietReveal], its hairline fading with it, as iOS
- * reveals its rows; a closing row keeps showing what it said. An Amount or
- * Mint trading its action for a value cross-fades in place. [animate] false
- * (the page still arriving) lands all of it without motion.
+ * What can be changed, then Details. A chip arriving or leaving (Unit, with a
+ * mint that has several) eases the height it takes.
  */
 @Composable
-private fun RequestRows(
-    model: CashuRequestDetailModel,
-    actions: CashuRequestDetailActions,
-    animate: Boolean,
-) {
-    val unit = rememberLastNonNull(model.unit)
-    val description = rememberLastNonNull(model.description)
-    val total = rememberLastNonNull(model.totalReceived)
-    DetailRowGroup {
-        QuietReveal(visible = model.nearby == NearbyReceiveLook.Visible, animate = animate) {
-            NearbyNameRow(model = model, actions = actions.nearby)
-        }
-        SwapsInPlace(target = model.amount == null, animate = animate, label = "creq-amount-row") { unset ->
-            InspectorRow(
-                label = "Amount",
-                value = model.amount ?: AnyAmountLabel,
-                valueMonospaced = model.amount != null,
-                rollsDigits = true,
-                editable = model.amountEditable,
-                onClick = actions.onEditAmount.takeIf { model.amountEditable },
-                unsetAction = SetAmountAction.takeIf { unset },
-            )
-        }
-        SwapsInPlace(target = model.mint == null, animate = animate, label = "creq-mint-row") { unset ->
-            InspectorRow(
-                label = "Mint",
-                value = model.mint ?: AnyMintLabel,
-                editable = model.mintEditable,
-                onClick = actions.onEditMint.takeIf { model.mintEditable },
-                unsetAction = ChooseMintAction.takeIf { unset },
-            )
-        }
-        QuietReveal(visible = model.unit != null, animate = animate) {
-            InspectorRow(
-                label = "Unit",
-                value = unit.orEmpty(),
-                editable = model.unitEditable,
-                onClick = actions.onEditUnit.takeIf { model.unitEditable },
-            )
-        }
-        QuietReveal(visible = model.description != null, animate = animate) {
-            DescriptionDetailRow(description.orEmpty())
-        }
-        QuietReveal(visible = model.totalReceived != null, animate = animate) {
-            InspectorRow(
-                label = "Total received",
-                value = total.orEmpty(),
-                valueMonospaced = true,
-                rollsDigits = true,
-            )
-        }
-        // One line at every text size, as on the other request pages: an
-        // InspectorRow with no value stacked its chevron under the label.
-        DisclosureRow(
-            label = "Details",
-            onClick = actions.onOpenDetails,
-            modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
-        )
-    }
-}
-
-/**
- * One row whose face changes in place: the old face fades out as the new one
- * fades in, the row easing to the new height on the quiet spring.
- */
-@Composable
-private fun <T> SwapsInPlace(
-    target: T,
-    animate: Boolean,
-    label: String,
-    content: @Composable (T) -> Unit,
-) {
-    AnimatedContent(
-        targetState = target,
-        transitionSpec = {
-            if (animate) {
-                quietFade() using SizeTransform(clip = false) { _, _ -> quietSizeSpec() }
-            } else {
-                (EnterTransition.None togetherWith ExitTransition.None) using null
+private fun RequestChips(facts: CashuRequestFacts, actions: CashuRequestDetailActions, animate: Boolean) {
+    DetailChips(modifier = if (animate) Modifier.animateContentSize(quietSizeSpec()) else Modifier) {
+        facts.choices.forEach { choice ->
+            key(choice.field) {
+                val label = choice.field.label
+                DetailChip(
+                    title = choice.title,
+                    onClick = { actions.onEdit(choice.field) },
+                    trailingIcon = Icons.Outlined.Edit,
+                    label = label.takeUnless { choice.isPrompt },
+                    onClickLabel = "Edit the ${label.lowercase()}",
+                    enabled = facts.choicesEnabled,
+                    rollsDigits = choice.field == CashuRequestChoice.Field.Amount,
+                )
             }
-        },
-        label = label,
-    ) { face -> content(face) }
+        }
+        DetailsChip(onClick = actions.onOpenDetails)
+    }
 }
 
 /**
- * Nearby's row: your name as payers see it, with the pencil (Edit rests
- * while a payer is connected, as on iOS). Only while this phone is visible;
- * without Bluetooth the radar above asks for it instead.
+ * What there is to know: how a request that can't be changed is paid, its
+ * description, and what it has received. A line that comes or goes opens and
+ * closes in place, and a closing one keeps showing what it said.
  */
 @Composable
-private fun NearbyNameRow(model: CashuRequestDetailModel, actions: NearbyReceiveActions) {
-    val editable = model.nearbyState.connectedLine() == null
-    InspectorRow(
-        label = BitchatCopy.NearbyNameLabel,
-        value = model.nearbyState.localNickname,
-        editable = editable,
-        onClick = actions.onEditName.takeIf { editable },
-        onClickLabel = BitchatCopy.Edit.takeIf { editable },
-        modifier = Modifier.testTag("bitchatEditName"),
-    )
+private fun RequestLines(facts: CashuRequestFacts, animate: Boolean) {
+    val line = rememberLastNonNull(facts.line).orEmpty()
+    val description = rememberLastNonNull(facts.description).orEmpty()
+    val received = rememberLastNonNull(facts.received).orEmpty()
+    // With the touch room under the chips this is 12 dp from their faces.
+    DetailLines(topGap = CashuTheme.spacing.snug) {
+        QuietReveal(visible = facts.line != null, animate = animate) { DetailLine(line) }
+        QuietReveal(visible = facts.description != null, modifier = Modifier.detailQuoteLine(), animate = animate) {
+            DetailQuote(description)
+        }
+        QuietReveal(visible = facts.received != null, animate = animate) { DetailLine(received) }
+    }
 }

@@ -245,20 +245,12 @@ class CashuPaymentRequestMintSelectorTest {
     @Test
     fun paymentWarningCopyUsesPlatformNeutralProductLanguage() {
         val unsupportedUnit = stringResource("send_cashu_request_unsupported_unit")
-        val lightningFallback = stringResource("send_cashu_request_lightning_fallback")
 
         assertEquals(
             "Cashu Wallet can only pay sat-denominated Cashu Requests.",
             unsupportedUnit,
         )
-        assertEquals(
-            "The requested Cashu mint is unavailable. " +
-                "Cashu Wallet can pay this request using Lightning instead.",
-            lightningFallback,
-        )
-        listOf(unsupportedUnit, lightningFallback).forEach { message ->
-            assertFalse(Regex("""\b(?:android|ios)\b""", RegexOption.IGNORE_CASE).containsMatchIn(message))
-        }
+        assertFalse(Regex("""\b(?:android|ios)\b""", RegexOption.IGNORE_CASE).containsMatchIn(unsupportedUnit))
     }
 
     private fun stringResource(name: String): String {

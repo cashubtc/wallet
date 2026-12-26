@@ -84,6 +84,8 @@ struct AmountEntryMintSelector: View {
         .font(.subheadline)
         .foregroundStyle(.secondary)
         .padding(.horizontal, 8)
+        // A long name takes two lines; what follows still stands off them.
+        .padding(.vertical, balanceText == nil ? 10 : 0)
         .frame(minHeight: 48)
         .contentShape(Rectangle())
     }

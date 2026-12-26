@@ -8,12 +8,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.ui.components.DetailFee
+import com.cashu.me.ui.components.PaymentStatusFacts
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
-import com.cashu.me.ui.components.statusSlotShowsAmount
 import com.cashu.me.ui.setCashuContent
-import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -27,56 +26,35 @@ class SendPaymentStatusDetailsComposeTest {
     @Test
     fun paymentFactsStayVisibleAcrossProcessingSuccessAndFailure() {
         var phase by mutableStateOf(PaymentStatusPhase.Processing)
-        val details = SendPaymentDetails(
-            listOf(
-                SendPaymentDetailRow(
-                    SendPaymentDetailKey.Method,
-                    "Method",
-                    SendPaymentDetailValue.Text("BOLT11"),
-                ),
-                SendPaymentDetailRow(
-                    SendPaymentDetailKey.Amount,
-                    "Amount",
-                    SendPaymentDetailValue.Sats(21),
-                    valueMonospaced = true,
-                ),
-                SendPaymentDetailRow(
-                    SendPaymentDetailKey.NetworkFee,
-                    "Network fee",
-                    SendPaymentDetailValue.Sats(3, isUpperBound = true),
-                    valueMonospaced = true,
-                ),
-            ),
-        )
 
         compose.setCashuContent {
             PaymentStatusScreen(
                 phase = phase,
-                successAmount = "21 sat",
                 title = when (phase) {
                     PaymentStatusPhase.Processing -> "Sending payment…"
                     PaymentStatusPhase.Success -> "Payment sent"
                     PaymentStatusPhase.Failure -> "Payment failed"
                 },
-                rows = {
-                    SendPaymentDetailRows(
-                        details = details,
-                        formatter = AmountFormatter(Locale.US),
-                        useBitcoinSymbol = false,
-                        showAmount = !statusSlotShowsAmount(phase),
-                    )
-                },
+                facts = PaymentStatusFacts(
+                    amount = "21 sat",
+                    from = "Demo mint",
+                    fee = DetailFee.UpTo("3 sat"),
+                ),
             )
         }
 
         // While it runs and once it has gone, the amount sits under the title
-        // and the rows hold the rest, so landing moves nothing.
+        // and the lines say the rest, so landing moves nothing.
         assertAmountInSlot()
+        val whileSending = lineTop()
         compose.runOnIdle { phase = PaymentStatusPhase.Success }
         assertAmountInSlot()
-        // A failure says why under the title, and the amount joins the rows.
+        assertEquals(whileSending, lineTop(), 0.5f)
+        // A failure says why under the title, so the amount leads the line,
+        // and a payment that didn't happen cost nothing.
         compose.runOnIdle { phase = PaymentStatusPhase.Failure }
-        assertFactsDisplayed()
+        compose.onNodeWithText("21 sat from Demo mint").assertIsDisplayed()
+        compose.onNodeWithText("network fee", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -86,7 +64,7 @@ class SendPaymentStatusDetailsComposeTest {
         compose.setCashuContent {
             PaymentStatusScreen(
                 phase = phase,
-                successAmount = "21 sat",
+                facts = PaymentStatusFacts(amount = "21 sat"),
                 title = when (phase) {
                     PaymentStatusPhase.Processing -> "Processing"
                     PaymentStatusPhase.Success -> "Payment sent"
@@ -120,17 +98,12 @@ class SendPaymentStatusDetailsComposeTest {
 
     private fun assertAmountInSlot() {
         compose.onNodeWithContentDescription("Amount: 21 sat", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Amount").assertDoesNotExist()
-        compose.onNodeWithText("Method").assertIsDisplayed()
-        compose.onNodeWithText("Up to 3 sat").assertIsDisplayed()
+        compose.onNodeWithText(FromLine).assertIsDisplayed()
     }
 
-    private fun assertFactsDisplayed() {
-        compose.onNodeWithText("Method").assertIsDisplayed()
-        compose.onNodeWithText("BOLT11").assertIsDisplayed()
-        compose.onNodeWithText("Amount").assertIsDisplayed()
-        compose.onNodeWithText("21 sat").assertIsDisplayed()
-        compose.onNodeWithText("Network fee").assertIsDisplayed()
-        compose.onNodeWithText("Up to 3 sat").assertIsDisplayed()
+    private fun lineTop(): Float = compose.onNodeWithText(FromLine).fetchSemanticsNode().boundsInRoot.top
+
+    private companion object {
+        const val FromLine = "From Demo mint, up to 3 sat network fee"
     }
 }

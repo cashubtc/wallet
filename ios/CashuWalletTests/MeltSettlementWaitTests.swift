@@ -263,30 +263,28 @@ final class MeltPaymentSummaryTests: XCTestCase {
         XCTAssertFalse(details.isFree)
         XCTAssertEqual(details.fee, 5)
         XCTAssertEqual(details.total, 26)
-        XCTAssertEqual(details.feeText(format: sats), "Up to 5 sat")
-        XCTAssertEqual(details.totalLabel, "Amount + fee reserve")
-        XCTAssertEqual(details.totalText(format: sats), "26 sat + mint fees")
+        XCTAssertEqual(details.detailFee(format: sats), .upTo("5 sat"))
+        XCTAssertEqual(details.cost(format: sats), "Up to 5 sat network fee\n26 sat in total, plus mint fees")
     }
 
     func testSettledReceiptUsesActualFeeAndDebitInsteadOfReserve() {
         let details = summary(fee: 2)
-        XCTAssertEqual(details.feeText(format: sats), "2 sat")
+        XCTAssertEqual(details.detailFee(format: sats), .amount("2 sat", isNetwork: true))
         XCTAssertEqual(details.total, 23)
-        XCTAssertEqual(details.totalLabel, "Total")
-        XCTAssertEqual(details.totalText(format: sats), "23 sat")
+        XCTAssertEqual(details.cost(format: sats), "2 sat network fee, 23 sat in total")
         XCTAssertFalse(details.isUpperBound)
     }
 
     func testPendingReceiptUsesReturnedUpperBoundIncludingInputFees() {
         let details = summary(fee: 7, settlement: .pending)
-        XCTAssertEqual(details.feeText(format: sats), "Up to 7 sat")
-        XCTAssertEqual(details.totalText(format: sats), "Up to 28 sat")
-        XCTAssertEqual(details.totalLabel, "Total")
+        XCTAssertEqual(details.detailFee(format: sats), .upTo("7 sat"))
+        XCTAssertEqual(details.total, 28)
     }
 
     func testZeroActualFeeIsNotReplacedByReserve() {
         let details = summary(fee: 0)
-        XCTAssertTrue(details.isFree, "A payment that cost nothing has no fee row")
+        XCTAssertTrue(details.isFree)
+        XCTAssertNil(details.detailFee(format: sats), "A payment that cost nothing says nothing about a fee")
         XCTAssertEqual(details.total, 21)
     }
 
@@ -297,15 +295,15 @@ final class MeltPaymentSummaryTests: XCTestCase {
         )
         XCTAssertFalse(MeltPaymentSummary(quote: zeroReserve).isFree)
         XCTAssertFalse(summary(fee: 0, settlement: .pending).isFree)
-        XCTAssertEqual(summary(fee: 0, settlement: .pending).feeText(format: sats), "Up to 0 sat")
+        XCTAssertEqual(summary(fee: 0, settlement: .pending).detailFee(format: sats), .upTo("0 sat"))
     }
 
     func testRecoveredPaymentWithUnknownFeeHasNoInventedFeeOrDebit() {
         let details = summary(fee: nil)
         XCTAssertNil(details.fee)
         XCTAssertNil(details.total)
-        XCTAssertEqual(details.feeText(format: sats), "Unavailable")
-        XCTAssertEqual(details.totalText(format: sats), "Unavailable")
+        XCTAssertEqual(details.detailFee(format: sats), .unavailable)
+        XCTAssertEqual(details.cost(format: sats), "Fee unavailable")
         XCTAssertFalse(details.isUpperBound)
         XCTAssertFalse(details.isFree, "An unknown fee is said, never left out")
     }
@@ -316,23 +314,24 @@ final class MeltPaymentSummaryTests: XCTestCase {
 
     func testSettledFeeIncludesPreparationSwapAndPendingBoundIncludesAllInputFees() {
         let paidFee = MeltFeeAccounting.adding(3, 2)
-        XCTAssertEqual(summary(fee: paidFee).totalText(format: sats), "26 sat")
+        XCTAssertEqual(summary(fee: paidFee).total, 26)
         let pendingFee = MeltFeeAccounting.adding(quote.feeReserve, 4)
-        XCTAssertEqual(summary(fee: pendingFee, settlement: .pending).totalText(format: sats), "Up to 30 sat")
+        XCTAssertEqual(summary(fee: pendingFee, settlement: .pending).total, 30)
         XCTAssertEqual(MeltFeeAccounting.adding(3, 0), 3, "Skip-swap must not add an extra fee")
     }
 
     func testRecoveryWithUnknownPreparationCostsAndFeeOverflowHasNoInventedDebit() {
         for fee in [MeltFeeAccounting.adding(2, nil), MeltFeeAccounting.adding(nil, 2),
                     MeltFeeAccounting.adding(UInt64.max, 1)] {
-            XCTAssertEqual(summary(fee: fee).totalText(format: sats), "Unavailable")
+            XCTAssertNil(summary(fee: fee).total)
+            XCTAssertEqual(summary(fee: fee).detailFee(format: sats), .unavailable)
         }
     }
 
     func testOverflowDoesNotDisplayAnIncorrectTotal() {
         let details = summary(fee: 1, amount: .max)
         XCTAssertNil(details.total)
-        XCTAssertEqual(details.totalText(format: sats), "Unavailable")
+        XCTAssertEqual(details.cost(format: sats), "1 sat network fee", "The fee alone, with no total")
     }
 }
 

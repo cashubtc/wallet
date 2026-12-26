@@ -364,7 +364,6 @@ final class WalletLifecycleUITests: UITestBase {
         tapWhenReady(app.buttons["cashu.send.ecash.submit"])
         XCTAssertTrue(app.staticTexts["Pending Ecash"].waitForExistence(timeout: 30))
         XCTAssertTrue(app.staticTexts["$2.50"].exists)
-        XCTAssertTrue(app.staticTexts["USD"].exists)
         tapWhenReady(app.buttons["Close"])
         relaunchPreservingWallet()
         tapTab("History")

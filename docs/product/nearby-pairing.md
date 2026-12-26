@@ -156,7 +156,7 @@ and on the later steps.
 - Several phones: plain rows on the page, no box and no hairlines, ordered as
   before. An open request says "Any amount" in grey in the amount's place.
   *(2026-12-25: the "You appear as" header, the card and the bare rows are
-  back, after a version that set the facts as detail rows in a grouped box
+  back, after a version that set the facts as rows in a grouped box
   with Pay pinned under them. A name and an amount set large say who and how
   much at a glance, and small label and value rows did not. The card now
   docks at the bottom instead of floating mid-screen.)*
@@ -181,15 +181,16 @@ Bluetooth" with an "Open Settings" link under it after a refusal.
 - Reduce Motion: a still 2×2 grid in code order.
 - Screen readers hear the four labels in order.
 
-**Receiver radar & row (Cashu Request).** One line under the QR with the pay
+**Receiver radar (Cashu Request).** One line under the QR with the pay
 radar's two rings before it, at the line's height, you as a dot at the centre:
 `"Visible nearby as {name}"` with a ring leaving you every 1.3 s, switching to
 `"{name} connected"` with the rings at rest and the payer as a dot on the outer
-ring once a payer connects. Then `"Nearby name"` as the first of the shared
-detail rows (tapping opens the name editor; disabled while connected). In the
+ring once a payer connects. While visible the line is a button: a pencil after
+the name says so, and tapping opens the name editor (2026-12-26; a "Nearby
+name" row under it before). In the
 setup states (permission, Bluetooth off, or Location off on older Android) the
-field dims, the line reads `"Nearby is off."` and the fix, the radar is the
-button, and the name row goes. The rings grow with the text and
+field dims, the line reads `"Nearby is off."` and the fix, and the radar is the
+button. The rings grow with the text and
 never take room from the QR. A change happens in place: the old words go, the
 new ones come, and the rings move with them.
 

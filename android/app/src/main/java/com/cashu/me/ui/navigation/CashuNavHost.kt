@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import com.cashu.me.Core.TransactionDisplay
+import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.ui.receive.ReceiveLightningScreen
 import androidx.compose.ui.Modifier
@@ -67,6 +68,7 @@ import com.cashu.me.ui.home.hasLoadedTransactions
 import com.cashu.me.ui.home.HomeArrivalCoordinator
 import com.cashu.me.ui.home.HomeScreen
 import com.cashu.me.ui.mints.MintDetailScreen
+import com.cashu.me.ui.mints.MintTechnicalDetailsPage
 import com.cashu.me.ui.mints.MintsScreen
 import com.cashu.me.ui.receive.CashuRequestDetailScreen
 import com.cashu.me.ui.settings.AdvancedKeysScreen
@@ -118,6 +120,9 @@ fun CashuNavHost(
     // quote, a held token) until the wallet lists them, and keeps the last
     // copy if the wallet drops the row while its page is open.
     val openedTransactions = remember { mutableStateMapOf<String, WalletTransaction>() }
+    // What a mint said about itself while its page was open. Its Technical
+    // details show the same report instead of asking the mint again.
+    val openedMintReports = remember { mutableStateMapOf<String, MintInfo>() }
     // A live request's stored quote, read before its page is pushed, so the
     // page arrives showing the request rather than a blank frame that then
     // gives way to it. Keyed by quote id; null means the mint no longer has
@@ -205,7 +210,30 @@ fun CashuNavHost(
                 // Also called when a removal finishes, which can be after Back
                 // has already left the page.
                 onClose = { navController.popIfCurrent(entry) },
+                onOpenTechnicalDetails = { report ->
+                    openedMintReports[mintUrl] = report
+                    navController.navigate(mintTechnicalDetailsRouteFor(mintUrl)) { launchSingleTop = true }
+                },
             )
+        }
+        page(
+            route = Routes.MINT_TECHNICAL_DETAILS,
+            arguments = listOf(navArgument("mintUrl") { type = NavType.StringType }),
+        ) { entry ->
+            val encoded = entry.arguments?.getString("mintUrl").orEmpty()
+            val mintUrl = URLDecoder.decode(encoded, StandardCharsets.UTF_8.name())
+            val walletState by container.walletManager.state.collectAsState()
+            // Kept once found, so a mint removed underneath leaves its page
+            // readable until Back.
+            var mint by remember(mintUrl) { mutableStateOf<MintInfo?>(null) }
+            walletState.mints.firstOrNull { it.url == mintUrl }?.let { mint = it }
+            mint?.let {
+                MintTechnicalDetailsPage(
+                    mint = it,
+                    report = openedMintReports[mintUrl],
+                    onBack = { navController.popIfCurrent(entry) },
+                )
+            }
         }
         page(
             route = Routes.CASHU_REQUEST_DETAIL,
@@ -529,6 +557,8 @@ internal fun mintDetailRouteFor(mintUrl: String): String {
     val encoded = URLEncoder.encode(mintUrl, StandardCharsets.UTF_8.name())
     return Routes.MINT_DETAIL.replace("{mintUrl}", encoded)
 }
+
+internal fun mintTechnicalDetailsRouteFor(mintUrl: String): String = "${mintDetailRouteFor(mintUrl)}/details"
 
 internal fun cashuRequestDetailRouteFor(requestId: String, fromHistory: Boolean = false): String {
     val encoded = URLEncoder.encode(requestId, StandardCharsets.UTF_8.name())

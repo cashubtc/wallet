@@ -595,22 +595,6 @@ struct ScannerWrapperView: View {
     }
 }
 
-/// Native detail row used whenever a Cashu Request changes rail or enters a
-/// recovery route. Grouping keeps VoiceOver's route label and value together.
-struct CashuRequestRouteExplanationRow: View {
-    let explanation: CashuRequestRouteExplanation
-
-    var body: some View {
-        PaymentDetailPair(label: "Route") {
-            Text(explanation.localizedValue)
-                .fontWeight(.regular)
-                .truncationMode(.tail)
-        }
-        .paymentDetailRow()
-        .accessibilityElement(children: .combine)
-    }
-}
-
 struct CashuPaymentRequestPayView: View {
     let request: CashuPaymentRequestSummary
     var onComplete: (() -> Void)?
@@ -655,7 +639,6 @@ struct CashuPaymentRequestPayView: View {
 
     @State private var feeState: FeeState = .idle
     @State private var feeTask: Task<Void, Never>?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Cache of each mint's input-fee ppk so live amount entry doesn't refetch
     /// keysets on every keystroke; ppk doesn't depend on the amount.
     @State private var feePpkByMint: [String: UInt64] = [:]
@@ -696,61 +679,32 @@ struct CashuPaymentRequestPayView: View {
                 PayFlowScaffold(
                     contentLayout: request.amount == nil ? .centered : .anchoredScrollable
                 ) {
-                    VStack(spacing: 8) {
-                        if showsMintIdentityHeader {
-                            mintHeader
-                                .padding(.horizontal)
-                        }
-                        amountSection
-                        if request.amount != nil,
-                           request.isSatUnit,
-                           let selected = pickerSelectedMint {
-                            paymentMintSelector(selected)
-                                .padding(.horizontal, NumberPadMetrics.gutter)
-                        }
+                    if request.amount == nil {
+                        VStack(spacing: 0) { review }
+                    } else {
+                        PayReviewHero { review }
                     }
-                } details: {
-                    VStack(spacing: 0) {
-                        requestDetailsSection
-
-                        // Transient warnings sit below the request facts (flexible zone)
-                        // so they never push the details anchor.
-                        DetailNotes {
-                            if !request.isSatUnit {
-                                InlineNotice(
-                                    message: "This wallet can only pay sat-denominated Cashu Requests.",
-                                    severity: .caution
-                                )
-                            }
-
-                            if let errorMessage {
-                                InlineNotice(message: errorMessage, severity: errorSeverity)
-                            }
-                        }
-                    }
-                    .padding(.horizontal)
-                    // A fee that turns out to be zero closes its row, and the
-                    // notes under the box move with it.
-                    .animation(
-                        reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow,
-                        value: request.amount != nil && showsFeesRow
-                    )
                 } footer: {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 0) {
                         if request.amount == nil {
                             VStack(spacing: 8) {
-                                if request.isSatUnit {
-                                    amountEntryFeeRow
-
-                                    if let selected = selectedPaymentMint {
-                                        paymentMintSelector(selected, isAmountEntry: true)
-                                    }
+                                if request.isSatUnit, let selected = selectedPaymentMint {
+                                    paymentMintSelector(selected, isAmountEntry: true)
                                 }
 
                                 NumberPadAmountInput(amountString: $customAmountString, unit: entryUnit)
                             }
                             .padding(.horizontal, NumberPadMetrics.gutter)
+                            .padding(.bottom, 12)
                         }
+
+                        // While an amount is typed the line keeps its room, so
+                        // the keypad above it never moves.
+                        DetailCostLine(
+                            cost,
+                            isPending: fee == .checking,
+                            holdsPlace: request.amount == nil && request.isSatUnit
+                        )
 
                         Button(action: payRequest) {
                             LoadingButtonLabel(title: payButtonTitle, isLoading: isPaying)
@@ -867,12 +821,43 @@ struct CashuPaymentRequestPayView: View {
         .interactiveDismissDisabled(isPaying)
     }
 
-    private var showsMintIdentityHeader: Bool {
-        guard request.isSatUnit else { return false }
-        if request.amount == nil {
-            return selectedPaymentMint == nil
+    /// The amount, the mint that pays it and what stands in the way, worded as
+    /// Send's review of a request. While an amount is typed the mint sits by
+    /// the keypad instead.
+    @ViewBuilder
+    private var review: some View {
+        let mintAbove = request.amount == nil ? nil : selectedPaymentMint
+        amountSection
+            .padding(.horizontal, PayReviewHeroMetrics.amountMargin)
+        if request.isSatUnit {
+            if let mintAbove {
+                paymentMintSelector(mintAbove)
+                    .padding(.horizontal, NumberPadMetrics.gutter)
+            }
+            CashuRequestReviewLines(mint: mintWords, memo: requestMemo, followsMint: mintAbove != nil)
         }
-        return pickerSelectedMint == nil
+        DetailNotes {
+            if !request.isSatUnit {
+                InlineNotice(
+                    message: "This wallet can only pay sat-denominated Cashu Requests.",
+                    severity: .caution
+                )
+            }
+
+            if let errorMessage {
+                InlineNotice(message: errorMessage, severity: errorSeverity)
+            }
+        }
+    }
+
+    private var mintWords: DetailWords.RequestMint? {
+        DetailWords.requestMint(
+            route: routeExplanation,
+            target: acquireTargetName,
+            hasMint: selectedPaymentMint != nil,
+            acceptedHosts: request.mints.map(extractMintHost),
+            isMintChosen: selectedAddMintURL != nil
+        )
     }
 
     private func paymentMintSelector(_ mint: MintInfo, isAmountEntry: Bool = false) -> some View {
@@ -924,232 +909,43 @@ struct CashuPaymentRequestPayView: View {
         }
     }
 
-    /// A requester-supplied memo, shown as a read-only "Memo" row in the
-    /// request-details section under the amount. Nil when the request has no
-    /// real description — the old screen rendered a hardcoded "Cashu payment"
-    /// placeholder, which said nothing.
+    /// A requester-supplied memo, quoted under the amount. Nil when the
+    /// request has no real description — the old screen rendered a hardcoded
+    /// "Cashu payment" placeholder, which said nothing.
     private var requestMemo: String? {
         guard let description = request.description?.trimmingCharacters(in: .whitespacesAndNewlines),
               !description.isEmpty else { return nil }
         return description
     }
 
-    /// How the request's mint is offered, derived from `request.mints`
-    /// (empty = any, 1 = required, ≥2 = alternatives) and what the user holds.
-    private enum MintPresentation {
-        /// Flexible / multi-mint request with ≥1 qualifying held mint — generic
-        /// header plus a switchable From row carrying `selected`.
-        case picker(mints: [MintInfo], selected: MintInfo)
-        /// Exactly one required mint that the user holds — named in the header,
-        /// no From row (there's nothing to switch).
-        case fixed(MintInfo)
-        /// No usable held mint — warning header, Pay disabled.
-        /// `requiredHosts` is the requested mint host(s); empty means an
-        /// any-mint request and the user holds no mints at all.
-        case unavailable(requiredHosts: [String])
-    }
-
-    private var mintPresentation: MintPresentation {
-        // `selectedPaymentMint` is nil exactly when `candidateMints` is empty,
-        // i.e. no held mint satisfies the request — covers both a required mint
-        // we don't hold and a flexible request we can't service.
-        guard let selected = selectedPaymentMint else {
-            return .unavailable(requiredHosts: request.mints.map(extractMintHost))
-        }
-        // The count check sits after the nil-guard, so a single required mint we
-        // *don't* hold falls through to `.unavailable`, not `.fixed`.
-        if request.mints.count == 1 {
-            return .fixed(selected)
-        }
-        return .picker(mints: candidateMints, selected: selected)
-    }
-
-    private enum HeaderIcon {
-        case mint(MintInfo)   // a mint we hold — show its avatar
-        case generic          // any-mint / unavailable — generic mint glyph
-    }
-
-    /// The mint-identity header derived from how the request constrains the
-    /// mint. `.fixed` shows the pinned mint; `.picker` shows a generic "Any
-    /// mint" / "Multiple mints" badge (the actual source sits in the From row);
-    /// `.unavailable` shows a warning because the user can't pay.
-    private var headerContent: (icon: HeaderIcon, name: String, subtitle: String, isWarning: Bool) {
-        switch mintPresentation {
-        case .fixed(let mint):
-            if needsAcquire {
-                return (.mint(mint), mint.name, "Balance too low — fund to pay", false)
-            }
-            return (.mint(mint), mint.name, "Required mint", false)
-        case .picker:
-            // Unreachable — the any/multi case now renders the top mint pill, not
-            // this header (mintHeader is only shown when pickerSelectedMint == nil).
-            // Kept for switch exhaustiveness.
-            if request.mints.isEmpty {
-                return (.generic, "Any mint", "Pay from any mint", false)
-            } else {
-                return (.generic, "Multiple mints", "Pay from one of \(request.mints.count)", false)
-            }
-        case .unavailable(let hosts):
-            // Recoverable: we can add the required mint and fund it — not a warning.
-            if needsAcquire {
-                if hosts.count == 1, let host = hosts.first {
-                    return (.generic, host, "Tap Add & pay to fund it", false)
-                }
-                return (.generic, "Add a mint", "This request accepts \(hosts.count) mints", false)
-            }
-            if hosts.isEmpty {
-                return (.generic, "Any mint", "Add a mint to pay", true)
-            } else if hosts.count == 1 {
-                return (.generic, hosts[0], "Not in your wallet", true)
-            } else {
-                return (.generic, "Multiple mints", "You hold none of these", true)
-            }
-        }
-    }
-
-    /// The selected paying mint for an any/multi-mint (`.picker`) request — the
-    /// mint shown in the top pill. Non-nil iff the request isn't pinned to a
-    /// single mint; also gates the centered header (shown only when this is nil).
-    private var pickerSelectedMint: MintInfo? {
-        if case .picker(_, let selected) = mintPresentation { return selected }
-        return nil
-    }
-
-    /// Family-style detail rows beneath the amount. Amountless requests keep the
-    /// live fee beside the keypad so it cannot disappear behind the fixed input;
-    /// fixed-amount requests keep it here because they have no number pad.
-    @ViewBuilder
-    private var requestDetailsSection: some View {
-        if request.isSatUnit {
-            let memo = requestMemo
-
-            DetailRowGroup {
-                if let routeExplanation {
-                    CashuRequestRouteExplanationRow(explanation: routeExplanation)
-                }
-                if let memo {
-                    detailRow(label: "Memo", value: memo)
-                }
-                if request.amount != nil, showsFeesRow {
-                    feesRow
-                }
-            }
-            .padding(.top, 16)
-        }
-    }
-
-    /// Centered mint-identity header: icon, name, and a quiet subtitle. Compacts
-    /// (smaller icon, tighter type) when the number pad is present so the
-    /// any-amount screen still fits.
-    private var mintHeader: some View {
-        let content = headerContent
-        let compact = request.amount == nil
-
-        return VStack(spacing: compact ? 8 : 12) {
-            headerIcon(content.icon, size: compact ? 44 : 60)
-            VStack(spacing: 3) {
-                Text(content.name)
-                    .font(compact ? .headline : .title3.weight(.semibold))
-                    .foregroundStyle(content.isWarning ? Color.orange : Color.primary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(content.subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(content.isWarning ? Color.orange : Color.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .multilineTextAlignment(.center)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(content.name), \(content.subtitle)")
-    }
-
-    @ViewBuilder
-    private func headerIcon(_ icon: HeaderIcon, size: CGFloat) -> some View {
-        switch icon {
-        case .mint(let mint):
-            MintAvatarView(iconUrl: mint.iconUrl, name: mint.name, size: size)
-        case .generic:
-            Circle()
-                .fill(.quaternary)
-                .frame(width: size, height: size)
-                .overlay(
-                    Image(systemName: "bitcoinsign.bank.building")
-                        .font(.system(size: size * 0.4))
-                        .foregroundStyle(.secondary)
-                )
-                .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
-        }
-    }
-
-    /// Whether the Fees row shows. Not once the payment is known to cost
-    /// nothing. While the fee is still being worked out the row holds a
-    /// spinner, so an unknown fee never reads as no fee.
-    private var showsFeesRow: Bool {
-        if needsAcquire { return true }
+    /// The mint's fee for this payment, as far as it has been worked out.
+    private var estimatedFee: DetailFee? {
         switch feeState {
-        case .free: return false
-        case .loading, .amount, .idle, .unavailable: return true
+        case .loading: return .checking
+        case .free, .idle: return nil
+        case .amount(let fee): return .amount(formatSats(fee), isNetwork: false)
+        case .unavailable: return .unavailable
         }
     }
 
-    /// Fee row: the exact fee for a fee-charging mint; "—" before an amount
-    /// exists. A free payment has none (`showsFeesRow`).
-    private var feesRow: some View {
-        PaymentDetailPair(label: "Fees") {
-            feeValueText
-        }
-        .paymentDetailRow()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Fees")
-        .accessibilityValue(feeAccessibilityValue)
+    /// What the review says it will cost. Funding the mint routes over
+    /// Lightning, which always carries a fee; the exact reserve is confirmed
+    /// during the transfer and in History.
+    private var fee: DetailFee? {
+        guard request.isSatUnit else { return nil }
+        return needsAcquire ? .toFollow : estimatedFee
     }
 
-    /// Compact, non-scrolling amount-entry metadata. It reserves its place while
-    /// the debounced estimate is loading, so neither the mint row nor keypad jumps.
-    private var amountEntryFeeRow: some View {
-        PaymentDetailPair(label: "Estimated fee") {
-            feeValueText
+    private var cost: String? {
+        var total: String?
+        if case .amount(let fee) = feeState, let paymentAmount {
+            total = formatSats(paymentAmount.addingClamped(fee))
         }
-        .paymentDetailRow()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Estimated fee")
-        .accessibilityValue(feeAccessibilityValue)
+        return DetailWords.cost(fee, total: total)
     }
 
-    @ViewBuilder
-    private var feeValueText: some View {
-        if needsAcquire {
-            // Funding the mint routes over Lightning, which always carries a fee;
-            // the exact reserve is confirmed during the transfer and in History.
-            Text("Network fee").fontWeight(.regular).foregroundStyle(.secondary)
-        } else {
-            switch feeState {
-            case .loading:
-                ProgressView().controlSize(.mini)
-            case .free:
-                Text("No fee").fontWeight(.regular)
-            case .amount(let fee):
-                Text(AmountFormatter.sats(fee, useBitcoinSymbol: settings.useBitcoinSymbol))
-                    .fontWeight(.regular)
-            case .idle:
-                Text("—").foregroundStyle(.secondary)
-            case .unavailable:
-                Text("Unavailable").foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var feeAccessibilityValue: String {
-        if needsAcquire { return "Network fee" }
-        switch feeState {
-        case .idle: return "Not yet calculated"
-        case .loading: return "Calculating"
-        case .free: return "No fee"
-        case .amount(let fee):
-            return AmountFormatter.sats(fee, useBitcoinSymbol: settings.useBitcoinSymbol)
-        case .unavailable: return "Unavailable"
-        }
+    private func formatSats(_ sats: UInt64) -> String {
+        AmountFormatter.sats(sats, useBitcoinSymbol: settings.useBitcoinSymbol)
     }
 
     /// Recompute the fee for the current mint + amount. Uses the cached per-mint
@@ -1201,19 +997,6 @@ struct CashuPaymentRequestPayView: View {
         }
     }
 
-    /// Read-only detail row matching the app's `detailRow` vocabulary
-    /// (TransactionDetailView, CashuRequestDetailView). Memo text is prose, so it
-    /// wraps once and tail-truncates rather than middle-truncating like an ID.
-    private func detailRow(label: String, value: String) -> some View {
-        PaymentDetailPair(label: label) {
-            Text(value)
-                .fontWeight(.regular)
-                .truncationMode(.tail)
-        }
-        .paymentDetailRow()
-        .accessibilityElement(children: .combine)
-    }
-
     /// Host of a mint URL for display when we hold no `MintInfo` for it
     /// (matches ReceiveLightningView / SendView).
     private func extractMintHost(_ url: String) -> String {
@@ -1236,7 +1019,7 @@ struct CashuPaymentRequestPayView: View {
     }
 
     /// The target mint as the wallet names it: by its held name, so the pay
-    /// button and the Mint row agree, and by its host only while the wallet
+    /// button and the line above it agree, and by its host only while the wallet
     /// doesn't hold it (a payment that adds the mint picks up its name).
     private var acquireTargetName: String? {
         guard let url = acquireTargetURL else { return nil }
@@ -1518,40 +1301,18 @@ struct CashuPaymentRequestPayView: View {
         }
     }
 
-    /// Full-height processing → success → failure status. Preserves the payment
-    /// facts (amount / mint / fee / memo) as rows. onDone completes like the old
-    /// overlay's onDismiss did; onRetry returns to the confirm screen.
+    /// Full-height processing → success → failure status, with the payment's
+    /// facts under its amount. onDone completes like the old overlay's
+    /// onDismiss did; onRetry returns to the confirm screen.
     private func statusView(_ phase: PaymentStatusView.Phase) -> some View {
-        // Fixed slot order: the rows are present from the first frame, so a value that
-        // resolves late (the mint in the acquire path) fills its reserved slot in place
-        // instead of inserting and shoving the rows below it. A payment that cost
-        // nothing has no Fees row.
-        let amount = paidTopUp?.amount ?? paymentAmount
-        var rows: [PaymentStatusView.DetailRow] = [
-            .init(
-                label: "Amount",
-                isAmount: true,
-                value: amount.map {
-                    AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol)
-                } ?? "",
-                isPending: amount == nil
+        PaymentStatusView(
+            facts: .init(
+                amount: (paidTopUp?.amount ?? paymentAmount).map(formatSats),
+                from: statusMintName,
+                fee: statusFee,
+                notes: activeRouteExplanation.map { [DetailWords.routeTaken($0)] } ?? [],
+                memo: requestMemo
             ),
-            statusMintRow,
-        ]
-        if let explanation = activeRouteExplanation {
-            rows.append(.init(
-                label: "Route",
-                value: explanation.localizedValue
-            ))
-        }
-        if let feeRow = statusFeeRow {
-            rows.append(feeRow)
-        }
-        if let memo = requestMemo {
-            rows.append(.init(label: "Memo", value: memo))
-        }
-        return PaymentStatusView(
-            details: rows,
             phase: phase,
             awaitingMint: paymentAwaitsMint,
             fundsReturned: paymentFundsReturned,
@@ -1564,56 +1325,21 @@ struct CashuPaymentRequestPayView: View {
         )
     }
 
-    /// The paying mint as a detail row, always present so its slot is reserved. Shows
-    /// the held mint's name; in the acquire path (mint not held yet) it shows the
-    /// target host so the slot still has a real value, and only spins if neither is known.
-    private var statusMintRow: PaymentStatusView.DetailRow {
-        if let paidTopUp {
-            return .init(label: "Mint", value: paidTopUp.mintName(in: walletManager.mints))
-        }
-        if let mint = selectedPaymentMint {
-            return .init(label: "Mint", value: mint.name)
-        }
-        if let host = acquireTargetName {
-            return .init(label: "Mint", value: host)
-        }
-        return .init(label: "Mint", value: "", isPending: true)
+    /// The mint that pays: the held one's name, or while a payment is adding
+    /// it, the name the pay button used.
+    private var statusMintName: String? {
+        paidTopUp?.mintName(in: walletManager.mints) ?? selectedPaymentMint?.name ?? acquireTargetName
     }
 
-    /// The swap fee as a detail row. Nil once the payment is known to cost
-    /// nothing, as on the confirm (`showsFeesRow`); a spinner while the estimate is
-    /// still being worked out. A payment that funded its mint first shows
-    /// that transfer's fee once it is known, with a spinner while the transfer runs,
-    /// since a Lightning transfer nearly always costs something; an external top-up
-    /// was paid from another wallet, whose fee this wallet never sees.
-    private var statusFeeRow: PaymentStatusView.DetailRow? {
-        if paidTopUp != nil {
-            return .init(label: "Fees", value: "Unavailable")
-        }
-        if let fundingFee {
-            if fundingFee.isFree { return nil }
-            guard let text = fundingFee.text(format: {
-                AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol)
-            }) else {
-                return .init(label: "Fees", value: "", isPending: true)
-            }
-            return .init(label: "Fees", value: text)
-        }
-        switch feeState {
-        case .loading:
-            return .init(label: "Fees", value: "", isPending: true)
-        case .free:
-            return nil
-        case .amount(let fee):
-            return .init(
-                label: "Fees",
-                value: AmountFormatter.sats(fee, useBitcoinSymbol: settings.useBitcoinSymbol)
-            )
-        case .idle:
-            return .init(label: "Fees", value: "—")
-        case .unavailable:
-            return .init(label: "Fees", value: "Unavailable")
-        }
+    /// What the payment costs. Nil once it is known to cost nothing, and
+    /// "checking the fee" while the estimate is worked out. A payment that
+    /// funded its mint first shows that transfer's fee once it is known; an
+    /// external top-up was paid from another wallet, whose fee this wallet
+    /// never sees.
+    private var statusFee: DetailFee? {
+        if paidTopUp != nil { return .unavailable }
+        if let fundingFee { return fundingFee.detailFee(format: formatSats) }
+        return estimatedFee
     }
 }
 
@@ -2055,13 +1781,7 @@ struct CashuTopUpInvoiceSheet: View {
                             sats: context.quote.amount ?? context.amount,
                             primary: $settings.amountDisplayPrimary
                         )
-
-                        if let explanation = CashuRequestRouteExplanation(
-                            state: .topUpTargetMint(targetMintURL: context.targetMintURL)
-                        ) {
-                            CashuRequestRouteExplanationRow(explanation: explanation)
-                                .padding(.horizontal)
-                        }
+                        .padding(.horizontal, PayReviewHeroMetrics.amountMargin)
 
                         statusRow
                             .animation(CashuMotion.reflow, value: phase)

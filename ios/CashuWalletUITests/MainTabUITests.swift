@@ -192,6 +192,12 @@ final class ActivityDetailUITests: XCTestCase {
         XCTAssertTrue(back.waitForNonExistence(timeout: 5), "Receipt should pop", file: file, line: line)
     }
 
+    /// A line on a receipt or request, found by how it starts. VoiceOver hears
+    /// amounts in it as words, so "₿2,100 received" is "2,100 sats received".
+    private func line(_ app: XCUIApplication, startingWith words: String) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
+    }
+
     /// A receipt pushed from History or Home keeps the tab bar where it was,
     /// and Back and the edge swipe leave it there.
     func testReceiptPageKeepsTabBarInPlace() {
@@ -210,7 +216,8 @@ final class ActivityDetailUITests: XCTestCase {
             for leave in ["Back", "edge swipe"] {
                 XCTAssertTrue(row.waitUntilEnabledAndHittable(timeout: 10), page)
                 row.tap()
-                XCTAssertTrue(app.staticTexts["Status"].waitForExistence(timeout: 5), page)
+                let details = app.buttons["cashu.history.details"]
+                XCTAssertTrue(details.waitForExistence(timeout: 5), page)
                 XCTAssertTrue(tabBar.waitUntilEnabledAndHittable(timeout: 5), "\(page): the receipt keeps the tab bar")
                 XCTAssertEqual(tabBar.frame, home, "\(page): the tab bar must not move on the receipt")
                 if leave == "Back" {
@@ -219,7 +226,7 @@ final class ActivityDetailUITests: XCTestCase {
                     app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
                         .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
                 }
-                XCTAssertTrue(app.staticTexts["Status"].waitForNonExistence(timeout: 5), "\(page): \(leave) should pop")
+                XCTAssertTrue(details.waitForNonExistence(timeout: 5), "\(page): \(leave) should pop")
                 XCTAssertTrue(tabBar.waitUntilEnabledAndHittable(timeout: 5), "\(page): the tab bar stays after \(leave)")
                 XCTAssertEqual(tabBar.frame, home, "\(page): the tab bar must stay where it was after \(leave)")
             }
@@ -251,14 +258,13 @@ final class ActivityDetailUITests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
         failed.tap()
-        XCTAssertTrue(app.staticTexts["Status"].waitForExistence(timeout: 5))
+        XCTAssertTrue(line(app, startingWith: "Failed ").waitForExistence(timeout: 5))
         XCTAssertTrue(app.images["Failed"].exists)
         dismissReceipt(in: app)
         XCTAssertTrue(completed.waitForExistence(timeout: 5))
         completed.tap()
-        XCTAssertTrue(app.staticTexts["Status"].waitForExistence(timeout: 5))
+        XCTAssertTrue(line(app, startingWith: "Paid ").waitForExistence(timeout: 5))
         XCTAssertTrue(app.images["Completed"].exists)
-        XCTAssertTrue(app.staticTexts["Paid"].exists)
     }
 
     func testCurrencyAndMintEditsShowNewRequestWithoutRelabelingOldPayments() {
@@ -272,8 +278,8 @@ final class ActivityDetailUITests: XCTestCase {
         let row = app.buttons["cashu-request-received"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        let total = app.descendants(matching: .any).matching(identifier: "Total received").firstMatch
-        XCTAssertEqual(total.value as? String, "₿1,234")
+        let received = app.staticTexts["1,234 sats received"]
+        XCTAssertTrue(received.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "payments received")).firstMatch.exists)
         let beforeEditing = XCTAttachment(screenshot: app.screenshot())
         beforeEditing.name = "cashu-request-received-clean-details"
@@ -283,7 +289,7 @@ final class ActivityDetailUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "USD")).firstMatch.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "cashu.history.payment-code").firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["Unit"].value as? String, "USD")
-        XCTAssertFalse(total.exists)
+        XCTAssertFalse(received.exists)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "request-after-currency-change"
         attachment.lifetime = .keepAlways
@@ -291,9 +297,10 @@ final class ActivityDetailUITests: XCTestCase {
         app.buttons["Mint"].tap()
         app.staticTexts["Sat mint"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "cashu.history.payment-code").firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(total.exists)
-        let unit = app.descendants(matching: .any).matching(identifier: "Unit").firstMatch
-        XCTAssertEqual(unit.value as? String, "SAT")
+        XCTAssertFalse(received.exists)
+        // One unit leaves nothing to choose, and sats go without saying.
+        XCTAssertFalse(app.buttons["Unit"].exists)
+        XCTAssertFalse(line(app, startingWith: "Paid in ").exists)
     }
 
     func testLargeTextRequestActionsRemainReadable() {
@@ -346,55 +353,12 @@ final class ActivityDetailUITests: XCTestCase {
         app.buttons["sent-lightning"].tap()
         let details = app.buttons["cashu.history.details"]
         XCTAssertTrue(details.waitForExistence(timeout: 5))
-        XCTAssertEqual(details.staticTexts["Details"].frame.midY, details.images["chevron.right"].frame.midY,
-                       accuracy: 1, "The disclosure icon must stay beside the label at accessibility sizes")
+        XCTAssertGreaterThan(details.frame.width, details.frame.height,
+                             "The chevron must stay beside the label at accessibility sizes")
         let receipt = XCTAttachment(screenshot: app.screenshot())
-        receipt.name = "receipt-large-text-inline-disclosure"; receipt.lifetime = .keepAlways; add(receipt)
+        receipt.name = "receipt-large-text-details-chip"; receipt.lifetime = .keepAlways; add(receipt)
         details.tap()
         XCTAssertTrue(app.navigationBars["Details"].waitForExistence(timeout: 5))
-    }
-
-    func testOnchainStatusRowKeepsItsSizeAcrossEveryStage() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "onchain-status", "CI_INTEGRATION_TEST": "1"]
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-        defer { app.terminate() }
-
-        let row = app.descendants(matching: .any).matching(identifier: "cashu.receive.onchain-status").firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        let next = app.buttons["next-onchain-status"]
-        let height = row.frame.height
-        for expected in [
-            "Waiting for deposit",
-            "2,317 sats, in mempool",
-            "2,317 sats, 1 confirmation",
-            "300,000 sats, 45 confirmations",
-            "Adding 300,000 sats to wallet",
-            "300,000 sats, retrying",
-            "300,000 sats, not added to your wallet yet. It's safe and we'll keep trying.",
-            "Expired",
-        ] {
-            // A completed tap does not guarantee SwiftUI has published the
-            // next stage to accessibility yet. Wait for that exact value.
-            let stage = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "value == %@", expected), object: row
-            )
-            XCTAssertEqual(XCTWaiter.wait(for: [stage], timeout: 5), .completed,
-                           "Expected onchain status: \(expected)")
-            XCTAssertEqual(row.value as? String, expected)
-            XCTAssertEqual(row.frame.height, height, accuracy: 0.5, "The Status row must not change size")
-            if expected.contains("not added") {
-                // Only now is the row the retry button.
-                XCTAssertEqual(row.elementType, .button)
-                row.tap()
-                XCTAssertEqual(app.staticTexts["onchain-status-retries"].label, "Retries: 1")
-            } else {
-                XCTAssertNotEqual(row.elementType, .button)
-            }
-            next.tap()
-        }
     }
 
     func testUnconfirmedPaymentShowsWaitingFaceNotFailure() {
@@ -478,7 +442,7 @@ final class ActivityDetailUITests: XCTestCase {
                 XCTAssertTrue(app.buttons["Share"].isHittable)
                 XCTAssertTrue(app.descendants(matching: .any)["cashu.history.payment-code"].firstMatch.exists)
             } else {
-                XCTAssertTrue(app.buttons["Address"].isHittable)
+                XCTAssertTrue(line(app, startingWith: "Address, ").isHittable)
             }
             dismissReceipt(in: app)
         }
@@ -495,12 +459,9 @@ final class ActivityDetailUITests: XCTestCase {
         let unfunded = app.buttons["unfunded-bitcoin"]
         XCTAssertTrue(unfunded.waitForExistence(timeout: 10))
         unfunded.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        func statusRow(_ value: String) -> XCUIElement {
-            app.descendants(matching: .any)
-                .matching(NSPredicate(format: "label == 'Status' AND value == %@", value)).firstMatch
-        }
-        XCTAssertTrue(statusRow("Waiting for deposit").waitForExistence(timeout: 5))
+        XCTAssertTrue(line(app, startingWith: "Waiting for deposit since ").waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["cashu.history.payment-code"].firstMatch.exists)
+        XCTAssertTrue(line(app, startingWith: "Address, ").exists)
         dismissReceipt(in: app)
 
         let mempool = app.buttons["mempool-bitcoin"]
@@ -510,12 +471,15 @@ final class ActivityDetailUITests: XCTestCase {
         XCTAssertTrue(progress.waitForExistence(timeout: 5))
         XCTAssertEqual(progress.label, "Pending")
         XCTAssertEqual(app.navigationBars.staticTexts["Receiving Bitcoin"].exists, true)
-        XCTAssertFalse(app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label == 'Status'")).firstMatch.exists,
-                       "A seen deposit's stage sits under its amount, not in a Status row")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS ' since '")).firstMatch.exists,
+                       "A seen deposit says its stage under its amount, and only its date below")
         XCTAssertFalse(app.descendants(matching: .any)["cashu.history.payment-code"].firstMatch.exists,
                        "A funded address is not handed out again")
+        XCTAssertFalse(line(app, startingWith: "Address, ").exists)
         XCTAssertFalse(app.buttons["Share"].exists)
+        // The address is kept on Details, with the other identifiers.
+        app.buttons["cashu.history.details"].tap()
+        XCTAssertTrue(app.navigationBars["Details"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Address"].exists)
     }
 
@@ -528,6 +492,20 @@ final class ActivityDetailUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
 
+        // What happened and when, then the mint, in the receipt's first lines.
+        let receipts = [
+            "pending-lightning": ["Pending since ", "To mint.example"],
+            "paid-lightning": ["Paid ", "To mint.example"],
+            "sent-lightning": ["Paid ", "From mint.example, 2 sats network fee"],
+            "received-ecash": ["Claimed ", "To mint.example"],
+            "received-bitcoin": ["Confirmed ", "To mint.example"],
+            "failed-lightning": ["Failed ", "From mint.example"],
+        ]
+        let received = [
+            "reusable-invoice": "2,100 sats received",
+            "cashu-request-received": "1,234 sats received",
+            "cashu-request-usd": "$12.34 received",
+        ]
         for id in ["pending-lightning", "paid-lightning", "sent-lightning", "received-ecash", "received-bitcoin", "failed-lightning", "reusable-invoice", "cashu-request", "cashu-request-received", "cashu-request-usd"] {
             let row = app.buttons[id]
             XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -536,33 +514,31 @@ final class ActivityDetailUITests: XCTestCase {
             XCTAssertTrue(row.waitUntilEnabledAndHittable(timeout: 5))
             row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let isRequest = id == "reusable-invoice" || id.hasPrefix("cashu-request")
-            if isRequest {
-                // Requests list their facts as grouped rows and end with Request details.
-                XCTAssertTrue(app.buttons["cashu.history.details"].waitForExistence(timeout: 5))
-                XCTAssertFalse(app.staticTexts["Created"].exists)
-            } else {
-                XCTAssertTrue(app.staticTexts["Status"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["cashu.history.details"].waitForExistence(timeout: 5))
+            for words in receipts[id] ?? [] {
+                XCTAssertTrue(line(app, startingWith: words).exists, "\(id): \(words)")
             }
-            if !isRequest { XCTAssertTrue(app.staticTexts["Date"].exists) }
+            // Facts are said in words: no labels stand beside them.
+            for label in ["Status", "Date", "Mint", "Created", "Total received"] {
+                XCTAssertFalse(app.staticTexts[label].exists, "\(id): \(label)")
+            }
             if id.hasPrefix("cashu-request") {
                 XCTAssertTrue(app.buttons["New Request"].isHittable)
-                // The fixtures ask for any amount, so the row reads as its action.
+                // The fixtures ask for any amount, so the chip reads as its action.
                 XCTAssertTrue(app.buttons["Set an amount"].isHittable)
-                XCTAssertFalse(app.staticTexts["Any amount"].exists)
+                XCTAssertTrue(app.buttons["Mint"].isHittable)
+                XCTAssertFalse(line(app, startingWith: "Any amount").exists)
             }
-            if id == "reusable-invoice" || id == "cashu-request-received" || id == "cashu-request-usd" {
-                let total = app.descendants(matching: .any).matching(identifier: "Total received").firstMatch
-                XCTAssertTrue(total.exists)
-                let expected = id == "cashu-request-usd" ? "$12.34" : id == "reusable-invoice" ? "₿2,100" : "₿1,234"
-                XCTAssertEqual(total.value as? String, expected)
-            } else if id == "cashu-request" {
-                XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "Total received").firstMatch.exists)
+            if let received = received[id] {
+                XCTAssertTrue(app.staticTexts[received].exists, id)
+            } else {
+                // An amount, not a title such as "Lightning received".
+                XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[$0-9].* received")).firstMatch.exists, id)
             }
             if id == "failed-lightning" { XCTAssertTrue(app.images["Failed"].exists) }
             if ["paid-lightning", "sent-lightning", "received-ecash", "received-bitcoin"].contains(id) {
                 XCTAssertTrue(app.images["Completed"].exists)
             }
-            XCTAssertTrue(app.descendants(matching: .any)["Mint"].firstMatch.exists)
             XCTAssertFalse(app.buttons["Close"].exists)
             let attachment = XCTAttachment(screenshot: app.screenshot())
             attachment.name = id
@@ -581,7 +557,7 @@ final class ActivityDetailUITests: XCTestCase {
         }
     }
 
-    func testReceiptDetailsRowOpensTechnicalDetails() {
+    func testReceiptDetailsChipOpensTechnicalDetails() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "activity", "CI_INTEGRATION_TEST": "1"]
@@ -595,7 +571,7 @@ final class ActivityDetailUITests: XCTestCase {
         let details = app.buttons["cashu.history.details"]
         XCTAssertTrue(details.waitForExistence(timeout: 5))
         let receipt = XCTAttachment(screenshot: app.screenshot())
-        receipt.name = "receipt-with-details-row"
+        receipt.name = "receipt-with-details-chip"
         receipt.lifetime = .keepAlways
         add(receipt)
 
@@ -631,8 +607,8 @@ final class ActivityDetailUITests: XCTestCase {
         let completed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == 'Completed'"), object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 5), .completed)
         let fee = app.descendants(matching: .any).matching(identifier: "Fee").firstMatch
-        // The sheet follows the ₿ setting, on by default.
-        XCTAssertEqual(fee.value as? String, "₿2")
+        // Shown as ₿2, and spoken in words.
+        XCTAssertEqual(fee.value as? String, "2 sats")
         XCTAssertTrue(app.buttons["Payment Proof"].exists)
         let capture = XCTAttachment(screenshot: app.screenshot())
         capture.name = "same-id-completed-details"; capture.lifetime = .keepAlways; add(capture)
@@ -684,14 +660,13 @@ final class ActivityDetailUITests: XCTestCase {
         app.launch()
         defer { app.terminate() }
 
-        for (id, status) in [("transfer", "Completed"), ("arriving-transfer", "Arriving at other.example")] {
+        for (id, status) in [("transfer", "Completed "), ("arriving-transfer", "Arriving at other.example since ")] {
             let row = app.buttons[id]
             XCTAssertTrue(row.waitForExistence(timeout: 10))
             row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-            XCTAssertTrue(app.staticTexts["From"].waitForExistence(timeout: 5))
-            XCTAssertTrue(app.staticTexts["To"].exists)
-            XCTAssertTrue(app.staticTexts[status].exists)
-            XCTAssertFalse(app.staticTexts["Mint"].exists)
+            XCTAssertTrue(line(app, startingWith: status).waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["To other.example"].exists)
+            XCTAssertTrue(app.staticTexts["From mint.example, 2 sats network fee"].exists)
             XCTAssertFalse(app.staticTexts["Payment Proof"].exists)
             XCTAssertFalse(app.descendants(matching: .any)["cashu.history.payment-code"].firstMatch.exists)
             let attachment = XCTAttachment(screenshot: app.screenshot())

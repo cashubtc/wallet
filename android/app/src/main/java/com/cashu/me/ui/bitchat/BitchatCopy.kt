@@ -121,14 +121,11 @@ internal object BitchatCopy {
     }
     const val TryAgain = "Try Again"
     const val Done = "Done"
-    const val To = "To"
     /** The discover face's amount when the request takes any amount. */
     const val AnyAmount = "Any amount"
-    const val Mint = "Mint"
-    const val Amount = "Amount"
 
-    // Nearby on a Cashu Request: the radar under the QR with its line, then a
-    // row for your name while payers can see this phone.
+    // Nearby on a Cashu Request: the radar under the QR with its line, which
+    // ends in your name while payers can see this phone.
     const val VisibleNearby = "Visible nearby"
 
     /** The radar's line while payers can see this phone, before your name. */
@@ -143,6 +140,9 @@ internal object BitchatCopy {
      */
     fun connected(senderName: String?): String =
         "${senderName?.trim()?.takeIf { it.isNotEmpty() } ?: "Sender"} connected"
+
+    /** What the radar's line does while this phone is visible, for TalkBack. */
+    const val EditNearbyName = "Edit the name people nearby see"
 
     /** What the radar's off face does, for TalkBack. */
     const val AllowBluetooth = "Allow Bluetooth for Nearby"

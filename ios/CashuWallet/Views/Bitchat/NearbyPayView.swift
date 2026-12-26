@@ -6,9 +6,10 @@ enum NearbyPayStep: Equatable {
 }
 
 /// Paying the receiver the Bluetooth session reached, using Send's own faces:
-/// the pinned To row, then Send's amount keypad when the request leaves the
-/// amount open, then Send's review with the Pay button pinned. Remembering
-/// happened at the emoji check, so review asks nothing more.
+/// Send's amount keypad under a pinned To row when the request leaves the
+/// amount open, then Send's review, with the receiver at its top and the Pay
+/// button pinned. Remembering happened at the emoji check, so review asks
+/// nothing more.
 struct NearbyPayView: View {
     let offer: NearbyPaymentRequest
     @Binding var step: NearbyPayStep
@@ -86,24 +87,19 @@ struct NearbyPayView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            NearbyRecipientView(offer: offer)
-                .padding(.horizontal, 16)
-
-            Group {
-                if let block {
-                    blockedFace(block)
-                } else if step == .amount {
-                    amountFace
-                        .transition(.opacity)
-                } else {
-                    confirmFace
-                        .transition(.opacity)
-                }
+        Group {
+            if let block {
+                blockedFace(block)
+            } else if step == .amount {
+                amountStep
+                    .transition(.opacity)
+            } else {
+                confirmFace
+                    .transition(.opacity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: step)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: step)
         .onChange(of: entryUnit) { oldUnit, newUnit in
             amountString = AmountFormatter.entryConverted(raw: amountString, from: oldUnit, to: newUnit)
         }
@@ -130,22 +126,36 @@ struct NearbyPayView: View {
 
     // MARK: - Blocked Face
 
+    /// The review of a request this wallet can't pay: who asks, and why not
+    /// where the amount would be.
     private func blockedFace(_ block: NearbyPayBlock) -> some View {
         PayFlowScaffold {
-            switch block {
-            case .unsupportedUnit:
-                ConfirmCautionFace(message: NearbyCopy.cantPay, detail: NearbyCopy.unsupportedUnit)
-            case .noAcceptedMint:
-                ConfirmCautionFace(message: NearbyCopy.noAcceptedMint, detail: NearbyCopy.noAcceptedMintDetail)
+            PayReviewHero {
+                switch block {
+                case .unsupportedUnit:
+                    ConfirmCautionFace(message: NearbyCopy.cantPay, detail: NearbyCopy.unsupportedUnit)
+                case .noAcceptedMint:
+                    ConfirmCautionFace(message: NearbyCopy.noAcceptedMint, detail: NearbyCopy.noAcceptedMintDetail)
+                }
             }
-        } details: {
-            EmptyView()
         } footer: {
             EmptyView()
+        } topAccessory: {
+            NearbyRecipientHero(offer: offer)
         }
     }
 
     // MARK: - Amount Entry Face
+
+    /// The keypad under Send's To row, which leaves it the most room.
+    private var amountStep: some View {
+        VStack(spacing: 0) {
+            NearbyRecipientView(offer: offer)
+                .padding(.horizontal, 16)
+            amountFace
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
 
     private var amountFace: some View {
         let isInsufficient = (shownMint?.balance ?? 0) < enteredSats && enteredSats > 0
@@ -208,9 +218,10 @@ struct NearbyPayView: View {
         )
         let shortfall = payingMint == nil
         let activeMint = payingMint ?? shownMint
+        let memo = offer.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         return PayFlowScaffold {
-            VStack(spacing: 8) {
+            PayReviewHero {
                 if shortfall {
                     ConfirmCautionFace(
                         message: NearbyCopy.notEnoughBalance,
@@ -226,6 +237,7 @@ struct NearbyPayView: View {
                         primary: $settings.amountDisplayPrimary,
                         role: .amountHero
                     )
+                    .padding(.horizontal, PayReviewHeroMetrics.amountMargin)
                 }
 
                 if let activeMint {
@@ -239,20 +251,10 @@ struct NearbyPayView: View {
                     )
                     .padding(.horizontal)
                 }
-            }
-        } details: {
-            if !shortfall {
-                DetailRowGroup {
-                    PaymentMetadataRow(label: NearbyCopy.amount, value: amountLabel)
-                    if let payingMint {
-                        PaymentMetadataRow(label: NearbyCopy.mint, value: payingMint.name)
-                    }
-                    if let memo = offer.description?.trimmingCharacters(in: .whitespacesAndNewlines), !memo.isEmpty {
-                        PaymentMetadataRow(label: NearbyCopy.memo, value: memo)
-                    }
+
+                if !shortfall, !memo.isEmpty {
+                    DetailLines { DetailQuote(memo, label: NearbyCopy.memo) }
                 }
-                // The footer's inset, so the box lines up with Pay.
-                .padding(.horizontal)
             }
         } footer: {
             VStack(spacing: 0) {
@@ -286,6 +288,8 @@ struct NearbyPayView: View {
                     .padding(.bottom, 16)
                 }
             }
+        } topAccessory: {
+            NearbyRecipientHero(offer: offer)
         }
     }
 }

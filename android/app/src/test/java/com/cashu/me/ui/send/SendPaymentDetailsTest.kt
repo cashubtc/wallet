@@ -3,265 +3,169 @@ package com.cashu.me.ui.send
 import com.cashu.me.Core.CashuPaymentRequestRoute
 import com.cashu.me.Core.CashuPaymentRequestSummary
 import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Core.Wallet.WalletMessage
 import com.cashu.me.Models.MeltFeeAccounting
 import com.cashu.me.Models.MeltPaymentResult
+import com.cashu.me.Models.MeltPaymentSummary
 import com.cashu.me.Models.MeltQuoteInfo
 import com.cashu.me.Models.MeltQuoteState
 import com.cashu.me.Models.MeltSettlement
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.ui.components.DetailFee
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SendPaymentDetailsTest {
     @Test
-    fun everyMeltRailKeepsItsDocumentedRowsThroughProcessingSuccessAndFailure() {
+    fun everyMeltRailNamesItsPayeeAndMintThroughProcessingSuccessAndFailure() {
         val rails = listOf(
             MeltCase(
-                rail = LockedRail.Melt(
-                    raw = "lnbc1invoice",
-                    decoded = PaymentRequestDecodeResult.Bolt11(21, "Coffee"),
-                    knownAmount = 21,
-                ),
-                method = PaymentMethodKind.Bolt11,
-                expectedKeys = StandardMeltKeys,
-                expectedMethod = "BOLT11",
+                LockedRail.Melt("lnbc1invoice", PaymentRequestDecodeResult.Bolt11(21, "Coffee"), knownAmount = 21),
+                PaymentMethodKind.Bolt11,
+                // An invoice names nobody: its code is on Details.
+                payee = null,
             ),
             MeltCase(
-                rail = LockedRail.Melt(
-                    raw = "lno1offer",
-                    decoded = PaymentRequestDecodeResult.Bolt12(21, "Coffee"),
-                    knownAmount = 21,
-                ),
-                method = PaymentMethodKind.Bolt12,
-                expectedKeys = StandardMeltKeys,
-                expectedMethod = "BOLT12",
+                LockedRail.Melt("lno1offer", PaymentRequestDecodeResult.Bolt12(21, "Coffee"), knownAmount = 21),
+                PaymentMethodKind.Bolt12,
+                payee = null,
             ),
             MeltCase(
-                rail = LockedRail.Melt(
-                    raw = "alice@example.com",
-                    decoded = PaymentRequestDecodeResult.LightningAddress("alice@example.com"),
+                LockedRail.Melt(
+                    "alice@example.com",
+                    PaymentRequestDecodeResult.LightningAddress("alice@example.com"),
                     knownAmount = null,
                 ),
-                method = PaymentMethodKind.Bolt11,
-                expectedKeys = StandardMeltKeys,
-                expectedMethod = "BOLT11",
+                PaymentMethodKind.Bolt11,
+                payee = "alice@example.com",
             ),
             MeltCase(
-                rail = LockedRail.Melt(
-                    raw = "bitcoin:bc1qrecipient?amount=0.00000021",
-                    decoded = PaymentRequestDecodeResult.Onchain("bc1qrecipient"),
+                LockedRail.Melt(
+                    "bitcoin:bc1qrecipient?amount=0.00000021",
+                    PaymentRequestDecodeResult.Onchain("bc1qrecipient"),
                     knownAmount = null,
                 ),
-                method = PaymentMethodKind.Onchain,
-                expectedKeys = listOf(
-                    SendPaymentDetailKey.Method,
-                    SendPaymentDetailKey.Destination,
-                    SendPaymentDetailKey.Amount,
-                    SendPaymentDetailKey.NetworkFee,
-                    SendPaymentDetailKey.Total,
-                    SendPaymentDetailKey.Mint,
-                ),
-                expectedMethod = "On-chain",
+                PaymentMethodKind.Onchain,
+                payee = "bc1qrecipient",
             ),
         )
 
-        rails.forEachIndexed { index, case ->
-            val quote = meltQuote(method = case.method, id = "quote-$index")
+        rails.forEach { case ->
             val details = buildSendPaymentDetails(
                 rail = case.rail,
                 cashuRoute = null,
                 amountSats = 21,
                 mint = Mint,
-                meltQuote = quote,
+                meltQuote = meltQuote(case.method),
             )
-            val result = meltResult(method = case.method)
+            val payee = listOfNotNull(case.payee?.let { "To $it" })
 
-            assertStableTerminalKeys(
-                processing = SendStatus.Sending(details),
-                success = SendStatus.Sent(details.withMeltResult(result), result),
-                failure = SendStatus.Failed(details.resolvingFailed(), WalletMessage("Mint unavailable.")),
-                expected = case.expectedKeys,
+            assertEquals(
+                payee + "From Minibits, up to 3 sat network fee",
+                details.lines(),
             )
             assertEquals(
-                SendPaymentDetailValue.Text(case.expectedMethod),
-                details.value(SendPaymentDetailKey.Method),
+                payee + "From Minibits, 1 sat network fee",
+                details.withMeltResult(meltResult(case.method)).lines(),
             )
-            assertEquals(SendPaymentDetailValue.Sats(21), details.value(SendPaymentDetailKey.Amount))
+            // The amount leads the first line under a failure, which cost nothing.
+            val failed = details.resolvingFailed().facts(::sats).lines(amountIsShown = false, failed = true)
             assertEquals(
-                SendPaymentDetailValue.Sats(3, isUpperBound = true),
-                details.value(SendPaymentDetailKey.NetworkFee),
-            )
-            assertEquals(
-                SendPaymentDetailValue.Text("Minibits"),
-                details.value(SendPaymentDetailKey.Mint),
+                case.payee?.let { listOf("21 sat to $it", "From Minibits") } ?: listOf("21 sat from Minibits"),
+                failed,
             )
         }
-
-        val onchain = buildSendPaymentDetails(
-            rail = rails.last().rail,
-            cashuRoute = null,
-            amountSats = 21,
-            mint = Mint,
-            meltQuote = meltQuote(PaymentMethodKind.Onchain),
-        )
-        assertEquals(
-            SendPaymentDetailValue.Text("bc1qrecipient"),
-            onchain.value(SendPaymentDetailKey.Destination),
-        )
     }
 
     @Test
-    fun cashuRequestKeepsAmountMethodMintInputFeeAndMemoThroughErrors() {
-        val rail = cashuRail(memo = "Dinner")
-        val route = CashuPaymentRequestRoute.PayWithEcash(Mint, amountSats = 21)
-        val details = buildSendPaymentDetails(
-            rail = rail,
-            cashuRoute = route,
-            amountSats = 21,
-            mint = Mint,
-            meltQuote = null,
-            cashuInputFeeSats = 2,
-        )
-        val expected = listOf(
-            SendPaymentDetailKey.Method,
-            SendPaymentDetailKey.Amount,
-            SendPaymentDetailKey.InputFee,
-            SendPaymentDetailKey.Mint,
-            SendPaymentDetailKey.Memo,
+    fun cashuRequestKeepsItsAmountMintFeeAndMemoThroughErrors() {
+        val details = cashuDetails(
+            memo = "Dinner",
+            route = CashuPaymentRequestRoute.PayWithEcash(Mint, amountSats = 21),
+            estimate = CashuRequestFeeEstimate.Amount(EstimateKey, 2),
         )
 
-        assertStableTerminalKeys(
-            processing = SendStatus.Sending(details),
-            success = SendStatus.Sent(details, null),
-            failure = SendStatus.Failed(details.resolvingFailed(), WalletMessage("Request rejected.")),
-            expected = expected,
-        )
-        assertEquals(
-            SendPaymentDetailValue.Text("Cashu Request"),
-            details.value(SendPaymentDetailKey.Method),
-        )
-        assertEquals(SendPaymentDetailValue.Sats(2), details.value(SendPaymentDetailKey.InputFee))
-        assertEquals(SendPaymentDetailValue.Text("Dinner"), details.value(SendPaymentDetailKey.Memo))
+        // The mint's own charge, so not a network fee.
+        assertEquals(listOf("From Minibits, 2 sat fee"), details.lines())
+        assertEquals("21 sat", details.facts(::sats).amount)
+        assertEquals("Dinner", details.facts(::sats).memo)
+        assertEquals(details, details.resolvingFailed())
     }
 
     @Test
-    fun unknownCashuInputFeeIsUnavailableInsteadOfZero() {
-        val details = buildSendPaymentDetails(
-            rail = cashuRail(),
-            cashuRoute = CashuPaymentRequestRoute.PayWithEcash(Mint, amountSats = 21),
-            amountSats = 21,
-            mint = Mint,
-            meltQuote = null,
-        )
-
-        assertEquals(
-            SendPaymentDetailValue.Unavailable,
-            details.value(SendPaymentDetailKey.InputFee),
-        )
-        assertTrue(details.rows.none { it.value == SendPaymentDetailValue.Sats(0) })
+    fun unknownCashuFeeIsUnavailableInsteadOfZero() {
+        for (estimate in listOf(CashuRequestFeeEstimate.Unrequested, CashuRequestFeeEstimate.Unavailable(EstimateKey))) {
+            val details = cashuDetails(estimate = estimate)
+            assertEquals(SendPaymentFee.Unavailable, details.fee)
+            assertEquals(listOf("From Minibits, fee unavailable"), details.lines())
+        }
     }
 
     @Test
-    fun pendingAndZeroCashuInputFeesMapCorrectly() {
-        val pendingDetails = buildSendPaymentDetails(
-            rail = cashuRail(),
-            cashuRoute = CashuPaymentRequestRoute.PayWithEcash(Mint, amountSats = 21),
-            amountSats = 21,
-            mint = Mint,
-            meltQuote = null,
-            cashuInputFeePending = true,
-        )
-        assertEquals(SendPaymentDetailValue.Pending, pendingDetails.value(SendPaymentDetailKey.InputFee))
+    fun aCashuFeeStillLoadingSettlesOnWhatTheEstimateFound() {
+        val paying = cashuDetails(estimate = CashuRequestFeeEstimate.Loading(EstimateKey))
+        assertEquals(listOf("From Minibits, checking the fee…"), paying.lines())
 
-        val zeroDetails = buildSendPaymentDetails(
-            rail = cashuRail(),
-            cashuRoute = CashuPaymentRequestRoute.PayWithEcash(Mint, amountSats = 21),
-            amountSats = 21,
-            mint = Mint,
-            meltQuote = null,
-            cashuInputFeeSats = 0L,
+        assertEquals(
+            listOf("From Minibits, 2 sat fee"),
+            paying.settlingMintFee(CashuRequestFeeEstimate.Amount(EstimateKey, 2)).lines(),
         )
-        assertEquals(SendPaymentDetailValue.Sats(0L), zeroDetails.value(SendPaymentDetailKey.InputFee))
-        assertTrue(zeroDetails.rows.first { it.key == SendPaymentDetailKey.InputFee }.isZeroFee)
+        // Paid before the estimate came back: unknown, never "no fee".
+        assertEquals(
+            listOf("From Minibits, fee unavailable"),
+            paying.settlingMintFee(CashuRequestFeeEstimate.Loading(EstimateKey)).lines(),
+        )
+        assertEquals(SendPaymentFee.Unavailable, paying.resolvingFailed().fee)
+        // Anything already known stays as it is.
+        val known = cashuDetails(estimate = CashuRequestFeeEstimate.Amount(EstimateKey, 2))
+        assertEquals(known, known.settlingMintFee(CashuRequestFeeEstimate.Loading(EstimateKey)))
     }
 
     @Test
-    fun cashuLightningFallbackReservesFeeAndRouteRowsAcrossQuoteFailureAndSuccess() {
-        val initial = buildSendPaymentDetails(
-            rail = cashuRail(memo = "Dinner"),
-            cashuRoute = CashuPaymentRequestRoute.PayBolt11Fallback("lnbc1fallback"),
-            amountSats = 21,
-            mint = Mint,
-            meltQuote = null,
-        )
-        val quoted = initial
-            .withNetworkFeeUpperBound(4)
-            .withMintName("Minibits")
-        val result = meltResult(PaymentMethodKind.Bolt11, feePaid = 2)
-        val settled = quoted.withMeltResult(result)
-        val expected = listOf(
-            SendPaymentDetailKey.Method,
-            SendPaymentDetailKey.Amount,
-            SendPaymentDetailKey.NetworkFee,
-            SendPaymentDetailKey.Mint,
-            SendPaymentDetailKey.Memo,
-            SendPaymentDetailKey.Route,
-        )
-
-        assertStableTerminalKeys(
-            processing = SendStatus.Sending(initial),
-            success = SendStatus.Sent(settled, result),
-            failure = SendStatus.Failed(initial.resolvingFailed(), WalletMessage("Quote failed.")),
-            expected = expected,
-        )
-        assertEquals(SendPaymentDetailValue.Pending, initial.value(SendPaymentDetailKey.NetworkFee))
-        assertEquals(SendPaymentDetailValue.Pending, initial.value(SendPaymentDetailKey.Mint))
-        assertEquals(
-            SendPaymentDetailValue.Unavailable,
-            initial.resolvingFailed().value(SendPaymentDetailKey.NetworkFee),
-        )
-        assertEquals(
-            SendPaymentDetailValue.Unavailable,
-            initial.resolvingFailed().value(SendPaymentDetailKey.Mint),
-        )
-        assertEquals(SendPaymentDetailValue.Sats(2), settled.value(SendPaymentDetailKey.NetworkFee))
-        assertEquals(SendPaymentDetailValue.Text("Minibits"), settled.value(SendPaymentDetailKey.Mint))
-        assertEquals(
-            SendPaymentDetailValue.Text("Lightning fallback"),
-            initial.value(SendPaymentDetailKey.Route),
-        )
+    fun aCashuFeeKnownToBeZeroIsNotSaid() {
+        val details = cashuDetails(estimate = CashuRequestFeeEstimate.NoFee(EstimateKey))
+        assertEquals(SendPaymentFee.Sats(0, isNetwork = false), details.fee)
+        assertEquals(listOf("From Minibits"), details.lines())
     }
 
     @Test
-    fun cashuTopUpRouteUsesRequestedMintIdentityWithoutClaimingAnUnknownName() {
-        val details = buildSendPaymentDetails(
-            rail = cashuRail(),
-            cashuRoute = CashuPaymentRequestRoute.AcquireThenPay(
+    fun lightningFallbackResolvesItsFeeAndMintAcrossQuoteFailureAndSuccess() {
+        val initial = cashuDetails(
+            memo = "Dinner",
+            route = CashuPaymentRequestRoute.PayBolt11Fallback("lnbc1fallback"),
+        )
+        assertEquals(listOf("Plus a network fee", "Paid over Lightning"), initial.lines())
+
+        val quoted = initial.withNetworkFeeUpperBound(4).withMintName("Minibits")
+        assertEquals(listOf("From Minibits, up to 4 sat network fee", "Paid over Lightning"), quoted.lines())
+
+        val settled = quoted.withMeltResult(meltResult(PaymentMethodKind.Bolt11, feePaid = 2))
+        assertEquals(listOf("From Minibits, 2 sat network fee", "Paid over Lightning"), settled.lines())
+        // The request asked for 21, whatever the melt that paid it moved.
+        val moved = quoted.withMeltResult(meltResult(PaymentMethodKind.Bolt11, feePaid = 2).copy(amount = 25))
+        assertEquals(21L, moved.amountSats)
+
+        assertEquals(SendPaymentFee.Unavailable, initial.resolvingFailed().fee)
+        assertNull(initial.resolvingFailed().mintName)
+    }
+
+    @Test
+    fun topUpNamesTheRequestedMintWithoutClaimingAnUnknownName() {
+        val details = cashuDetails(
+            route = CashuPaymentRequestRoute.AcquireThenPay(
                 mintUrls = listOf("https://requested.example/path"),
                 targetMintUrl = "https://requested.example/path",
                 amountSats = 21,
                 addsNewMint = true,
             ),
-            amountSats = 21,
-            mint = Mint,
-            meltQuote = null,
         )
 
+        assertEquals("requested.example", details.mintName)
+        assertEquals(SendPaymentFee.ToFollow, details.fee)
         assertEquals(
-            SendPaymentDetailValue.Text("requested.example"),
-            details.value(SendPaymentDetailKey.Mint),
-        )
-        assertEquals(
-            SendPaymentDetailValue.Text("Add requested mint"),
-            details.value(SendPaymentDetailKey.Route),
-        )
-        assertEquals(
-            SendPaymentDetailValue.Pending,
-            details.value(SendPaymentDetailKey.NetworkFee),
+            listOf("From requested.example, plus a network fee", "Added to your wallet first"),
+            details.lines(),
         )
     }
 
@@ -279,156 +183,124 @@ class SendPaymentDetailsTest {
             meltQuote = meltQuote(PaymentMethodKind.Onchain),
         )
         val pending = details.withMeltResult(
-            meltResult(
-                method = PaymentMethodKind.Onchain,
-                feePaid = 3,
-                settlement = MeltSettlement.Pending,
-            ),
+            meltResult(PaymentMethodKind.Onchain, feePaid = 3, settlement = MeltSettlement.Pending),
         )
 
-        assertEquals(
-            SendPaymentDetailValue.Sats(3, isUpperBound = true),
-            pending.value(SendPaymentDetailKey.NetworkFee),
-        )
+        assertEquals(SendPaymentFee.Sats(3, isUpperBound = true), pending.fee)
+        assertEquals(listOf("To bc1qrecipient", "From Minibits, up to 3 sat network fee"), pending.lines())
     }
 
     @Test
     fun meltUsesTheQuotedMintInsteadOfMislabelingARejectedPreference() {
         val details = buildSendPaymentDetails(
-            rail = LockedRail.Melt(
-                raw = "lnbc1invoice",
-                decoded = PaymentRequestDecodeResult.Bolt11(21, null),
-                knownAmount = 21,
-            ),
+            rail = LockedRail.Melt("lnbc1invoice", PaymentRequestDecodeResult.Bolt11(21, null), knownAmount = 21),
             cashuRoute = null,
             amountSats = 21,
             mint = Mint,
-            meltQuote = meltQuote(
-                method = PaymentMethodKind.Bolt11,
-                mintUrl = "https://selected.example/path",
-            ),
+            meltQuote = meltQuote(PaymentMethodKind.Bolt11, mintUrl = "https://selected.example/path"),
         )
 
-        assertEquals(
-            SendPaymentDetailValue.Text("selected.example"),
-            details.value(SendPaymentDetailKey.Mint),
-        )
+        assertEquals("selected.example", details.mintName)
     }
-
-    private fun assertStableTerminalKeys(
-        processing: SendStatus,
-        success: SendStatus,
-        failure: SendStatus,
-        expected: List<SendPaymentDetailKey>,
-    ) {
-        assertEquals(expected, processing.details.keys)
-        assertEquals(expected, success.details.keys)
-        assertEquals(expected, failure.details.keys)
-        assertEquals(
-            processing.details.rows.filter { it.key != SendPaymentDetailKey.Total }.map { it.label },
-            success.details.rows.filter { it.key != SendPaymentDetailKey.Total }.map { it.label },
-        )
-        assertEquals(
-            processing.details.rows.filter { it.key != SendPaymentDetailKey.Total }.map { it.label },
-            failure.details.rows.filter { it.key != SendPaymentDetailKey.Total }.map { it.label },
-        )
-    }
-
-    private fun SendPaymentDetails.value(key: SendPaymentDetailKey): SendPaymentDetailValue? =
-        rows.firstOrNull { it.key == key }?.value
-
-    private fun cashuRail(memo: String? = null) = LockedRail.Creq(
-        raw = "creqArequest",
-        decoded = PaymentRequestDecodeResult.CashuPaymentRequest(
-            CashuPaymentRequestSummary(
-                encoded = "creqArequest",
-                amount = 21,
-                unit = "sat",
-                description = memo,
-                mints = listOf(Mint.url),
-            ),
-        ),
-        knownAmount = 21,
-    )
 
     @Test
-    fun settledMeltReplacesReserveWithActualFeeAndDebitIncludingZeroFee() {
-        val details = meltDetails()
-        assertEquals("Amount + fee reserve", details.rows.first { it.key == SendPaymentDetailKey.Total }.label)
-        assertEquals(SendPaymentDetailValue.Sats(24, excludesMintFees = true), details.value(SendPaymentDetailKey.Total))
-        for (fee in listOf(0L, 2L)) {
-            val settled = details.withMeltResult(meltResult(PaymentMethodKind.Bolt11, feePaid = fee))
-            assertEquals(SendPaymentDetailValue.Sats(fee), settled.value(SendPaymentDetailKey.NetworkFee))
-            assertEquals(SendPaymentDetailValue.Sats(21 + fee), settled.value(SendPaymentDetailKey.Total))
-            assertEquals("Total", settled.rows.first { it.key == SendPaymentDetailKey.Total }.label)
-        }
+    fun settledMeltReplacesTheReserveWithTheFeeItPaid() {
+        assertEquals(SendPaymentFee.Sats(3, isUpperBound = true), meltDetails().fee)
+        val settled = meltDetails().withMeltResult(meltResult(PaymentMethodKind.Bolt11, feePaid = 2))
+        assertEquals(SendPaymentFee.Sats(2), settled.fee)
+        // Settled at zero, nothing is said of it; the facts still know it.
+        val free = meltDetails().withMeltResult(meltResult(PaymentMethodKind.Bolt11, feePaid = 0))
+        assertEquals(SendPaymentFee.Sats(0), free.fee)
+        assertEquals(listOf("From Minibits"), free.lines())
     }
 
     @Test
     fun onlyAFeeKnownToBeZeroIsLeftOut() {
-        fun row(key: SendPaymentDetailKey, value: SendPaymentDetailValue) =
-            SendPaymentDetailRow(key, "Fee", value).isZeroFee
-        // Settled at zero, or a Cashu Request input fee of zero: no row.
-        assertTrue(row(SendPaymentDetailKey.NetworkFee, SendPaymentDetailValue.Sats(0)))
-        assertTrue(row(SendPaymentDetailKey.InputFee, SendPaymentDetailValue.Sats(0)))
-        // A bound, a fee still pending or unavailable, or a real fee keeps its row.
-        assertFalse(row(SendPaymentDetailKey.NetworkFee, SendPaymentDetailValue.Sats(0, isUpperBound = true)))
-        assertFalse(row(SendPaymentDetailKey.NetworkFee, SendPaymentDetailValue.Pending))
-        assertFalse(row(SendPaymentDetailKey.NetworkFee, SendPaymentDetailValue.Unavailable))
-        assertFalse(row(SendPaymentDetailKey.InputFee, SendPaymentDetailValue.Sats(2)))
-        // Only fee rows: a zero amount is not a fee.
-        assertFalse(row(SendPaymentDetailKey.Amount, SendPaymentDetailValue.Sats(0)))
-        // A melt that settles with no fee keeps the row in its facts; the screen leaves it out.
-        val settled = meltDetails().withMeltResult(meltResult(PaymentMethodKind.Bolt11, feePaid = 0))
-        assertTrue(settled.rows.single { it.key == SendPaymentDetailKey.NetworkFee }.isZeroFee)
-        assertFalse(meltDetails().rows.single { it.key == SendPaymentDetailKey.NetworkFee }.isZeroFee)
+        assertNull(SendPaymentFee.Sats(0).words(::sats))
+        assertNull(SendPaymentFee.Sats(0, isNetwork = false).words(::sats))
+        // A bound, a fee still pending or unavailable, or a real fee is said.
+        assertEquals(DetailFee.UpTo("0 sat"), SendPaymentFee.Sats(0, isUpperBound = true).words(::sats))
+        assertEquals(DetailFee.Checking, SendPaymentFee.Checking.words(::sats))
+        assertEquals(DetailFee.ToFollow, SendPaymentFee.ToFollow.words(::sats))
+        assertEquals(DetailFee.Unavailable, SendPaymentFee.Unavailable.words(::sats))
+        assertEquals(
+            DetailFee.Amount("2 sat", isNetwork = false),
+            SendPaymentFee.Sats(2, isNetwork = false).words(::sats),
+        )
     }
 
     @Test
-    fun pendingMeltUsesReturnedBoundAndTotalIncludingInputFees() {
-        val pending = meltDetails().withMeltResult(meltResult(PaymentMethodKind.Bolt11, 5, MeltSettlement.Pending))
-        assertEquals(SendPaymentDetailValue.Sats(5, true), pending.value(SendPaymentDetailKey.NetworkFee))
-        assertEquals(SendPaymentDetailValue.Sats(26, true), pending.value(SendPaymentDetailKey.Total))
-        assertEquals("Total", pending.rows.first { it.key == SendPaymentDetailKey.Total }.label)
-    }
-
-    @Test
-    fun recoveredSettledPaymentWithUnknownFeeDoesNotReuseReserveOrInventTotal() {
+    fun recoveredSettledPaymentWithUnknownFeeDoesNotReuseTheReserve() {
         val settled = meltDetails().withMeltResult(meltResult(PaymentMethodKind.Bolt11, feePaid = null))
-        assertEquals(SendPaymentDetailValue.Unavailable, settled.value(SendPaymentDetailKey.NetworkFee))
-        assertEquals(SendPaymentDetailValue.Unavailable, settled.value(SendPaymentDetailKey.Total))
-        assertEquals("Total", settled.rows.first { it.key == SendPaymentDetailKey.Total }.label)
+        assertEquals(SendPaymentFee.Unavailable, settled.fee)
+        assertEquals(listOf("From Minibits, fee unavailable"), settled.lines())
     }
 
     @Test
-    fun receiptUsesReturnedAmountAndRejectsTotalOverflow() {
+    fun receiptUsesTheReturnedAmount() {
         val result = meltResult(PaymentMethodKind.Bolt11, feePaid = 2).copy(amount = 20)
-        val settled = meltDetails().withMeltResult(result)
-        assertEquals(SendPaymentDetailValue.Sats(20), settled.value(SendPaymentDetailKey.Amount))
-        assertEquals(SendPaymentDetailValue.Sats(22), settled.value(SendPaymentDetailKey.Total))
-        val overflow = meltDetails().withMeltResult(result.copy(amount = Long.MAX_VALUE))
-        assertEquals(SendPaymentDetailValue.Unavailable, overflow.value(SendPaymentDetailKey.Total))
+        assertEquals("20 sat", meltDetails().withMeltResult(result).facts(::sats).amount)
+    }
+
+    // What the review adds up, and what a settled payment took
+
+    @Test
+    fun aTotalIsTheAmountAndTheFeeAndNeverInvented() {
+        assertEquals(24L, MeltPaymentSummary(meltQuote(PaymentMethodKind.Bolt11)).total)
+        assertEquals(23L, MeltPaymentSummary(meltResult(PaymentMethodKind.Bolt11, feePaid = 2)).total)
+        assertEquals(21L, MeltPaymentSummary(meltResult(PaymentMethodKind.Bolt11, feePaid = 0)).total)
+        assertNull(MeltPaymentSummary(meltResult(PaymentMethodKind.Bolt11, feePaid = null)).total)
+        val overflow = meltResult(PaymentMethodKind.Bolt11, feePaid = 2).copy(amount = Long.MAX_VALUE)
+        assertNull(MeltPaymentSummary(overflow).total)
     }
 
     @Test
     fun paymentDebitIncludesSwapFeeAndPendingBoundIncludesAllPreparationFees() {
-        val fee = MeltFeeAccounting.adding(3, 2)
-        val settled = meltDetails().withMeltResult(meltResult(PaymentMethodKind.Bolt11, fee))
-        assertEquals(SendPaymentDetailValue.Sats(26), settled.value(SendPaymentDetailKey.Total))
-        val bound = MeltFeeAccounting.adding(3, 4)
-        val pending = meltDetails().withMeltResult(meltResult(PaymentMethodKind.Bolt11, bound, MeltSettlement.Pending))
-        assertEquals(SendPaymentDetailValue.Sats(28, true), pending.value(SendPaymentDetailKey.Total))
+        fun total(fee: Long?, settlement: MeltSettlement = MeltSettlement.Settled) =
+            MeltPaymentSummary(meltResult(PaymentMethodKind.Bolt11, fee, settlement)).total
+        assertEquals(26L, total(MeltFeeAccounting.adding(3, 2)))
+        assertEquals(28L, total(MeltFeeAccounting.adding(3, 4), MeltSettlement.Pending))
         assertEquals(3L, MeltFeeAccounting.adding(3, 0))
-    }
-
-    @Test
-    fun unknownPreparationFeeAndOverflowDoNotInventDebits() {
-        for (fee in listOf(MeltFeeAccounting.adding(2, null), MeltFeeAccounting.adding(null, 2),
-            MeltFeeAccounting.adding(Long.MAX_VALUE, 1), MeltFeeAccounting.adding(-1, 2))) {
-            val recovered = meltDetails().withMeltResult(meltResult(PaymentMethodKind.Bolt11, fee))
-            assertEquals(SendPaymentDetailValue.Unavailable, recovered.value(SendPaymentDetailKey.Total))
+        for (fee in listOf(
+            MeltFeeAccounting.adding(2, null), MeltFeeAccounting.adding(null, 2),
+            MeltFeeAccounting.adding(Long.MAX_VALUE, 1), MeltFeeAccounting.adding(-1, 2),
+        )) {
+            assertNull(total(fee))
+            assertEquals(
+                SendPaymentFee.Unavailable,
+                meltDetails().withMeltResult(meltResult(PaymentMethodKind.Bolt11, fee)).fee,
+            )
         }
     }
+
+    private fun SendPaymentDetails.lines(): List<String> = facts(::sats).lines(amountIsShown = true, failed = false)
+
+    private fun sats(amount: Long) = "$amount sat"
+
+    private fun cashuDetails(
+        memo: String? = null,
+        route: CashuPaymentRequestRoute = CashuPaymentRequestRoute.PayWithEcash(Mint, amountSats = 21),
+        estimate: CashuRequestFeeEstimate = CashuRequestFeeEstimate.Unrequested,
+    ) = buildSendPaymentDetails(
+        rail = LockedRail.Creq(
+            raw = "creqArequest",
+            decoded = PaymentRequestDecodeResult.CashuPaymentRequest(
+                CashuPaymentRequestSummary(
+                    encoded = "creqArequest",
+                    amount = 21,
+                    unit = "sat",
+                    description = memo,
+                    mints = listOf(Mint.url),
+                ),
+            ),
+            knownAmount = 21,
+        ),
+        cashuRoute = route,
+        amountSats = 21,
+        mint = Mint,
+        meltQuote = null,
+        cashuFeeEstimate = estimate,
+    )
 
     private fun meltDetails() = buildSendPaymentDetails(
         rail = LockedRail.Melt("lnbc1invoice", PaymentRequestDecodeResult.Bolt11(21, null), 21),
@@ -438,12 +310,8 @@ class SendPaymentDetailsTest {
         meltQuote = meltQuote(PaymentMethodKind.Bolt11),
     )
 
-    private fun meltQuote(
-        method: PaymentMethodKind,
-        id: String = "quote",
-        mintUrl: String = Mint.url,
-    ) = MeltQuoteInfo(
-        id = id,
+    private fun meltQuote(method: PaymentMethodKind, mintUrl: String = Mint.url) = MeltQuoteInfo(
+        id = "quote",
         mintUrl = mintUrl,
         amount = 21,
         feeReserve = 3,
@@ -465,25 +333,10 @@ class SendPaymentDetailsTest {
         settlement = settlement,
     )
 
-    private data class MeltCase(
-        val rail: LockedRail.Melt,
-        val method: PaymentMethodKind,
-        val expectedKeys: List<SendPaymentDetailKey>,
-        val expectedMethod: String,
-    )
+    private data class MeltCase(val rail: LockedRail.Melt, val method: PaymentMethodKind, val payee: String?)
 
     private companion object {
-        val Mint = MintInfo(
-            url = "https://mint.example",
-            name = "Minibits",
-            balance = 100,
-        )
-        val StandardMeltKeys = listOf(
-            SendPaymentDetailKey.Method,
-            SendPaymentDetailKey.Amount,
-            SendPaymentDetailKey.NetworkFee,
-            SendPaymentDetailKey.Total,
-            SendPaymentDetailKey.Mint,
-        )
+        val Mint = MintInfo(url = "https://mint.example", name = "Minibits", balance = 100)
+        val EstimateKey = CashuRequestFeeEstimateKey("creqArequest", 21, Mint.url)
     }
 }

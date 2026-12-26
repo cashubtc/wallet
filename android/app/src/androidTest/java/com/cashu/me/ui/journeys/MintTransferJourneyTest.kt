@@ -41,7 +41,7 @@ class MintTransferJourneyTest {
             .assertTagIsNotEnabled(UiTestTags.MintTransferContinue)
             .tapDescription("5").tapDescription("0")
             .tapTag(UiTestTags.MintTransferContinue)
-            .awaitText("Network fee").awaitText("Total")
+            .awaitText(" in total", substring = true)
             .tapTag(UiTestTags.MintTransferSubmit)
             .awaitText("Transfer complete")
     }

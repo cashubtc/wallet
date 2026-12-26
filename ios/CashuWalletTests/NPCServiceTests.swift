@@ -93,27 +93,30 @@ final class NPCServiceTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let longValue = "A receiving mint with a deliberately long descriptive name"
-        let valueHost = UIHostingController(rootView: Text(longValue).font(.footnote)
+        let valueHost = UIHostingController(rootView: Text(longValue).font(.body)
             .fixedSize(horizontal: false, vertical: true).environment(\.dynamicTypeSize, .accessibility3))
-        let pairHost = UIHostingController(rootView: PaymentDetailPair(label: "Mint") { Text(longValue) }
-            .font(.footnote).environment(\.dynamicTypeSize, .accessibility3))
+        let factHost = UIHostingController(rootView: DetailFactRow(label: "Mint", value: longValue)
+            .environment(\.dynamicTypeSize, .accessibility3))
         let valueHeight = valueHost.sizeThatFits(in: CGSize(width: 288, height: 10_000)).height
-        let pairHeight = pairHost.sizeThatFits(in: CGSize(width: 288, height: 10_000)).height
-        XCTAssertGreaterThan(pairHeight, valueHeight + 4, "The label must have its own line above the full value")
+        let factHeight = factHost.sizeThatFits(in: CGSize(width: 288, height: 10_000)).height
+        XCTAssertGreaterThan(factHeight, valueHeight + 4, "The label must have its own line above the full value")
         for scheme in [ColorScheme.light, .dark] {
             let host = UIHostingController(rootView:
                 ScrollView {
-                    VStack(spacing: 0) {
-                        PaymentDetailPair(label: "Mint") { Text("A receiving mint with a deliberately long descriptive name") }
-                            .paymentDetailRow()
-                        PaymentDetailPair(label: "Fees") { Text("21,000,000 sat") }
-                            .paymentDetailRow()
-                        Button {} label: {
-                            PaymentDetailPair(label: "Amount") {
-                                Text("21,000,000 sat")
-                                Image(systemName: "pencil")
-                            }.paymentDetailRow(isInteractive: true)
-                        }.buttonStyle(.plain)
+                    VStack(spacing: DetailLineMetrics.chipsGap) {
+                        DetailLines {
+                            DetailLine("To \(longValue), ₿21,000,000 network fee")
+                            DetailQuote("Thanks for dinner on Saturday, and for the taxi home.")
+                        }
+                        DetailChips {
+                            DetailChip(title: longValue, symbol: "pencil", label: "Mint") {}
+                            DetailChip.details {}
+                        }
+                        DetailRowGroup {
+                            DetailFactRow(label: "Mint", value: longValue) {}
+                            DetailFactRow(label: "Amount", value: "21,000,000 sat")
+                            DetailFactRow(label: "Fee", value: "21,000,000 sat")
+                        }
                     }
                 }
                 .canvasSheetBackground()
@@ -802,11 +805,9 @@ private struct PaymentSheetSurfaceHarness: View {
                 Group {
                     if let amount = model.amount {
                         PaymentStatusView(
-                            details: [
-                                .init(label: "Amount", isAmount: true, value: amount),
-                                .init(label: "Mint", value: "Example mint"),
-                                .init(label: "Fees", value: "2 sat")
-                            ],
+                            facts: .init(
+                                amount: amount, to: "Example mint", fee: .amount("2 sat", isNetwork: false)
+                            ),
                             phase: .success,
                             successTitle: "Payment Received",
                             onDone: {}, onRetry: {}

@@ -4,7 +4,6 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -15,108 +14,46 @@ class CashuRequestFeeEstimateTest {
         mintUrl = "https://mint.example",
     )
 
+    private fun CashuRequestFeeEstimate.cost(usesNetworkRoute: Boolean = false, amountSats: Long = 21) =
+        cost(usesNetworkRoute, amountSats) { "$it sat" }
+
     @Test
-    fun loadingReservesEstimateForTheCurrentPayment() {
+    fun aFeeBeingWorkedOutIsSaidOverTheButton() {
         assertEquals(
-            CashuRequestFeePresentation(
-                value = "",
-                loading = true,
-                valueMonospaced = true,
-            ),
-            CashuRequestFeeEstimate.Loading(key).presentation { "$it sat" },
+            PaymentCost("Checking the fee…", isPending = true),
+            CashuRequestFeeEstimate.Loading(key).cost(),
         )
     }
 
     @Test
-    fun amountEntryReservesTheFeeRowBeforeAnAmountExists() {
-        assertEquals(
-            CashuRequestFeePresentation(value = "—"),
-            CashuRequestFeeEstimate.Unrequested.amountEntryPresentation(
-                usesNetworkRoute = false,
-                formatAmount = { "$it sat" },
-            ),
-        )
+    fun nothingIsSaidBeforeThereIsAnAmountToPrice() {
+        assertEquals(PaymentCost(text = null), CashuRequestFeeEstimate.Unrequested.cost())
     }
 
     @Test
-    fun reviewNamesTheNetworkFeeForAcquireAndPayInsteadOfUnavailable() {
-        assertEquals(
-            CashuRequestFeePresentation(value = "Network fee"),
-            CashuRequestFeeEstimate.Unrequested.reviewPresentation(
-                usesNetworkRoute = true,
-                formatAmount = { "$it sat" },
-            ),
-        )
-        assertEquals(
-            CashuRequestFeePresentation(value = "Unavailable"),
-            CashuRequestFeeEstimate.Unavailable(key).reviewPresentation(
-                usesNetworkRoute = false,
-                formatAmount = { "$it sat" },
-            ),
-        )
-        assertEquals(
-            CashuRequestFeePresentation(value = "3 sat", valueMonospaced = true),
-            CashuRequestFeeEstimate.Amount(key, sats = 3L).reviewPresentation(
-                usesNetworkRoute = false,
-                formatAmount = { "$it sat" },
-            ),
-        )
+    fun fundingTheMintFirstAlwaysSaysThereWillBeANetworkFee() {
+        // It is known only once the money has moved, whatever the estimate says.
+        for (estimate in listOf(
+            CashuRequestFeeEstimate.Unrequested,
+            CashuRequestFeeEstimate.Loading(key),
+            CashuRequestFeeEstimate.NoFee(key),
+            CashuRequestFeeEstimate.Amount(key, sats = 3L),
+        )) {
+            assertEquals(PaymentCost("Plus a network fee"), estimate.cost(usesNetworkRoute = true))
+        }
     }
 
     @Test
-    fun reviewHasNoFeeRowOnlyOnceTheFeeIsKnownToBeZero() {
-        assertNull(
-            CashuRequestFeeEstimate.NoFee(key).reviewPresentation(
-                usesNetworkRoute = false,
-                formatAmount = { "$it sat" },
-            ),
-        )
-        // An estimate still loading is not "no fee": its row shows the skeleton.
-        assertEquals(
-            CashuRequestFeePresentation(value = "", loading = true, valueMonospaced = true),
-            CashuRequestFeeEstimate.Loading(key).reviewPresentation(
-                usesNetworkRoute = false,
-                formatAmount = { "$it sat" },
-            ),
-        )
-        assertEquals(
-            CashuRequestFeePresentation(value = "3 sat", valueMonospaced = true),
-            CashuRequestFeeEstimate.Amount(key, 3).reviewPresentation(
-                usesNetworkRoute = false,
-                formatAmount = { "$it sat" },
-            ),
-        )
-        // Funding the mint first always carries a Lightning fee, named before it is known.
-        assertEquals(
-            CashuRequestFeePresentation(value = "Network fee"),
-            CashuRequestFeeEstimate.Loading(key).reviewPresentation(
-                usesNetworkRoute = true,
-                formatAmount = { "$it sat" },
-            ),
-        )
+    fun onlyAFeeKnownToBeZeroIsLeftOut() = runBlocking {
+        val none = resolveCashuRequestFeeEstimate(key) { _, _ -> 0L }
+
+        assertEquals(CashuRequestFeeEstimate.NoFee(key), none)
+        assertEquals(PaymentCost(text = null), none.cost())
+        assertEquals(PaymentCost("Fee unavailable"), CashuRequestFeeEstimate.Unavailable(key).cost())
     }
 
     @Test
-    fun amountEntryDescribesAcquireAndPayAsANetworkFee() {
-        assertEquals(
-            CashuRequestFeePresentation(value = "Network fee"),
-            CashuRequestFeeEstimate.Amount(key, sats = 3L).amountEntryPresentation(
-                usesNetworkRoute = true,
-                formatAmount = { "$it sat" },
-            ),
-        )
-    }
-
-    @Test
-    fun zeroFeeIsPresentedAsNoFeeOverTheKeypad() = runBlocking {
-        val result = resolveCashuRequestFeeEstimate(key) { _, _ -> 0L }
-
-        assertEquals(CashuRequestFeeEstimate.NoFee(key), result)
-        assertEquals("No fee", result.presentation { "$it sat" }.value)
-    }
-
-    @Test
-    fun nonzeroFeePreservesTheEstimatedAmount() = runBlocking {
+    fun aRealFeeIsSaidWithItsTotal() = runBlocking {
         val result = resolveCashuRequestFeeEstimate(key) { amount, mintUrl ->
             assertEquals(21L, amount)
             assertEquals("https://mint.example", mintUrl)
@@ -124,7 +61,10 @@ class CashuRequestFeeEstimateTest {
         }
 
         assertEquals(CashuRequestFeeEstimate.Amount(key, 3L), result)
-        assertEquals("3 sat", result.presentation { "$it sat" }.value)
+        // The mint's own charge, so not a network fee.
+        assertEquals(PaymentCost("3 sat fee, 24 sat in total"), result.cost())
+        // A total that can't be added up isn't invented.
+        assertEquals(PaymentCost("3 sat fee"), result.cost(amountSats = Long.MAX_VALUE))
     }
 
     @Test
@@ -134,7 +74,7 @@ class CashuRequestFeeEstimateTest {
         }
 
         assertEquals(CashuRequestFeeEstimate.Unavailable(key), result)
-        assertEquals("Unavailable", result.presentation { "$it sat" }.value)
+        assertEquals(SendPaymentFee.Unavailable, result.paymentFee(usesNetworkRoute = false))
     }
 
     @Test

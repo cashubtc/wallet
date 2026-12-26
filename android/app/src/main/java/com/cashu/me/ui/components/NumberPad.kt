@@ -210,6 +210,7 @@ fun NumberPadFooter(
     buttonEnabled: Boolean = true,
     buttonLoading: Boolean = false,
     buttonModifier: Modifier = Modifier,
+    aboveButton: @Composable () -> Unit = {},
 ) {
     Column(modifier = modifier) {
         NumberPad(
@@ -221,6 +222,7 @@ fun NumberPadFooter(
                 .padding(horizontal = CashuTheme.spacing.snug),
         )
         Spacer(Modifier.height(CashuTheme.spacing.comfortable))
+        aboveButton()
         PrimaryButton(
             text = buttonText,
             onClick = onButtonClick,

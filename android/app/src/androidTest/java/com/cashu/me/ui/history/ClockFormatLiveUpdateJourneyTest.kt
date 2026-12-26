@@ -18,6 +18,7 @@ import com.cashu.me.test.fixtures.AppTestFixture
 import com.cashu.me.test.fixtures.FakeWalletGateway
 import com.cashu.me.test.fixtures.FixtureMode
 import com.cashu.me.test.fixtures.LaunchedFixture
+import com.cashu.me.ui.components.DetailWords
 import com.cashu.me.ui.testing.UiTestTags
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotEquals
@@ -52,8 +53,11 @@ class ClockFormatLiveUpdateJourneyTest {
             zone,
         ).toInstant().toEpochMilli()
 
-        val expected24DateTime = DateDisplay(uses24HourClock = true, zone = zone).dateAndTime(afternoonYesterday)
-        val expected12DateTime = DateDisplay(uses24HourClock = false, zone = zone).dateAndTime(afternoonYesterday)
+        // The receipt says when in a sentence: "Received Dec 25 at 14:09".
+        val expected24DateTime =
+            DetailWords.date(afternoonYesterday, display = DateDisplay(uses24HourClock = true, zone = zone))
+        val expected12DateTime =
+            DetailWords.date(afternoonYesterday, display = DateDisplay(uses24HourClock = false, zone = zone))
         val expected24Seconds = DateDisplay(uses24HourClock = true, zone = zone).dateAndTimeWithSeconds(afternoonYesterday)
         val expected12Seconds = DateDisplay(uses24HourClock = false, zone = zone).dateAndTimeWithSeconds(afternoonYesterday)
         assertNotEquals(expected24DateTime, expected12DateTime)
@@ -84,12 +88,12 @@ class ClockFormatLiveUpdateJourneyTest {
                 .tapTag(UiTestTags.transactionRow(tx.id))
                 .awaitTag(UiTestTags.TransactionReceiptSheet)
 
-            compose.onNodeWithText(expected24DateTime).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(expected24DateTime, substring = true).performScrollTo().assertIsDisplayed()
 
             // Toggle to 12-hour while the receipt sheet remains open.
             compose.runOnIdle { DateDisplay.systemUses24HourClock = false }
             compose.waitForIdle()
-            compose.onNodeWithText(expected12DateTime).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText(expected12DateTime, substring = true).performScrollTo().assertIsDisplayed()
 
             // Open Technical Details sheet and verify 12-hour with seconds.
             compose.onNodeWithTag(UiTestTags.HistoryTransactionDetails).performScrollTo().performClick()

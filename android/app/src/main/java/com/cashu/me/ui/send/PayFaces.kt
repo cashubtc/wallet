@@ -28,8 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -39,18 +37,23 @@ import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.FiatDecimals
 import com.cashu.me.Models.MintInfo
-import com.cashu.me.ui.components.PayFlowTopSpacer
 import com.cashu.me.ui.components.AmountEntryMintSelector
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountNote
-import com.cashu.me.ui.components.InspectorRow
+import com.cashu.me.ui.components.DetailCostLine
+import com.cashu.me.ui.components.DetailLine
+import com.cashu.me.ui.components.DetailLines
+import com.cashu.me.ui.components.DetailQuote
+import com.cashu.me.ui.components.DetailWords
 import com.cashu.me.ui.components.MintSelectorDirection
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.NumberPadFooter
+import com.cashu.me.ui.components.PayFlowTopSpacer
 import com.cashu.me.ui.components.amountHeroHeight
 import com.cashu.me.ui.components.entryNoteRoom
 import com.cashu.me.ui.components.fittingEntryScale
 import com.cashu.me.ui.components.leavingRoomAbove
+import com.cashu.me.ui.components.scrollEndDivider
 import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuTheme
@@ -61,13 +64,30 @@ import com.cashu.me.ui.theme.CashuTheme
 // into the other: Send fills them from its locked destination, Nearby from
 // the receiver its Bluetooth session reached.
 
-// PaymentStatusScreen's scaffold metrics, mirrored so the confirm face's hero
-// band (amount / quote spinner / caution face) lands at the same Y as the
-// status terminal's glyph — the pay transition then keeps the spinner still
-// instead of jumping.
-internal val ConfirmHeroMinHeight = 220.dp
+// The status terminal's glyph, mirrored, so a caution on a review sits where
+// the status screen's icon does.
 private val ConfirmGlyphSlotSize = 72.dp
 internal val ConfirmGlyphSize = 64.dp
+
+// A review's metrics, iOS `PayReviewHeroMetrics`.
+
+/** Clear space above the amount in a review. */
+internal val PayReviewAmountInset = 40.dp
+
+/**
+ * How far a review's avatars may reach into that space, leaving 16dp between
+ * them and the amount.
+ */
+private val PayReviewAccessoryReach = 24.dp
+
+/** Above the avatars at the top of a review. */
+internal val PayReviewAccessoryTopPadding = 20.dp
+
+/**
+ * From the amount to the first line, where no mint selector sits between
+ * them. The selector brings its own room.
+ */
+internal val PayReviewLinesGap = 14.dp
 
 /**
  * Recipient row, rendered once above the step swap so the recipient stays
@@ -121,49 +141,66 @@ internal fun toRowRecipientStyle(): TextStyle =
     MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
 
 /**
- * The review's skeleton (PaymentStatusScreen parity): a fixed top fraction,
- * then a [hero] band where the amount, a quote spinner or a caution face sits
- * at the status terminal's glyph height, the [details] under it in one scroll,
- * and the [footer]'s button pinned at the bottom. Send's confirm face and its
- * blocked amountless face use it, and so does Nearby's review, so all three
- * hand over to the status screen without the hero jumping.
+ * A review's skeleton. The [content] starts where every pay flow's hero does
+ * ([PayFlowTopSpacer]) and scrolls: the amount, the mint that pays and what is
+ * worth saying about the payment, in lines. The [footer] is pinned under it
+ * with the button, and what the payment costs right above that
+ * ([com.cashu.me.ui.components.DetailCostLine]). Send's review and its blocked
+ * amountless face use it, and so do Nearby's and Transfer's, so all of them
+ * hand over to the status screen from the same place.
+ *
+ * The content column has no side margin: lines and notes bring their own, and
+ * the amount and the mint selector take the screen's.
+ *
+ * @param topAccessory who or which mints the payment is about, above the
+ *   amount ([com.cashu.me.ui.components.DetailParty]).
  */
 @Composable
 internal fun PayReviewScaffold(
-    hero: @Composable ColumnScope.() -> Unit,
     footer: @Composable ColumnScope.() -> Unit,
-    details: @Composable ColumnScope.() -> Unit = {},
+    modifier: Modifier = Modifier,
+    topAccessory: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val scaffoldHeight = maxHeight
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = CashuTheme.spacing.comfortable),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+        // While the lines run on below the buttons (a New mint note among
+        // them), a hairline over the buttons says so, Material's way. iOS
+        // shows them behind its buttons instead (PayFlowScaffold).
+        val scroll = rememberScrollState()
+        Column(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .scrollEndDivider(scroll, CashuTheme.colors.canvasDivider)
+                    .verticalScroll(scroll)
                     // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
                     .padding(bottom = CashuTheme.spacing.section),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                PayFlowTopSpacer(scaffoldHeight)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = ConfirmHeroMinHeight),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    content = hero,
+                PayFlowTopSpacer(
+                    containerHeight = scaffoldHeight,
+                    reach = PayReviewAccessoryReach,
+                    accessory = topAccessory,
                 )
-                details()
+                content()
             }
-            footer()
-            Spacer(Modifier.navigationBarsPadding())
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = CashuTheme.spacing.comfortable),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // A line cut off at the hairline never touches what the payment
+                // costs or the first button (iOS PayFlowScaffold's footerGap).
+                Spacer(Modifier.height(CashuTheme.spacing.default))
+                footer()
+                // The status screen's footer inset, so the button holds the
+                // place Done takes.
+                Spacer(Modifier.height(CashuTheme.spacing.comfortable))
+                Spacer(Modifier.navigationBarsPadding())
+            }
         }
     }
 }
@@ -191,8 +228,10 @@ internal fun AmountFace(
     fiatCurrencyCode: String,
     useBitcoinSymbol: Boolean,
     formatter: AmountFormatter,
-    cashuRequestFeePresentation: CashuRequestFeePresentation?,
     onContinue: () -> Unit,
+    // What paying a Cashu Request will cost, over Continue. Null for a payment
+    // whose fee the review quotes.
+    requestCost: PaymentCost? = null,
 ) {
     val mintBalance = mint?.balance ?: 0L
     val validation = UnifiedSendAmountEntry.validation(amountSats, mintBalance)
@@ -235,12 +274,6 @@ internal fun AmountFace(
                     holdsNoteLine = true,
                 )
             }
-            if (cashuRequestFeePresentation != null) {
-                // Amount-entry metadata over the keypad, not a run of detail
-                // rows, so it stays bare (iOS's scanner keypad does the same).
-                EstimatedCashuRequestFeeRow(cashuRequestFeePresentation)
-                Spacer(Modifier.height(CashuTheme.spacing.snug))
-            }
             // Under the amount, over the keypad (Send Ecash / Receive parity).
             if (mint != null) {
                 AmountEntryMintSelector(
@@ -265,25 +298,20 @@ internal fun AmountFace(
                 buttonEnabled = validation == UnifiedSendAmountValidation.Valid && !isFindingMax,
                 // Arrives where Change Amount was tapped on the confirm face.
                 buttonModifier = Modifier.settlesBeforePresses(),
+                aboveButton = {
+                    if (requestCost != null) {
+                        // Keeps its room while an amount is typed, so the
+                        // keypad above it never moves.
+                        DetailCostLine(
+                            text = requestCost.text,
+                            isPending = requestCost.isPending,
+                            holdsPlace = true,
+                        )
+                    }
+                },
             )
         }
     }
-}
-
-@Composable
-private fun EstimatedCashuRequestFeeRow(
-    presentation: CashuRequestFeePresentation,
-    modifier: Modifier = Modifier,
-) {
-    InspectorRow(
-        label = "Estimated fee",
-        value = presentation.value,
-        valueMonospaced = presentation.valueMonospaced,
-        loading = presentation.loading,
-        modifier = modifier.semantics(mergeDescendants = true) {
-            stateDescription = if (presentation.loading) "Calculating" else presentation.value
-        },
-    )
 }
 
 /**
@@ -331,5 +359,24 @@ internal fun ConfirmCautionFace(message: String, detail: String? = null) {
                 )
             }
         }
+    }
+}
+
+/**
+ * Under a Cashu Request's amount: what has to happen before it can be paid,
+ * when its mint can't pay as it stands, and what the request is for. iOS:
+ * `CashuRequestReviewLines`.
+ *
+ * @param followsMint the mint selector is above, and brings its own room.
+ */
+@Composable
+internal fun CashuRequestReviewLines(
+    mint: DetailWords.RequestMint?,
+    memo: String?,
+    followsMint: Boolean = true,
+) {
+    DetailLines(topGap = if (followsMint) 0.dp else PayReviewLinesGap) {
+        mint?.let { DetailLine(it.text, isCaution = it.isCaution) }
+        memo?.trim()?.takeIf { it.isNotEmpty() }?.let { DetailQuote(it, label = "Memo") }
     }
 }

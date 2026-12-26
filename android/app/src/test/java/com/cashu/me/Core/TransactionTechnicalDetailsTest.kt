@@ -113,6 +113,43 @@ class TransactionTechnicalDetailsTest {
     }
 
     @Test
+    fun aPaymentWithoutAQuoteStillCarriesWhatWasPaid() {
+        val tx = transaction(type = TransactionType.Outgoing).copy(
+            invoice = "lnbc210n1pexampleinvoicewithalongtail",
+            sagaId = "5f1c2b3a-0000-4000-8000-00000000abcd",
+        )
+
+        val sections = TransactionTechnicalDetails.sections(tx)
+
+        assertEquals(
+            listOf("ID", "Method", "Direction", "Status", "Date", "Amount", "Fee", "Mint", "Request", "Saga ID"),
+            sections.labels("Transaction"),
+        )
+        assertEquals("lnbc210n1pexampleinvoicewithalongtail", sections.row("Request")?.fullValue)
+        assertEquals(true, sections.row("Request")?.copyable)
+    }
+
+    @Test
+    fun anOnchainPaymentCarriesItsAddress() {
+        val address = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"
+        val tx = transaction(type = TransactionType.Outgoing, kind = TransactionKind.Onchain).copy(invoice = address)
+        assertEquals(address, TransactionTechnicalDetails.sections(tx).row("Address")?.fullValue)
+
+        // With a quote, the quote carries it.
+        val quoted = TransactionTechnicalDetails.sections(tx.copy(quoteId = "deposit-quote"))
+        assertFalse("Address" in quoted.labels("Transaction"))
+        assertEquals(listOf("Quote ID", "Type", "Address"), quoted.labels("Quote"))
+    }
+
+    @Test
+    fun aHashedDescriptionIsAnIdentifierNotADescription() {
+        val hash = "c".repeat(64)
+        val tx = transaction().copy(quoteId = "quote", memo = "Hash: $hash")
+        assertEquals(hash, TransactionTechnicalDetails.sections(tx).row("Hash")?.fullValue)
+        assertNull(TransactionTechnicalDetails.sections(tx.copy(memo = "Coffee")).row("Hash"))
+    }
+
+    @Test
     fun bolt12OfferResolvesMethodFromQuoteAndNeverExpires() {
         val tx = transaction().copy(quoteId = "offer-quote", invoice = "lno1qexampleoffer")
         val quote = mintQuote(
@@ -291,6 +328,8 @@ class TransactionTechnicalDetailsTest {
         assertEquals("Copied mint URL", TransactionTechnicalDetails.copyConfirmation("Mint"))
         assertEquals("Copied payment proof", TransactionTechnicalDetails.copyConfirmation("Payment Proof"))
         assertEquals("Copied transaction ID", TransactionTechnicalDetails.copyConfirmation("Transaction ID"))
+        assertEquals("Copied Bitcoin address", TransactionTechnicalDetails.copyConfirmation("Address"))
+        assertEquals("Copied description hash", TransactionTechnicalDetails.copyConfirmation("Hash"))
     }
     @Test fun reusableOfferDetailsKeepQuoteAndIndividualPaymentIdentities() {
         val request = CashuRequest(id = "offer-intent", encoded = "lno1fixture",

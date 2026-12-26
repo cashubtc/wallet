@@ -63,7 +63,7 @@ fun receiveConfirmWorstFeeFailedScreenshot() {
 }
 
 // An ordinary token from a mint the wallet hasn't used, in both themes: the
-// New mint note after the rows, the way iOS's debug catalog shows it
+// New mint note after the lines, the way iOS's debug catalog shows it
 // (`receive-ecash`).
 @PreviewTest
 @Preview(name = "receive-confirm-new-mint", widthDp = 390, heightDp = 842)

@@ -400,7 +400,7 @@ struct LightningAddressReceiveContent: View {
             Group {
                 if let receivedAmount {
                     PaymentStatusView(
-                        details: [.init(label: "Amount", isAmount: true, value: receivedAmount)],
+                        facts: .init(amount: receivedAmount),
                         phase: .success,
                         successTitle: "Payment Received",
                         onDone: { dismiss() },

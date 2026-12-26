@@ -21,7 +21,7 @@ internal fun CdkNuts.reportedMintMethods(): List<PaymentMethodKind> =
 /**
  * True when any NUT-04 bolt12 method advertises `description: true`. Null or
  * false on every bolt12 method (or no bolt12 method at all) fails closed —
- * the Receive Description row must not appear unless the mint said so.
+ * Receive's description chip must not appear unless the mint said so.
  */
 internal fun CdkNuts.reportsBolt12MintDescription(): Boolean =
     nut04.methods.any {
