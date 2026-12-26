@@ -639,6 +639,7 @@ struct MintTransferView: View {
                         .transition(.opacity)
                 } else if let shown {
                     CurrencyAmountDisplay(sats: shown.amount, primary: $settings.amountDisplayPrimary)
+                        .padding(.horizontal, PayReviewHeroMetrics.amountMargin)
                         .transition(.opacity)
                 } else {
                     SpinnerRing()

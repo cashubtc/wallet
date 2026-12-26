@@ -2271,6 +2271,7 @@ struct UnifiedSendView: View {
                     .transition(.opacity)
                 } else if let quote = meltQuote {
                     CurrencyAmountDisplay(sats: quote.amount, primary: $settings.amountDisplayPrimary)
+                        .padding(.horizontal, PayReviewHeroMetrics.amountMargin)
                         .transition(.opacity)
                 } else if let errorMessage {
                     ConfirmCautionFace(
@@ -2741,6 +2742,7 @@ struct UnifiedSendView: View {
                     sats: paymentAmountForCreq ?? 0,
                     primary: $settings.amountDisplayPrimary
                 )
+                .padding(.horizontal, PayReviewHeroMetrics.amountMargin)
                 confirmMintSelector(mint: selectedPaymentMint)
                 if creq.isSatUnit {
                     CashuRequestReviewLines(

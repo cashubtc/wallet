@@ -828,6 +828,7 @@ struct CashuPaymentRequestPayView: View {
     private var review: some View {
         let mintAbove = request.amount == nil ? nil : selectedPaymentMint
         amountSection
+            .padding(.horizontal, PayReviewHeroMetrics.amountMargin)
         if request.isSatUnit {
             if let mintAbove {
                 paymentMintSelector(mintAbove)
@@ -1780,6 +1781,7 @@ struct CashuTopUpInvoiceSheet: View {
                             sats: context.quote.amount ?? context.amount,
                             primary: $settings.amountDisplayPrimary
                         )
+                        .padding(.horizontal, PayReviewHeroMetrics.amountMargin)
 
                         statusRow
                             .animation(CashuMotion.reflow, value: phase)

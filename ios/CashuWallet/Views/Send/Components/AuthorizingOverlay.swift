@@ -316,7 +316,7 @@ struct PaymentStatusView: View {
                     role: .amountHero,
                     accessibilityPrefix: "Amount"
                 )
-                .padding(.horizontal, 24)
+                .padding(.horizontal, PayReviewHeroMetrics.amountMargin)
                 .frame(minHeight: Self.slotMinHeight, alignment: .top)
 
                 factLines
@@ -679,6 +679,10 @@ struct PayFlowScaffold<TopAccessory: View, Content: View, Footer: View>: View {
 enum PayReviewHeroMetrics {
     /// Clear space above the amount in a review.
     static let amountInset: CGFloat = 40
+    /// Beside the amount, in a review and on the status screen after it: a
+    /// nine-digit amount scales down before it reaches the screen's edges, and
+    /// is the same size on both.
+    static let amountMargin: CGFloat = 28
     /// How far a top accessory may reach into that space, leaving 16 pt
     /// between it and the amount.
     static let accessoryReach: CGFloat = 24

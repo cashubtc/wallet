@@ -237,6 +237,7 @@ struct NearbyPayView: View {
                         primary: $settings.amountDisplayPrimary,
                         role: .amountHero
                     )
+                    .padding(.horizontal, PayReviewHeroMetrics.amountMargin)
                 }
 
                 if let activeMint {
