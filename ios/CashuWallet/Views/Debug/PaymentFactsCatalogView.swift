@@ -5,7 +5,8 @@ import SwiftUI
 /// over fixture data, for screenshots without a wallet or a second phone.
 /// Debug-only, reached through `SHOW_COMPONENT_CATALOG=facts-<variant>`.
 ///
-/// Variants: `nearby`, `nearby-memo`, `request`, `transfer`, `status`,
+/// Variants: `nearby`, `nearby-memo`, `nearby-unit` and `nearby-mint` (a
+/// request this wallet can't pay), `request`, `transfer`, `status`,
 /// `status-failed`, `receipt-paid`, `receipt-failed`, `receipt-pending`,
 /// `receipt-bitcoin`, `receipt-deposit`, `receipt-transfer`, `details`,
 /// `receive-invoice`, `receive-offer` and `receive-bitcoin`.
@@ -97,7 +98,7 @@ struct PaymentFactsCatalogView: View {
                 .walletSheetSurface(fillsScreen: true)
             }
         } else if page.hasPrefix("request") {
-            sheet { CashuPaymentRequestPayView(request: request) }
+            sheet { CashuPaymentRequestPayView(request: request).walletSheetSurface(fillsScreen: true) }
         } else if page.hasPrefix("transfer") {
             sheet { MintTransferView() }
         } else if page.hasPrefix("status") {
@@ -160,8 +161,11 @@ struct PaymentFactsCatalogView: View {
             noisePublicKeyHex: String(repeating: "a", count: 64),
             signingPublicKeyHex: String(repeating: "b", count: 64),
             advertisedNickname: worst ? Self.longName : "Mia",
-            shortFingerprint: "aaaaaa…aaaaaa", amount: worst ? 123_456_789 : 2_100, unit: "sat",
-            mints: worst ? [Self.longMint, Self.demo] : [Self.demo],
+            shortFingerprint: "aaaaaa…aaaaaa", amount: worst ? 123_456_789 : 2_100,
+            unit: page.hasPrefix("nearby-unit") ? "usd" : "sat",
+            mints: page.hasPrefix("nearby-mint")
+                ? ["https://elsewhere.example"]
+                : worst ? [Self.longMint, Self.demo] : [Self.demo],
             description: worst
                 ? "Thanks for dinner on Saturday! My half of the wine and the taxi home."
                 : page == "nearby-memo" ? "Flat white" : nil,

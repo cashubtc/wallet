@@ -56,7 +56,7 @@ import com.cashu.me.ui.components.DetailQuote
 import com.cashu.me.ui.components.DetailWords
 import com.cashu.me.ui.components.MintAvatar
 import com.cashu.me.ui.components.SectionHeader
-import com.cashu.me.ui.components.openInBrowser
+import com.cashu.me.ui.components.openExternal
 import com.cashu.me.ui.components.rememberCopyAction
 import com.cashu.me.ui.components.shrinkToFit
 import com.cashu.me.ui.theme.AmountScale
@@ -301,7 +301,7 @@ private fun MintChips(report: MintInfo, onOpenTechnicalDetails: () -> Unit) {
                 title = contact.info,
                 onClick = {
                     if (link != null) {
-                        context.openInBrowser(link)
+                        context.openExternal(link)
                     } else {
                         copyAction.copy(contact.info, "Copied contact", label = "Mint contact")
                     }
@@ -314,7 +314,7 @@ private fun MintChips(report: MintInfo, onOpenTechnicalDetails: () -> Unit) {
         safeExternalHttpUrl(report.tosUrl)?.let { url ->
             DetailChip(
                 title = "Terms of Service",
-                onClick = { context.openInBrowser(url) },
+                onClick = { context.openExternal(url) },
                 trailingIcon = Icons.Outlined.ArrowOutward,
                 onClickLabel = "Open in your browser",
             )

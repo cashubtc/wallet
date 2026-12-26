@@ -389,7 +389,7 @@ struct CashuRequestInspectorLayout<QR: View, Details: View, Footer: View>: View 
             if #available(iOS 26, *) {
                 scroll(qrSize: size)
                     .scrollEdgeEffectStyle(.soft, for: .bottom)
-                    .safeAreaBar(edge: .bottom, spacing: 0) { measuredFooter }
+                    .safeAreaBar(edge: .bottom, spacing: 0) { measuredFooter.canvasFooter() }
             } else {
                 VStack(spacing: 0) {
                     scroll(qrSize: size)

@@ -39,7 +39,7 @@ import com.cashu.me.ui.components.scrollEndDivider
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.SheetHeader
-import com.cashu.me.ui.components.openInBrowser
+import com.cashu.me.ui.components.openExternal
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.components.rememberCopyAction
@@ -270,7 +270,7 @@ internal fun TechnicalDetailsSections(
             if (index == sections.lastIndex && explorerUrl != null) {
                 DetailOpenRow(
                     label = "View in block explorer",
-                    onClick = { context.openInBrowser(explorerUrl) },
+                    onClick = { context.openExternal(explorerUrl) },
                     trailingIcon = Icons.Outlined.ArrowOutward,
                     onClickLabel = "Open the block explorer in your browser",
                 )

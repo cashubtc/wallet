@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -74,6 +76,17 @@ internal fun Modifier.detailColumn(): Modifier = fillMaxWidth()
 
 /** [detailColumn] with the lines' side margin. */
 internal fun Modifier.detailLineColumn(): Modifier = detailColumn().padding(horizontal = DetailLineSidePadding)
+
+/** How wide the lines' column is in this window, in pixels, inside a screen's own margins. */
+@Composable
+internal fun detailLineWidth(): Int {
+    val window = LocalWindowInfo.current.containerSize.width
+    val margins = CashuTheme.spacing.comfortable * 2
+    return with(LocalDensity.current) {
+        (window - margins.roundToPx()).coerceAtMost(DetailColumnMaxWidth.roundToPx()) -
+            (DetailLineSidePadding * 2).roundToPx()
+    }
+}
 
 /**
  * A payment's facts, said in short centred lines where a review puts its
@@ -226,8 +239,12 @@ private val DetailLineSpinnerStroke = 1.5.dp
 
 @Composable
 private fun DetailLineText(line: DetailLineWords, modifier: Modifier = Modifier) {
-    // A mint known by its host wraps at the host's dots and hyphens.
-    val drawn = withHostBreaks(line.text)
+    // A mint known by its host wraps inside it only when it has to.
+    val drawn = detailLineText(
+        text = line.text,
+        style = detailLineStyle,
+        reserved = if (line.isPending) DetailLineSpinnerSize + CashuTheme.spacing.tight else 0.dp,
+    )
     val icon = line.trailingIcon
     val glyph = "glyph"
     Text(

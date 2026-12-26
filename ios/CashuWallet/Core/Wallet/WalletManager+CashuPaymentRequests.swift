@@ -333,7 +333,7 @@ extension WalletManager {
 
     /// Whether some held mint could fund an `amount`-sat transfer into `targetMintURL`.
     /// Lets the confirm screen choose between the cross-mint path and a top-up QR
-    /// (and word the fee row) before committing.
+    /// (and word the fee) before committing.
     func hasFundingSource(excluding targetMintURL: String, amount: UInt64) -> Bool {
         fundingSourceMint(excluding: targetMintURL, amount: amount) != nil
     }

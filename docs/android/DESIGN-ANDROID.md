@@ -417,7 +417,9 @@ like a port, make the Android-native choice instead.
   ("mint.northwind-industr" / "ies"). Detail lines, notes and the Details
   page's values draw through `withHostBreaks`, which adds a zero-width
   space before each dot and after each hyphen inside a host, and keep their
-  plain text for TalkBack and tests with `plainTextSemantics`.
+  plain text for TalkBack and tests with `plainTextSemantics`. In a centred line
+  or a note an address that fits on a line of its own stays whole
+  (`detailLineText`), or `LineBreak.Heading` would split it in the middle.
 - **A payment's facts are lines, not rows** (2026-12-26, iOS parity, see The
   Said-in-Words Rule in `docs/product/DESIGN.md`). It replaces the grouped box
   of `InspectorRow`s, which is gone with `ExplorerLinkRow`, `DisclosureRow` and
@@ -440,8 +442,10 @@ like a port, make the Android-native choice instead.
     because full-height white sheets set it too). Its 48dp touch target reaches
     past the face, so gaps over and under chips are 4dp less than the 20 and 12
     that show. `DetailsChip` and `ExplorerChip` are the two shared ones.
-  - `DetailCostLine` goes directly over the button that spends, and brings the
-    gap.
+  - `DetailCostLine` goes directly over the button that spends, and brings its
+    16dp to that button. `PayReviewScaffold` and `PaymentStatusScreen` keep 12dp
+    between whatever is first in the footer and the hairline that shows while
+    the content scrolls on under it (`scrollEndDivider`).
   - `DetailParty` is the avatar and name at the top of a review.
   - `DetailRowGroup { DetailFactRow(…); DetailOpenRow(…) }` is for the Details
     page and a mint's Technical details only: a `metadata` label over a

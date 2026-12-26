@@ -118,18 +118,20 @@ internal fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // A mint's host in a note wraps at its dots and hyphens, not mid-word.
+        // A mint's host in a note stays whole, or wraps at its dots and
+        // hyphens when it is too long for a line, never mid-word.
         note.title?.let { title ->
-            val drawnTitle = withHostBreaks(title)
+            val titleType = type.copy(fontWeight = FontWeight.SemiBold)
+            val drawnTitle = detailLineText(title, titleType)
             Text(
                 text = drawnTitle,
                 modifier = Modifier.plainTextSemantics(title, drawnTitle),
-                style = type.copy(fontWeight = FontWeight.SemiBold),
+                style = titleType,
                 color = detailNoteTitleInk(note.severity).color(note.severity),
                 textAlign = TextAlign.Center,
             )
         }
-        val drawnText = withHostBreaks(note.text)
+        val drawnText = detailLineText(note.text, type)
         Text(
             text = drawnText,
             modifier = Modifier.plainTextSemantics(note.text, drawnText),
@@ -138,7 +140,7 @@ internal fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
             textAlign = TextAlign.Center,
         )
         note.detail?.let { detail ->
-            val drawnDetail = withHostBreaks(detail)
+            val drawnDetail = detailLineText(detail, type)
             Text(
                 text = drawnDetail,
                 modifier = Modifier.plainTextSemantics(detail, drawnDetail),

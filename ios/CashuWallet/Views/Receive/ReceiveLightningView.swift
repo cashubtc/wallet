@@ -394,7 +394,7 @@ struct ReceiveLightningView: View {
                 showsDepositQR = false
             }
             .onChange(of: mintRetryStatus.state) { oldState, newState in
-                // On-chain announces through its Status row; the attention
+                // On-chain announces through its deposit status; the attention
                 // notice announces itself.
                 guard oldState != newState, mintQuote?.paymentMethod != .onchain,
                       newState == .retryScheduled else { return }
@@ -444,7 +444,7 @@ struct ReceiveLightningView: View {
     }
 
     /// Fail closed: only mints that advertised NUT-04 bolt12 description=true
-    /// get a Description row / description minting.
+    /// get a description chip / description minting.
     private var mintSupportsBolt12Description: Bool {
         if let mintQuote {
             return walletManager.mints.first { $0.url == mintQuote.mintURL }?.supportsBolt12MintDescription == true

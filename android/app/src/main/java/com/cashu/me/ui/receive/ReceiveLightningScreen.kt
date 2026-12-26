@@ -362,7 +362,7 @@ fun ReceiveLightningScreen(
     val supportedMethods = activeMint?.supportedMintMethods?.ifEmpty { listOf(PaymentMethodKind.Bolt11) }
         ?: listOf(PaymentMethodKind.Bolt11)
     // Fail closed: only mints that advertised NUT-04 bolt12 description=true
-    // get a Description row / description minting.
+    // get a description chip / description minting.
     val mintSupportsBolt12Description = activeMint?.supportsBolt12MintDescription == true
 
     // Mint unit: NUT-04 mintable units only; on-chain always mints sat.

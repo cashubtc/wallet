@@ -192,6 +192,9 @@ internal fun PayReviewScaffold(
                     .padding(horizontal = CashuTheme.spacing.comfortable),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                // A line cut off at the hairline never touches what the payment
+                // costs or the first button (iOS PayFlowScaffold's footerGap).
+                Spacer(Modifier.height(CashuTheme.spacing.default))
                 footer()
                 // The status screen's footer inset, so the button holds the
                 // place Done takes.

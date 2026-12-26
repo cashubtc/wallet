@@ -225,6 +225,7 @@
 		74113039F288494CEA541E42 /* DetailWordsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 844FC3232715F0A1FC46FBA5 /* DetailWordsTests.swift */; };
 		7A1C4E9B2D8F50361E4A9C72 /* UiCleanupOptimizationsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F8D2A194C7E6B0582D1F4A8 /* UiCleanupOptimizationsTests.swift */; };
 		BC6A7C52B0E4905E0787475E /* PayFlowAnchorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A757E60C15C7B09504B1D375 /* PayFlowAnchorTests.swift */; };
+		95F339B65164844D4DF1FA52 /* PayFlowFooterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9A280B667CCCE8E264A5989 /* PayFlowFooterTests.swift */; };
 		T2B000000000000C /* HomeActionAccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B000000000000C /* HomeActionAccessibilityTests.swift */; };
 		T2B000000000000D /* CashuRequestRouteExplanationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B000000000000D /* CashuRequestRouteExplanationTests.swift */; };
 		T2B000000000000E /* CrashReportSanitizerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B000000000000E /* CrashReportSanitizerTests.swift */; };
@@ -536,6 +537,7 @@
 		844FC3232715F0A1FC46FBA5 /* DetailWordsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/DetailWordsTests.swift; sourceTree = "<group>"; };
 		3F8D2A194C7E6B0582D1F4A8 /* UiCleanupOptimizationsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/UiCleanupOptimizationsTests.swift; sourceTree = "<group>"; };
 		A757E60C15C7B09504B1D375 /* PayFlowAnchorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/PayFlowAnchorTests.swift; sourceTree = "<group>"; };
+		A9A280B667CCCE8E264A5989 /* PayFlowFooterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/PayFlowFooterTests.swift; sourceTree = "<group>"; };
 		T1B000000000000C /* HomeActionAccessibilityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HomeActionAccessibilityTests.swift; path = CashuWalletTests/HomeActionAccessibilityTests.swift; sourceTree = "<group>"; };
 		T1B000000000000D /* CashuRequestRouteExplanationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CashuRequestRouteExplanationTests.swift; path = CashuWalletTests/CashuRequestRouteExplanationTests.swift; sourceTree = "<group>"; };
 		T1B000000000000E /* CrashReportSanitizerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CrashReportSanitizerTests.swift; path = CashuWalletTests/CrashReportSanitizerTests.swift; sourceTree = "<group>"; };
@@ -673,6 +675,7 @@
 				844FC3232715F0A1FC46FBA5 /* DetailWordsTests.swift */,
 				3F8D2A194C7E6B0582D1F4A8 /* UiCleanupOptimizationsTests.swift */,
 				A757E60C15C7B09504B1D375 /* PayFlowAnchorTests.swift */,
+				A9A280B667CCCE8E264A5989 /* PayFlowFooterTests.swift */,
 				T1B000000000000C /* HomeActionAccessibilityTests.swift */,
 				BD0100000000000000000003 /* ReceivedBalanceFeedbackTests.swift */,
 				AA0100000000000000000003 /* HomeArrivalTests.swift */,
@@ -1466,6 +1469,7 @@
 				74113039F288494CEA541E42 /* DetailWordsTests.swift in Sources */,
 				7A1C4E9B2D8F50361E4A9C72 /* UiCleanupOptimizationsTests.swift in Sources */,
 				BC6A7C52B0E4905E0787475E /* PayFlowAnchorTests.swift in Sources */,
+				95F339B65164844D4DF1FA52 /* PayFlowFooterTests.swift in Sources */,
 				T2B000000000000C /* HomeActionAccessibilityTests.swift in Sources */,
 				BD0100000000000000000004 /* ReceivedBalanceFeedbackTests.swift in Sources */,
 				AA0100000000000000000004 /* HomeArrivalTests.swift in Sources */,

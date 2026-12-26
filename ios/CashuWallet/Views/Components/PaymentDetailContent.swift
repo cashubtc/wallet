@@ -360,9 +360,7 @@ extension View {
         } else if #available(iOS 26, *) {
             self
                 .scrollEdgeEffectStyle(.soft, for: .bottom)
-                .safeAreaBar(edge: .bottom, spacing: 0) {
-                    footer().background(Color(uiColor: .systemBackground))
-                }
+                .safeAreaBar(edge: .bottom, spacing: 0) { footer().canvasFooter() }
         } else {
             VStack(spacing: 0) {
                 self.modifier(PayFlowBottomScrollFade())

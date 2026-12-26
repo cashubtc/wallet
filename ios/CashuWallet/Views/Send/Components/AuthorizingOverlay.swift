@@ -583,6 +583,9 @@ struct PayFlowScaffold<TopAccessory: View, Content: View, Footer: View>: View {
     /// While it's still scrolled under the buttons, nothing changes. Android
     /// uses the same 24 (`spacing.section`).
     private static var endRoom: CGFloat { 24 }
+    /// Room over the footer, as on receipts: content cut off by it never
+    /// touches the cost line or the first button.
+    private static var footerGap: CGFloat { 12 }
 
     private let topAccessory: TopAccessory
     private let content: Content
@@ -614,10 +617,13 @@ struct PayFlowScaffold<TopAccessory: View, Content: View, Footer: View>: View {
                         // The footer is a bar over the scroll view, so the content
                         // runs on behind the buttons under iOS's own soft scroll edge
                         // effect: what's below (a New mint note) can be seen to be
-                        // there, not just a line fading out above Receive.
+                        // there, not just a line fading out above Receive. The
+                        // buttons and the cost line stand on the canvas.
                         anchoredScroll(topInset: topInset)
                             .scrollEdgeEffectStyle(.soft, for: .bottom)
-                            .safeAreaBar(edge: .bottom, spacing: 0) { footer }
+                            .safeAreaBar(edge: .bottom, spacing: 0) {
+                                footer.padding(.top, Self.footerGap).canvasFooter()
+                            }
                     } else {
                         anchoredScroll(topInset: topInset)
                             .modifier(PayFlowBottomScrollFade())

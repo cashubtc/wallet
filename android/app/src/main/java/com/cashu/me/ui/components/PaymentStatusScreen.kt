@@ -577,6 +577,8 @@ fun PaymentStatusScreen(
                 }
             }
 
+            // Between the hairline and the buttons, as in the reviews.
+            Spacer(Modifier.height(CashuTheme.spacing.default))
             // iOS always reserves the footer footprint, including while processing,
             // so the anchored hero never shifts when the CTA appears.
             if (successActionLabel != null) {

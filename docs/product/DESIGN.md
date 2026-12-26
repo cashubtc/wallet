@@ -177,9 +177,11 @@ green.
   automatic style, which laid a grey band behind the buttons in dark mode; tab and
   navigation bars apply the effect themselves, so a mask must never stop content
   at a system bar's edge (`scrollEdgeFade(underTabBar:)`). The app's own
-  `scrollEdgeFade` is only the fallback below iOS 26. The soft edge is kept even
-  at the largest text sizes, where the details behind the buttons can meet the
-  "Receive Later" label.
+  `scrollEdgeFade` is only the fallback below iOS 26. The bar itself stands on
+  the canvas (`canvasFooter`, 2026-12-26): its quiet buttons are see-through and
+  the cost line over them is bare text, so at large text sizes what passes
+  behind could be read through both. Content runs on under it and is cut at its
+  top edge, as at Android's footer.
   Why: with the soft edge you can see there is more to scroll; a fade above the
   buttons only hints at it. Android has no such effect and uses Material's own
   signs instead (`docs/android/DESIGN-ANDROID.md`, the charter).
@@ -1884,11 +1886,13 @@ would tell another: "To Mia", "From Demo mint, ₿2 network fee", "Paid Dec 25 a
 
 *Measures.* 16 from a receipt's or request's amount to the first line (14 in a
 review), 6 between lines, 20 from the last line to the chips' faces, 16 from
-there to the notes, 16 from the cost to its button. Lines, chips and notes run
-at most 560pt/dp wide and stay centred on wider windows; the lines keep 24 of
-their own at each side. A receipt's glyph sits 16 above its amount, and its
-content ends 16 above the bottom inset. The QR's size and white border stay
-unchanged. Stacked actions are 12 apart.
+there to the notes, 16 from the cost to its button. What is pinned under a
+review or a status screen (the cost, the buttons) keeps 12 of room over it, so a
+line cut off there never touches it. Lines, chips and notes run at most
+560pt/dp wide and stay centred on wider windows; the lines keep 24 of their own
+at each side. A receipt's glyph sits 16 above its amount, and its content ends
+16 above the bottom inset. The QR's size and white border stay unchanged.
+Stacked actions are 12 apart.
 
 Where to look: iOS `DetailLines.swift`, `DetailWords.swift` and
 `PaymentDetailContent.swift`; Android the files of the same names plus

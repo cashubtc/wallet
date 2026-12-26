@@ -1018,7 +1018,7 @@ struct CashuPaymentRequestPayView: View {
     }
 
     /// The target mint as the wallet names it: by its held name, so the pay
-    /// button and the Mint row agree, and by its host only while the wallet
+    /// button and the line above it agree, and by its host only while the wallet
     /// doesn't hold it (a payment that adds the mint picks up its name).
     private var acquireTargetName: String? {
         guard let url = acquireTargetURL else { return nil }

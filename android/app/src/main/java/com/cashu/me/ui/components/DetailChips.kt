@@ -1,8 +1,5 @@
 package com.cashu.me.ui.components
 
-import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -194,17 +191,10 @@ fun ExplorerChip(
     val context = LocalContext.current
     DetailChip(
         title = "Explorer",
-        onClick = { context.openInBrowser(url) },
+        onClick = { context.openExternal(url) },
         modifier = modifier,
         trailingIcon = Icons.Outlined.ArrowOutward,
         spokenTitle = spokenTitle,
         onClickLabel = "Open the block explorer in your browser",
     )
-}
-
-internal fun Context.openInBrowser(url: String) {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    startActivity(intent)
 }
