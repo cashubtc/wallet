@@ -18,8 +18,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.bitchat.store.PeerTrustState
+import com.cashu.me.ui.components.DetailParty
 import com.cashu.me.ui.components.InlineAvatarSize
 import com.cashu.me.ui.components.NameMonogram
+import com.cashu.me.ui.send.PayReviewAccessoryTopPadding
 import com.cashu.me.ui.send.ToRow
 import com.cashu.me.ui.send.toRowRecipientStyle
 import com.cashu.me.ui.theme.CashuTheme
@@ -46,9 +48,28 @@ internal fun BitchatTrustGlyph(trust: PeerTrustState, modifier: Modifier = Modif
 }
 
 /**
- * The pay faces' pinned chrome: Send's To row with the receiver's monogram,
- * name and trust glyph. A receiver that was not remembered was checked with
- * the emojis (and remembered) before this row ever shows.
+ * Who gets the money, at the top of the review: the receiver's monogram, with
+ * their name and trust glyph under it. iOS: `NearbyRecipientHero`.
+ */
+@Composable
+internal fun NearbyRecipientHero(offer: NearbyPaymentRequest) {
+    val trust = offer.trustState
+    DetailParty(
+        name = offer.displayName,
+        modifier = Modifier
+            .padding(top = PayReviewAccessoryTopPadding)
+            .padding(horizontal = CashuTheme.spacing.page)
+            .testTag("bitchatRecipient"),
+        spoken = BitchatCopy.recipient(offer.displayName, BitchatPresentation.trustWords(trust)),
+        badge = { BitchatTrustGlyph(trust) },
+    )
+}
+
+/**
+ * The amount face's pinned chrome: Send's To row with the receiver's monogram,
+ * name and trust glyph. The review shows them larger ([NearbyRecipientHero]).
+ * A receiver that was not remembered was checked with the emojis (and
+ * remembered) before this row ever shows.
  */
 @Composable
 internal fun NearbyRecipient(offer: NearbyPaymentRequest, modifier: Modifier = Modifier) {

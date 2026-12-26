@@ -112,11 +112,15 @@ final class ExplorerUITests: UITestBase {
     }
 
     static let catalogPages = [
-        "matrix", "variants", "activity", "history", "onchain-status", "transfer", "transfer-amount", "awaiting-mint",
+        "matrix", "variants", "activity", "history", "transfer", "transfer-amount", "awaiting-mint",
         "send-recovery", "send-recovery-multiple", "send-recovery-no-token", "send-recovery-unconfirmed",
         "send-recovery-claimed", "send-recovery-returned", "send-recovery-sheet",
         "receive-ecash", "receive-ecash-worst", "receive-ecash-retry",
         "history-rows", "history-rows-worst", "tabs", "tabs-history", "tabs-worst",
+        "facts-nearby-memo", "facts-nearby-worst", "facts-request", "facts-request-worst", "facts-transfer",
+        "facts-transfer-worst", "facts-status", "facts-status-worst", "facts-receipt-paid", "facts-receipt-paid-worst",
+        "facts-details", "facts-details-worst", "facts-receive-offer", "facts-receive-offer-worst",
+        "mint-detail", "mint-detail-worst",
     ]
 
     /// Every debug-catalog page, top to bottom, checked with the same properties.

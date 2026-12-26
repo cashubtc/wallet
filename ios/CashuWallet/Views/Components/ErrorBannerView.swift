@@ -40,7 +40,7 @@ enum ErrorSeverity {
     }
 
     /// Ink for a note written in colour with no glyph: the line under an
-    /// amount, the first line of a note after detail rows, a mint's problem
+    /// amount, the first line of a note after a screen's lines, a mint's problem
     /// on Transfer. An error is red. A caution is never red: no orange is
     /// both native and legible as text on white, so in light mode its words
     /// are the plain label ink, and in dark mode the system orange. Anything
@@ -117,13 +117,13 @@ struct InlineNotice: View {
     /// centred amount rather than sitting in a left-aligned form.
     var isCentered: Bool = false
 
-    /// Set by `DetailNotes`: the note follows a screen's detail rows, so it
-    /// takes their type and has no glyph.
-    @Environment(\.noticeFollowsDetailRows) private var followsDetailRows
+    /// Set by `DetailNotes`: the note follows a screen's centred lines, so it
+    /// is centred like them and has no glyph.
+    @Environment(\.noticeFollowsDetailLines) private var followsDetailLines
 
     var body: some View {
         Group {
-            if followsDetailRows {
+            if followsDetailLines {
                 detailNote
             } else {
                 standalone
@@ -139,10 +139,11 @@ struct InlineNotice: View {
         }
     }
 
-    /// A note after detail rows: the rows' `.footnote`, the title on its own
-    /// line, and no glyph, so the words carry the tier (`DetailNoteInk`).
+    /// A note after a screen's lines: `.footnote`, one step under them, the
+    /// title on its own line, and no glyph, so the words carry the tier
+    /// (`DetailNoteInk`).
     private var detailNote: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 2) {
             if let title {
                 Text(title)
                     .fontWeight(.semibold)
@@ -155,13 +156,13 @@ struct InlineNotice: View {
 
             if let detail {
                 Text(detail)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DetailNoteInk.secondary.style)
             }
         }
         .font(.footnote)
         .fixedSize(horizontal: false, vertical: true)
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
     }
 
     private var standalone: some View {
@@ -219,15 +220,16 @@ struct InlineNotice: View {
 }
 
 extension EnvironmentValues {
-    /// True inside `DetailNotes`: an `InlineNotice` there follows detail rows.
-    @Entry var noticeFollowsDetailRows = false
+    /// True inside `DetailNotes`: an `InlineNotice` there follows the
+    /// screen's centred lines.
+    @Entry var noticeFollowsDetailLines = false
 }
 
-/// How a note after detail rows colours its words. It has no glyph, so a
+/// How a note after a screen's lines colours its words. It has no glyph, so a
 /// tier said in colour (`ErrorSeverity.noteColor`: an error's red, a
 /// caution's ink) goes on its first line: the title, or the message when
-/// there is none. Everything else is the rows' own ink: a title primary, a
-/// body secondary, like a row's value and label.
+/// there is none. Everything else keeps a plain ink: a title primary, a body
+/// secondary like the lines above it.
 enum DetailNoteInk: Equatable {
     case primary
     case secondary
@@ -245,7 +247,7 @@ enum DetailNoteInk: Equatable {
     var style: AnyShapeStyle {
         switch self {
         case .primary:            AnyShapeStyle(.primary)
-        case .secondary:          AnyShapeStyle(.secondary)
+        case .secondary:          AnyShapeStyle(DetailLineMetrics.ink)
         case .tier(let severity): AnyShapeStyle(severity.noteForeground)
         }
     }

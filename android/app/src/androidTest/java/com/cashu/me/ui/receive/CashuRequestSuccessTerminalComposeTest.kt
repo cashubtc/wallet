@@ -32,8 +32,7 @@ class CashuRequestSuccessTerminalComposeTest {
         compose.onNodeWithContentDescription("Success").assertIsDisplayed()
         compose.onNodeWithText("Payment received").assertIsDisplayed()
         compose.onNodeWithContentDescription("Amount: 19 sat", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Mint").assertIsDisplayed()
-        compose.onNodeWithText("Minibits mint").assertIsDisplayed()
+        compose.onNodeWithText("To Minibits mint").assertIsDisplayed()
 
         compose.runOnIdle { assertTrue(!done) }
         compose.onNodeWithText("Done").performClick()

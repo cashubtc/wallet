@@ -17,7 +17,8 @@ enum CashuRequestRoute {
 }
 
 /// User-visible explanation for a Cashu Request route that materially changes
-/// rails or requires recovery. The ordinary compatible-mint path intentionally
+/// rails or requires recovery, worded by `DetailWords.route` before the payment
+/// and `routeTaken` after it. The ordinary compatible-mint path intentionally
 /// maps to nil so confirmations do not repeat the mint selector as "Pay from".
 enum CashuRequestRouteExplanation: Equatable, Sendable {
     enum State: Equatable, Sendable {
@@ -42,24 +43,6 @@ enum CashuRequestRouteExplanation: Equatable, Sendable {
             self = .addRequestedMint(target: Self.displayTarget(from: targetMintURL))
         case .topUpTargetMint(let targetMintURL):
             self = .topUpTargetMint(target: Self.displayTarget(from: targetMintURL))
-        }
-    }
-
-    /// Localized row value shared by confirmation and terminal status screens.
-    var localizedValue: String {
-        switch self {
-        case .lightningFallback:
-            return String(localized: "Lightning fallback")
-        case .addRequestedMint(let target):
-            if let target {
-                return String(localized: "Add requested mint: \(target)")
-            }
-            return String(localized: "Add requested mint")
-        case .topUpTargetMint(let target):
-            if let target {
-                return String(localized: "Top up target mint: \(target)")
-            }
-            return String(localized: "Top up target mint")
         }
     }
 
@@ -106,36 +89,14 @@ struct MintSettling: Error {
     var funding: MeltPaymentResult?
 }
 
-/// The fee row for a request paid by funding its mint first. The fee is the
-/// Lightning transfer that funded the mint, known only once it has run.
+/// The fee of a request paid by funding its mint first: the Lightning transfer
+/// that funded the mint, known only once it has run (`detailFee`).
 enum CashuRequestFundingFee {
     /// The funding transfer is still running.
     case awaiting
     /// The attempt is over. Nil when no held mint paid the transfer (an
     /// external top-up) or the transfer's result was lost to a later failure.
     case finished(MeltPaymentResult?)
-
-    /// The transfer is over and cost nothing, exactly: the row is left out,
-    /// as on the melt receipts. An upper bound is never free.
-    var isFree: Bool {
-        guard case .finished(let result?) = self else { return false }
-        return result.settlement == .settled && result.feePaid == 0
-    }
-
-    /// Nil while awaiting, so the row keeps its spinner. Matches the melt
-    /// receipts: an upper bound while the mint settles, the fee paid, and
-    /// "Unavailable" when the fee is not known. Callers leave the row out
-    /// when `isFree`.
-    func text(format: (UInt64) -> String) -> String? {
-        switch self {
-        case .awaiting:
-            return nil
-        case .finished(let result):
-            guard let result, let fee = result.feePaid else { return "Unavailable" }
-            if result.settlement == .pending { return "Up to \(format(fee))" }
-            return format(fee)
-        }
-    }
 }
 
 /// How much to mint at a request's target mint before paying it. A mint the

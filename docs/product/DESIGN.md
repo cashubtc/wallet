@@ -130,15 +130,21 @@ components:
     iconSymbol: "arrow.down (incoming) / arrow.up (outgoing)"
     iconSize: "16px"
     note: "Leading 36x36 history-row glyph (TransactionIcon). Pure directional arrow, always muted; direction is the arrow's orientation, never colour. The primary amount carries state: green +amount for completed incoming, unsigned .primary for completed outgoing, .secondary for pending/expired. Carve-out: supersedes the prior kind-glyph + corner directional badge model."
-  row-inspector-editable:
-    backgroundColor: "the grouped box: iOS Color(.tertiarySystemFill); Android surfaceContainer, surfaceContainerHighest on a sheet's grey"
+  detail-line:
+    backgroundColor: "transparent"
+    textColor: "{colors.secondary-text}"
+    typography: "iOS subheadline / Android bodyMedium"
+    textAlign: "center"
+    note: "A payment's facts, said in short sentences under its amount (The Said-in-Words Rule). A quoted memo or description takes primary-text."
+  detail-chip:
+    backgroundColor: "iOS Color(.tertiarySystemFill); Android surfaceContainerHigh, surfaceContainerHighest on a sheet's grey"
     textColor: "{colors.primary-text}"
-    secondaryTextColor: "{colors.secondary-text}"
-    padding: "12px 16px"
-    typography: "iOS footnote / Android bodyMedium"
-    trailingHintSymbol: "pencil"
-    leadingSymbol: null
-    note: "Cashu Request detail. Label + value only, no leading field icon (Iconless-Row Rule). Tap opens a medium-detent sub-sheet."
+    rounded: "{rounded.capsule}"
+    padding: "8px 16px"
+    height: "40px"
+    typography: "iOS subheadline medium / Android labelLarge"
+    trailingHintSymbol: "pencil (changes it), chevron.right (opens a page), arrow.up.right (opens the browser), doc.on.doc (copies it)"
+    note: "What can be changed or opened, under a screen's lines. The touch area is 44pt / 48dp."
   divider-canvas:
     backgroundColor: "{colors.separator-hair}"
     height: "0.5px"
@@ -204,26 +210,26 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
 - One sans family: San Francisco at native iOS text styles. No display pairings,
   no custom fonts, no fluid clamps.
 - Liquid Glass on iOS 26+ for primary interactive surfaces. Quiet fallbacks below.
-- Hairline `CanvasDivider` (0.5pt at `Color(.separator)`) where a single-canvas
-  detail needs separation. Home and History activity rows use spacing alone.
-  No card stacks, no nested containers — with three narrow, documented
-  exceptions: the seed cards (The Seed Card Exception, §5), the one grouped
-  box that holds a screen's detail rows (The Grouped-Rows Rule, §5), and the
+- Spacing separates, hairlines hardly ever do. Home and History activity rows
+  use spacing alone, and so do a payment's facts.
+  No card stacks, no nested containers — with two narrow, documented
+  exceptions: the seed cards (The Seed Card Exception, §5) and the
   card for the one phone Nearby found (`nearby-pairing.md`, Discover).
 - Motion is exponential ease-out, in the 180–350ms range. Eight named animations
   carry the full vocabulary: row stagger, badge symbol-replace, chooser cascade,
   press feedback, sheet cross-fade (in-sheet flow swap), payment-received
   celebration, active progress, and route swap. Nothing decorative beyond that.
-- One inspector pattern for editable detail rows (Cashu Request → Mint, Amount):
-  secondary label + trailing value (regular weight, adaptive wrapping) + trailing
-  `pencil` hint glyph. Tap opens a `.medium`-detent sub-sheet rather than pushing
-  a screen. No leading field icon — see The Iconless-Row Rule, §5.
-  *(2026-12-20)* An editable row with nothing set reads as what it does, not
-  as a value: "Set an amount", "Add a description" or "Choose a mint" in the
-  row's label position, in the primary colour, with the pencil and no value.
-  "Any amount" or "None" told someone who doesn't know requests nothing. Once
-  set, the row is label, value and pencil again. A row that can't be edited
-  right now keeps "Any amount" or "Any mint" as a plain value.
+- Payment screens talk; they don't tabulate *(2026-12-26)*. Facts are short
+  centred sentences around the amount, and only what can be changed or opened
+  gets a surface, a small chip. See The Said-in-Words Rule, §5.
+- One pattern for what a payment screen lets you change (Cashu Request →
+  Amount, Mint, Unit): a chip that shows the value itself with a trailing
+  `pencil`. Tap opens a `.medium`-detent sub-sheet rather than pushing a
+  screen. *(2026-12-20, kept when the rows became chips on 2026-12-26)* With
+  nothing set it reads as what it does, not as a value: "Set an amount", "Add
+  a description" or "Choose a mint". "Any amount" or "None" told someone who
+  doesn't know requests nothing. A chip that can't be used right now stays
+  where it is, dimmed.
 
 ### Payment flow consistency
 
@@ -286,23 +292,27 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   was 1.5× until 2026-10-18), they scroll instead,
   and the amount is scrolled into view when a note appears. Send's amount screens say
   their notes the same way; see inline-error-fixes.md §1b.)*
-  The review names the mints in its From and To rows, without avatars, and the
+  The review names the mints, and the
   commit is the tonal "Transfer 21 sat", like Continue: moving between your own
-  mints is no payment. While the transfer runs the status screen keeps its rows up
+  mints is no payment. While the transfer runs the status screen says both mints
   and a secondary line names the leg in flight, "Leaving {source}" then
   "Arriving at {destination}", announced as it changes.)*
+  *(2026-12-26: the review shows the pair instead of listing it: the two mints'
+  avatars with their names under them and an arrow between, the amount in the
+  middle, and "₿2 network fee, ₿2,102 in total" in one line right above the
+  button. The status screen and the receipt say "To {destination}" and "From
+  {source}, ₿2 network fee".)*
   *(2026-10-18: the faces move like Send's. On iOS entry and review cross-fade
   (§6 animation 5; they used to slide the full width), on Android they keep the
   shared-axis `TwoFaceScreen`, and on both the status screen fades in over the
   review and back out on Try Again, never sideways (§6 animation 6). The quote
-  landing on the review fades the amount, rows and button in place.)*
-  *(2026-10-18, consistency pass: nothing on the review moves when the
-  transfer starts. The status screen keeps the review's own rows, From, To,
-  Network fee and Total, in the same order and at the same place, so they fade
-  onto themselves; at success the amount takes the hero, Total leaves and the
-  fee becomes the fee paid. A commit whose quotes lapsed keeps the review up
-  and holds only the fee and Total as pending while they are quoted again,
-  with the button held off under its old label. Max reserves the width of
+  landing on the review fades the mints, amount, cost and button in place.)*
+  *(2026-10-18, consistency pass, amended 2026-12-26: nothing on the review
+  moves when the transfer starts; the status screen fades in over it. At
+  success the fee it says becomes the fee paid. A commit whose quotes lapsed
+  keeps the review up and holds only the cost line as pending, "Checking the
+  fee…", while they are quoted again, with the button held off under its old
+  label. Max reserves the width of
   "Using Max", so the line never changes layout when Max lands, and its words
   and spinner cross-fade. The mint picker is Send's own (`MintSelectorSheet` /
   `MintPickerSheet`), which lists a mint that can't take part dimmed, with the
@@ -315,7 +325,7 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   faces built in its anatomy (Couldn't Confirm Send), is the same stack at
   the same place on the screen: the 72pt/dp icon slot, 16 below it the
   title, 8 below that one slot at least 80pt/dp tall for the amount or the
-  message, then the rows, 228pt/dp below the icon's top. The icon's top is a
+  message, then the lines. The icon's top is a
   fixed share of the window's height (iOS 0.268, Android 0.26:
   `PayFlowAnchor` / `PayFlowTopSpacer`), worked out in layout units, so a
   sheet with a title bar and a full screen put the icon and the amount on
@@ -324,33 +334,28 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   Android). Sheets keep their old place; full screens moved down to them. A
   view that starts low in the window (an iPad form sheet, a part-height
   sheet) keeps the 16%. The reviews share the scaffold, so they moved with
-  it. While a payment runs, the amount is already in the slot and the rows
+  it. While a payment runs, the amount is already in the slot and the lines
   are up; landing changes only the icon and the title. A failure, a
-  settlement still running or a processing step puts its words in the slot
-  and lists the amount among the rows. Two text styles: the title2 /
-  titleLarge semibold title, and body / bodyLarge for the message and every
-  row (44pt/dp rows: `PaymentDetailLayout.status`, Android
-  `LocalStatusDetailRows`). Transfer's review uses the status rows too,
-  because the status screen takes them over in place. Titles carry no
+  settlement still running or a processing step puts its words in the slot,
+  and the amount then leads the first line: "₿2,100 to Mia" *(2026-12-26, it
+  was one of the rows)*. A payment that failed says no fee, since it cost
+  nothing. Titles carry no
   exclamation mark: "Payment Sent", "Payment Received" on iOS, "Payment
   sent", "Payment received" on Android.
-- Payment facts use regular footnote/bodyMedium type, secondary labels and
-  primary values, in the grouped box (The Grouped-Rows Rule, §5): 12pt/dp
-  vertical padding, a 44pt/48dp minimum row height, text 16pt/dp in from the
-  box's edges, and the box at the screen's content width up to 560pt/dp. The
-  status screen's rows are in the same box, in the larger type above. At accessibility sizes,
-  labels stack above full values; both platforms also adapt when an ordinary-size
-  value cannot fit horizontally. Monetary values must remain readable.
-- History receipts, live incoming requests and the pay flows all use the same
-  box and row measures; the receipts' old full-width spacing exception is gone
-  (2026-12-19).
-- *A zero fee shows no row (2026-12-20).* Before paying or receiving as after
-  it, a fee known to be zero leaves the Fee row out rather than saying "No
-  fee". A fee still being worked out keeps its row with a spinner (iOS) or
-  skeleton (Android), so it never reads as no fee; the row closes in place once
+- Payment facts are said in short centred lines, with chips for what can be
+  changed or opened (The Said-in-Words Rule, §5). At every text size a line
+  wraps whole, and a monetary value is never cut.
+- Reviews, the status screen, History receipts and live incoming requests all
+  use the same lines, chips and gaps *(2026-12-26)*, and word a fact the same
+  way.
+- *A zero fee isn't mentioned (2026-12-20).* Before paying or receiving as after
+  it, a fee known to be zero is left out rather than said as "No
+  fee". A fee still being worked out is said with a small spinner, "Checking
+  the fee…", so it never reads as no fee; the line closes in place once
   the fee is known to be zero, and stays for a fee above zero or one that
-  couldn't be found (`docs/product/copy-guidance.md`, Zero-fee wording). A Lightning reserve shown as "Up to …" is an estimate and
-  keeps its row.
+  couldn't be found, "Fee unavailable" (`docs/product/copy-guidance.md`,
+  Zero-fee wording). A Lightning reserve said as "Up to …" is an estimate and
+  is always said.
 - *Pending ecash (2026-11-26, updated 2026-12-18 & 2026-12-20).* Healthy unclaimed ecash
   tokens do not block new sends or Cashu Request payments from the same mint.
   This screen is shown when a send attempt fails after creating a token that
@@ -359,15 +364,14 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   It is Send's Pending Ecash screen under a heading (opened from a receipt it
   is a page titled Pending Ecash, so the heading is hidden there): "Pending Ecash" and one
   secondary line explaining how to check or reclaim it, then the code on its white card, the compact
-  amount, Mint and a copyable Token row (no Date since 2026-12-20: the receipt
+  amount, "From {mint}" and a **Copy token** chip (no date since 2026-12-20: the receipt
   in History has it), with two quiet actions pinned
   underneath: Check Status and Reclaim side by side (stacked at
   accessibility sizes and on narrow windows). There is no Done: the sheet's
   close button leaves, as on Send's own token screen. The code gives up height so the
-  amount and rows stay above the actions, the way receipts fit their code to
-  their rows. A check that changes nothing says "Not claimed yet" in the app's
+  amount and lines stay above the actions. A check that changes nothing says "Not claimed yet" in the app's
   confirmation toast, as does a reclaim of one of several ("Reclaimed ₿21").
-  Only a failure stays on screen, under the rows, and the code makes room
+  Only a failure stays on screen, under the lines, and the code makes room
   for it. Reclaim confirms in the shared
   confirmation sheet. Checking, reclaiming and every settled outcome are the
   shared status screen: "Checking…" or "Reclaiming…", then "Payment Complete",
@@ -434,9 +438,9 @@ Ecash stacked sheets on top of it.
   missing quotes; it uses the same native QR component as Receive. Claims,
   recovery, fees and payment proofs retain their receipt-specific behavior.
 - Keep QR codes immediately visible in their original position above the amount.
-  Preserve adaptive QR sizing, compact amounts beside a QR, normal receipt amounts,
-  and the existing rows and spacing. No QR disclosure or collapse animation.
-  A receipt page never shrinks its QR to fit the screen; the rows scroll
+  Preserve adaptive QR sizing, compact amounts beside a QR, normal receipt amounts
+  and the existing spacing. No QR disclosure or collapse animation.
+  A receipt page never shrinks its QR to fit the screen; the content scrolls
   instead. On a white page in light mode the white QR card takes a one-pixel
   separator outline so it keeps its edge.
 - Preserve the green check for completed receipts and red cross for failed
@@ -445,25 +449,30 @@ Ecash stacked sheets on top of it.
 - Keep Copy, New Request, and inline Mint/Amount/Unit editing directly available
   on Cashu Requests. Reuse the existing request view and its delivery behavior.
 - Preserve pending outbound invoice/address QR and copy/share availability,
-  settled ecash Copy, explorer/proof references, and manual token status checks.
+  settled ecash Copy, the explorer link, proof references (on Details), and manual token status checks.
   Settled one-shot codes retire as before.
 - Unclaimed incoming ecash opens its receipt page with Receive to enter the
   claim flow. Action buttons are pinned at the bottom of the page and the
   content scrolls above them.
-- Pending sent ecash keeps Copy as its only button. **Manage pending ecash** is
-  a chevron row in the detail box directly above Details, styled like Details,
-  because it opens a page rather than acting in place. That page is titled
+- Pending sent ecash keeps Copy as its only button. **Manage ↩** is
+  a chip beside Details *(2026-12-26, a row before)*,
+  because it opens a page rather than acting in place; a screen reader hears
+  "Manage pending ecash". That page is titled
   **Pending Ecash** and hides the screen's own Pending Ecash heading.
-- **Details sheet** *(added 2026-10-02)*. Every transaction and receive-request receipt ends with a
-  quiet **Details ›** row (secondary label, trailing chevron, no value) that
+- **Details page** *(added 2026-10-02)*. Every transaction and receive-request receipt ends with a
+  quiet **Details ›** chip that
   pushes the **Details** page onto the same stack, as the Description "Read
-  more" reader does *(pages since 2026-12-21; a nested sheet before)*. It holds the identifiers support and
+  more" reader does *(pages since 2026-12-21; a nested sheet before)*. It is the
+  one place for identifiers *(2026-12-26: a receipt no longer lists a payment
+  proof, an address or a transaction ID itself)*. It holds what support and
   developers need, in fixed sections: **Transaction** (ID, Method, Direction,
   Status, Status detail while pending, Date with seconds, Amount, Fee, Mint URL,
   Saga ID), **Quote** when the row has one (Quote ID, Type, Request, State, then
   paid/issued amounts for a mint quote or amount/fee reserve for a melt quote,
   Expiry, Last updated), and **Payment** (Payment Proof, or the on-chain
-  Transaction ID plus the block explorer row). Rows follow the receipt canon:
+  Transaction ID plus the block explorer row). A payment with no quote keeps its
+  Request or Address under Transaction. Each fact is a small label over its
+  value on the bare page, two short ones to a line (The Said-in-Words Rule, §5);
   opaque references cut `prefix(8)…suffix(6)` with tap-to-copy of the full value;
   the Mint URL wraps instead. App-synthesized rows (an unpaid quote, a held token)
   omit the CDK ID. **Copy all** copies the sections as plain `Label: value` text
@@ -532,17 +541,17 @@ as a tinted background.
   actionable caution and asynchronous settlement, including the amber
   `exclamationmark.triangle.fill` on `PaymentStatusView`. *(2026-12-04: a
   caution said in words with no glyph, the note under an amount, the title of
-  a note after detail rows and a mint's problem on Transfer, is never red and
+  a note after a screen's details and a mint's problem on Transfer, is never red and
   never a custom amber. In dark mode it is this orange; in light mode, where
   plain orange is 2.2:1 on white, it is the label's ink, as Apple's own apps
   write it, and the orange stays on the glyphs. One token,
   `ErrorSeverity.noteForeground`; Android `noteColor`, from
   `CashuColors.cautionText`.)* Idle receive QR screens
-  have no orange clock, pulse, or waiting label (the on-chain Status row is a
-  plain monochrome row value). It does **not**
+  have no orange clock, pulse, or waiting label (an on-chain deposit's progress
+  is plain monochrome text). It does **not**
   appear on a transaction *row* — a pending row is the muted `.secondary` amount
   alone (amended 2026-06-01) — nor on the transaction detail page, whose pending
-  state is a monochrome "Pending" `Status` row (2026-07-05(c)). When used as a
+  state is a plain line, "Pending since Dec 25 at 6:04 PM". When used as a
   background it lives at `.opacity(0.1)` — the quiet-pending principle made visual.
 - **Error Red** (`Color.red`, ≈ `#FF3B30` / `#FF453A`): the `.failed` status
   foreground and destructive-action accents. *(2026-10-18: also the words of an
@@ -597,7 +606,7 @@ receipt in the fiat slot, with a `.success` haptic for background receipts.
 2026-07-05(b) removal of the green check from `PaymentStatusView` and the detail
 sheet was **reverted**. `PaymentStatusView` success keeps its 64pt green
 `checkmark.circle.fill` (`.symbolEffect(.bounce)`) above the large amount hero.
-The amount is not repeated in the detail rows. The detail page regains a green check too, but as the
+The amount is not repeated in the lines under it. The detail page regains a green check too, but as the
 **large** 64pt one (below); only the small worded "✓ Received" badge stays retired.
 `CashuRequestDetailView` omits the payment-count seal and shows Total received
 while retaining the request QR and stored payment records.
@@ -612,37 +621,44 @@ transaction, including a payment to a reusable BOLT12 offer, shows the 64pt gree
 both bounce in on open (`.symbolEffect(.bounce, value: didAppear)`), matching the
 payment-success entrance. A **pending, no-QR** transaction shows no glyph. The old
 directional-arrow-on-a-circle hero and the small green "✓ Received" badge are gone.
-State also rides an explicit **`Status` row** — the first detail row, monochrome
-value (the hero glyph already carries the colour): completed → **Claimed** (ecash)
-/ **Paid** (lightning) / **Confirmed** (on-chain); pending → **Pending**; failed →
-**Failed**; expired → **Expired** *(added 2026-07-21: an unpaid BOLT11 invoice
-past its quote expiry — the QR/Share/Copy retire with it and the hero stays
-empty like a pending no-QR row; no red X, since nothing failed, the invoice
-simply lapsed. A quote paid before expiry stays **Pending** even past expiry —
-NUT-04 lets it be minted afterwards)*. A **`Date` row** follows. Metadata is a
-plain two-column label/value list with no leading field icons; only copyable
-values receive a trailing affordance. Remaining rows are conditional essentials —
-**Fee** when `> 0`, **Mint** always; the **Unit** row and the settled **Request**
-row stay dropped (`unitLabel` is always BTC/SAT; the live request is the QR/Copy).
-Opaque reference values, including **Payment Proof**, render as
-`prefix(8)…suffix(6)` while their Copy action preserves the full value.
-On-chain keeps **Address** / **Transaction ID**, and its address QR only while
+*(2026-12-26, replacing the Status, Date, Fee, Mint and reference rows; The
+Said-in-Words Rule, §5.)* Under the amount the receipt says, in centred lines:
+
+- **What happened, and when** (`DetailWords.receipt`): "Paid Dec 25 at 6:04 PM"
+  (Lightning), "Claimed …" (ecash in), "Confirmed …" (on-chain in), "Completed …"
+  (a transfer), "Pending since …", "Failed …". The date is when the payment was
+  made, so a state reached later follows it instead of claiming it: "Sent Dec 25
+  at 6:04 PM, claimed" (ecash out), "…, confirmed" (on-chain out), "…,
+  reclaimed", and "Created …, expired" *(2026-07-21: an unpaid BOLT11 invoice
+  past its quote expiry — the QR/Share/Copy retire with it and the hero stays
+  empty; no red X, since nothing failed, the invoice simply lapsed. A quote paid
+  before expiry stays pending even past expiry — NUT-04 lets it be minted
+  afterwards)*. The year shows only when it isn't this one.
+- **Which mint, at what cost**: "From Demo mint, ₿2 network fee", or "To Demo
+  mint" for money in; an on-chain payment out says its address first, "To
+  bc1qxy2k…hx0wlh". The fee only when `> 0`.
+- **What it was for**: the description, in quotes.
+
+Then the chips: **Manage** (pending ecash you sent), **Explorer** (on-chain) and
+**Details**, which has the payment proof, address, transaction ID and the rest.
+
+An on-chain receipt keeps its address QR only while
 the address is unfunded: once a deposit is seen the receipt is money in flight,
-not a request, so the QR (and its Share) retire while the Address row stays
-copyable and the receipt keeps checking. *(Amended 2026-11-29.)* A seen,
-pending incoming deposit drops its **Status** row and shows, under the hero
+not a request, so the QR (and its Share) retire
+and the receipt keeps checking. *(Amended 2026-11-29.)* A seen,
+pending incoming deposit shows, under the hero
 amount, the same progress block as the receive sheet (spinner and "Pending",
-the count on its own line); when retries need attention it reads "Couldn’t add
-it yet" with a **Retry Now** button. An unfunded address keeps "Waiting for
-deposit" as its Status, and the row reads **Confirmed** once issued. The **Type**
-row stays omitted (the nav title names kind/direction).
+the count on its own line), and its first line is then the date alone; when retries need attention it reads "Couldn’t add
+it yet" with a **Retry Now** button. An unfunded address says its short form and
+"Waiting for deposit since …". The kind isn't repeated
+(the nav title names kind/direction).
 
 **The Settled-Ecash Receipt carve-out.** *Added 2026-07-05.* A **settled ecash
 token** (completed, either direction) additionally exposes the **bottom Copy
 button as a quiet secondary tonal action** — it copies the raw token string as a *record* of what was
 received/sent. This is a deliberate exception to the actionability gate above: a
 claimed token is spent, so the QR hero and top **Share stay retired** for it (the
-green-check "done" hero and the "Claimed" Status row already read the screen as
+green-check "done" hero and the line "Sent …, claimed" already read the screen as
 settled). Only the *passive* Copy is extended, via a `copyableContent` slot
 distinct from `showsQR` — a spent token must never be re-presented as a scannable
 or shareable payment code. Consistent with the Share-At-Top Rule below, which
@@ -669,8 +685,8 @@ Idle receive screens also omit the waiting clock and label.
 "Couldn’t add it yet") where its time sits and titles "Receiving Bitcoin",
 because a muted amount alone was being read as money already in the wallet.
 It is still plain secondary text, no badge or colour.
-Meaningful progress, claim errors, expiry, and received totals remain visible. History's pending state
-uses a monochrome "Pending" `Status` row. Never a full-saturation pill or loud
+Meaningful progress, claim errors, expiry, and received totals remain visible. A
+receipt says its pending state in words, "Pending since …". Never a full-saturation pill or loud
 "PENDING" wordmark.
 
 *Amended 2026-07-21: only a completed incoming row uses a sign: green `+amount`.
@@ -814,7 +830,7 @@ receipt in the fiat slot, with a `.success` haptic for background receipts.
 2026-07-05(b) removal of the green check from `PaymentStatusView` and the detail
 sheet was **reverted**. `PaymentStatusView` success keeps its 64pt green
 `checkmark.circle.fill` (`.symbolEffect(.bounce)`) above the large amount hero.
-The amount is not repeated in the detail rows. The detail page regains a green check too, but as the
+The amount is not repeated in the lines under it. The detail page regains a green check too, but as the
 **large** 64pt one (below); only the small worded "✓ Received" badge stays retired.
 `CashuRequestDetailView` omits the payment-count seal and shows Total received
 while retaining the request QR and stored payment records.
@@ -829,37 +845,44 @@ transaction, including a payment to a reusable BOLT12 offer, shows the 64pt gree
 both bounce in on open (`.symbolEffect(.bounce, value: didAppear)`), matching the
 payment-success entrance. A **pending, no-QR** transaction shows no glyph. The old
 directional-arrow-on-a-circle hero and the small green "✓ Received" badge are gone.
-State also rides an explicit **`Status` row** — the first detail row, monochrome
-value (the hero glyph already carries the colour): completed → **Claimed** (ecash)
-/ **Paid** (lightning) / **Confirmed** (on-chain); pending → **Pending**; failed →
-**Failed**; expired → **Expired** *(added 2026-07-21: an unpaid BOLT11 invoice
-past its quote expiry — the QR/Share/Copy retire with it and the hero stays
-empty like a pending no-QR row; no red X, since nothing failed, the invoice
-simply lapsed. A quote paid before expiry stays **Pending** even past expiry —
-NUT-04 lets it be minted afterwards)*. A **`Date` row** follows. Metadata is a
-plain two-column label/value list with no leading field icons; only copyable
-values receive a trailing affordance. Remaining rows are conditional essentials —
-**Fee** when `> 0`, **Mint** always; the **Unit** row and the settled **Request**
-row stay dropped (`unitLabel` is always BTC/SAT; the live request is the QR/Copy).
-Opaque reference values, including **Payment Proof**, render as
-`prefix(8)…suffix(6)` while their Copy action preserves the full value.
-On-chain keeps **Address** / **Transaction ID**, and its address QR only while
+*(2026-12-26, replacing the Status, Date, Fee, Mint and reference rows; The
+Said-in-Words Rule, §5.)* Under the amount the receipt says, in centred lines:
+
+- **What happened, and when** (`DetailWords.receipt`): "Paid Dec 25 at 6:04 PM"
+  (Lightning), "Claimed …" (ecash in), "Confirmed …" (on-chain in), "Completed …"
+  (a transfer), "Pending since …", "Failed …". The date is when the payment was
+  made, so a state reached later follows it instead of claiming it: "Sent Dec 25
+  at 6:04 PM, claimed" (ecash out), "…, confirmed" (on-chain out), "…,
+  reclaimed", and "Created …, expired" *(2026-07-21: an unpaid BOLT11 invoice
+  past its quote expiry — the QR/Share/Copy retire with it and the hero stays
+  empty; no red X, since nothing failed, the invoice simply lapsed. A quote paid
+  before expiry stays pending even past expiry — NUT-04 lets it be minted
+  afterwards)*. The year shows only when it isn't this one.
+- **Which mint, at what cost**: "From Demo mint, ₿2 network fee", or "To Demo
+  mint" for money in; an on-chain payment out says its address first, "To
+  bc1qxy2k…hx0wlh". The fee only when `> 0`.
+- **What it was for**: the description, in quotes.
+
+Then the chips: **Manage** (pending ecash you sent), **Explorer** (on-chain) and
+**Details**, which has the payment proof, address, transaction ID and the rest.
+
+An on-chain receipt keeps its address QR only while
 the address is unfunded: once a deposit is seen the receipt is money in flight,
-not a request, so the QR (and its Share) retire while the Address row stays
-copyable and the receipt keeps checking. *(Amended 2026-11-29.)* A seen,
-pending incoming deposit drops its **Status** row and shows, under the hero
+not a request, so the QR (and its Share) retire
+and the receipt keeps checking. *(Amended 2026-11-29.)* A seen,
+pending incoming deposit shows, under the hero
 amount, the same progress block as the receive sheet (spinner and "Pending",
-the count on its own line); when retries need attention it reads "Couldn’t add
-it yet" with a **Retry Now** button. An unfunded address keeps "Waiting for
-deposit" as its Status, and the row reads **Confirmed** once issued. The **Type**
-row stays omitted (the nav title names kind/direction).
+the count on its own line), and its first line is then the date alone; when retries need attention it reads "Couldn’t add
+it yet" with a **Retry Now** button. An unfunded address says its short form and
+"Waiting for deposit since …". The kind isn't repeated
+(the nav title names kind/direction).
 
 **The Settled-Ecash Receipt carve-out.** *Added 2026-07-05.* A **settled ecash
 token** (completed, either direction) additionally exposes the **bottom Copy
 button as a quiet secondary tonal action** — it copies the raw token string as a *record* of what was
 received/sent. This is a deliberate exception to the actionability gate above: a
 claimed token is spent, so the QR hero and top **Share stay retired** for it (the
-green-check "done" hero and the "Claimed" Status row already read the screen as
+green-check "done" hero and the line "Sent …, claimed" already read the screen as
 settled). Only the *passive* Copy is extended, via a `copyableContent` slot
 distinct from `showsQR` — a spent token must never be re-presented as a scannable
 or shareable payment code. Consistent with the Share-At-Top Rule below, which
@@ -879,8 +902,8 @@ Idle receive screens also omit the waiting clock and label.
 "Couldn’t add it yet") where its time sits and titles "Receiving Bitcoin",
 because a muted amount alone was being read as money already in the wallet.
 It is still plain secondary text, no badge or colour.
-Meaningful progress, claim errors, expiry, and received totals remain visible. History's pending state
-uses a monochrome "Pending" `Status` row. Never a full-saturation pill or loud
+Meaningful progress, claim errors, expiry, and received totals remain visible. A
+receipt says its pending state in words, "Pending since …". Never a full-saturation pill or loud
 "PENDING" wordmark.
 
 *Amended 2026-07-21: only a completed incoming row uses a sign: green `+amount`.
@@ -1236,7 +1259,7 @@ The canonical list pattern. Defined in
   is still holding titles **"Lightning payment"**, with the bare muted amount
   of any pending row, until it settles as "Lightning paid" or "Payment
   failed". A sent token the user reclaimed titles **"Ecash reclaimed"**, its
-  receipt Status reads **Reclaimed**, and it carries no X or red glyph: CDK
+  receipt reads "Sent …, **reclaimed**", and it carries no X or red glyph: CDK
   closes a reclaimed send as failed, but the ecash is back in the wallet.
   `isPendingLightningPayment` / `isReclaimedEcash`.)*
   *(2026-09-30: a transfer between two held mints is one row titled
@@ -1260,7 +1283,7 @@ The canonical list pattern. Defined in
   its ecash (amended 2026-11-29; a confirmation is not money in the wallet). Like an unpaid
   invoice it lists in History but not Home Recent, which only carries money in
   motion; past its quote expiry it reads Expired and retires its QR. Its row
-  note and receipt Status use the shared on-chain vocabulary — see **On-chain
+  note and its receipt use the shared on-chain vocabulary — see **On-chain
   receive status**.)*
 - **Timestamp**: `.caption`, `Color.secondary`, immediately under the title.
   Formatted with `RelativeDateTimeFormatter(.abbreviated)` ("2 hr ago", "3 d ago").
@@ -1280,15 +1303,15 @@ The canonical list pattern. Defined in
   Request rows use the ledger row's layout. A Mints-list row keeps its balance
   beside the name while the name has at least as much room as the balance,
   and moves it under the address otherwise. The mint picker's balance line,
-  the mint detail Balance row and Home's fiat line stay on one line and scale
-  down at the largest text sizes. Mint detail rows put the value under the
-  label when it can't fit whole beside it. A long mint URL is cut in the
+  the mint page's balance and Home's fiat line stay on one line and scale
+  down at the largest text sizes. A long mint URL is cut in the
   middle, since mints on one host differ at the end of their paths.
   Amended the same day: the Mints list shows the address without its scheme
   (host and path). At the accessibility text sizes its rows put the icon above
   the text, mint rows and the Transfer, Add mint and Discover mints rows
-  alike, so words wrap between words and never break mid-word. Mint detail's
-  per-unit balance rows ("Balance (MSAT)") follow the main Balance row.)*
+  alike, so words wrap between words and never break mid-word. Money a mint
+  holds in another unit follows its balance on a line of its own, "and
+  $5.00".)*
 - **Edges** *(2026-12-04)*: History's and Home's rows run on under the tab bar,
   which fades them itself (Home's top mask reaches under the bar,
   `scrollEdgeFade(underTabBar:)`; it used to stop at the bar and cut the last
@@ -1476,8 +1499,8 @@ contexts.
   contexts themselves). Context menu on long-press exposes Copy + Share.
 - **Amount**: when set, rendered through `CurrencyAmountDisplay` at
   `primarySize: 32` so it doesn't compete with the QR but still reads as the
-  dominant numeric element. *(Retired 2026-12-18: the Amount row carries it; see Request
-  rows below.)*
+  dominant numeric element. *(Retired 2026-12-18: the Amount chip carries it; see Under
+  the code below.)*
 - **Delivery state**: the idle QR has no waiting badge (a seen on-chain
   deposit replaces the QR; see **On-chain receive status**). A detected payment can
   show active claim progress or a recoverable error with Retry. Once credited,
@@ -1485,14 +1508,13 @@ contexts.
   Reusable requests retain their stored payment records and show Total received
   when returning to the request.
 
-**Request rows (2026-12-19).** Under the QR the page lists its facts in the
-app's shared detail rows, as the Lightning and Bitcoin requests, History and
-the review screens do: label on the left, value on the right, a `pencil` on
-what can be changed (`PaymentMetadataRow`, footnote type), all in one grouped
-box (`DetailRowGroup`, The Grouped-Rows Rule, §5). An earlier draft drew its
-own two-line grouped rows here; the page now shares the rows and the box with
-every other screen. Android matches with
-`InspectorRow` (`docs/android/DESIGN-ANDROID.md`). The page is built in
+**Under the code** *(2026-12-26; grouped rows before)*. The page is for
+showing the code, so what comes under it stays short: whether payers can find
+you, chips for what the request asks for, then the few things worth saying. It
+uses the same lines and chips as every payment screen (The Said-in-Words Rule,
+§5), except that here the chips come before the lines, since changing them is
+what someone does on this page. Android matches (`CashuRequestDetailBody`,
+`docs/android/DESIGN-ANDROID.md`). The page is built in
 `CashuRequestInspector.swift`; the debug catalog shows it over fixtures at
 `SHOW_COMPONENT_CATALOG=cashu-request-<variant>` (`any-nearby`,
 `amount-connected`, `no-nearby`, `permission`, `bluetooth-off`, `worst`, and
@@ -1505,7 +1527,7 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   usual page fits an iPhone 17 without scrolling, and stops at 200 pt, after
   which the page scrolls.
 - **Delivery notice** (Nostr key unavailable): first, under the code it is
-  about, in the detail rows' note style (`noticeFollowsDetailRows`): no glyph,
+  about, in the lines' note style (`noticeFollowsDetailLines`): centred, no glyph,
   the title in the caution ink, the message secondary.
 - **Nearby**, only when Nearby receive is offered: the radar
   (`NearbyReceiveRadar`): one centred footnote line with the pay screen's
@@ -1513,20 +1535,22 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   scaled with the text), two hairline rings with you as an ink dot at the
   centre. Visible, a ring of ink
   leaves you every 1.3 s (two rings, each 2.6 s, half a period apart) and the
-  line reads "Visible nearby as" your name, the name in primary semibold.
+  line reads "Visible nearby as" your name, the name in primary semibold with a
+  `pencil` after it: tapping the line opens the name sheet.
   Each ring spreads on a cubic ease-out, fades in over the first 8% of its run
   and fades as (1 − t)², so it grows out of you and is gone before it slows
   by the outer ring; the first leaves you as you turn visible.
   Once a payer connects the rings rest, the payer shows as a smaller dot on
   the outer ring, their name takes the line ("Quiet Otter connected",
-  or "Sender connected" with no name), and VoiceOver announces it. Then a "Nearby name"
-  row with your name as payers see it, which opens the name sheet; it loses
-  its pencil while a payer is connected, so the name can't change under them.
+  or "Sender connected" with no name), and VoiceOver announces it. The line
+  can't be tapped then, so the name can't change under them.
+  *(2026-12-26: the name was said twice, on the line and in a "Nearby name" row
+  under it. The row is gone and the line is what you tap.)*
   Without permission or with Bluetooth off the rings and your dot dim and
   hold still, the line reads "Nearby is off." and then the fix, underlined in
   primary ("Allow Bluetooth", "Turn on Bluetooth", or "Open Settings" once
-  permission was refused), and the field and line are one button; the name
-  row goes. The button is 44 pt tall: the line's room runs up into the gap
+  permission was refused). In both cases the rings and line are one button,
+  44 pt tall: the line's room runs up into the gap
   under the QR, so the page is laid out as if it weren't. Under Reduce Motion
   the rings never run.
   *(2026-12-20: replaces the status line and the setup row. A row whose value
@@ -1543,27 +1567,31 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
   line's height, instead of at 84 pt over it. The big radar cost the QR its
   size, and the QR is what the page is for. The usual page keeps the code at
   its full size whatever Nearby is doing; a description, a total or an error
-  still takes from it, as any row does. The dots keep a floor so they stay
+  still takes from it, as any line does. The dots keep a floor so they stay
   visible, and your halo stays inside the inner ring. The payer's slow ping
   went: at this size it ran over your own dot, and stillness says "found"
   better than another loop.)*
-- **The request**: Amount (the amount, or "Set an amount" while any amount
-  is accepted), Mint (its name, its host, or "Choose a mint" while any mint
-  is), Unit, then Description and Total received when there
-  is one. Unit has no pencil when the mint has one unit, and nothing edits
-  while a Nearby payment arrives. Created is not on the page; the Details
-  sheet carries the date.
-- **Details**: the shared `PaymentDetailsButton` row, opening the same Details
-  sheet.
-- **New Request error**: after the rows in `DetailNotes`, glyphless.
+- **The request**, as chips with a pencil: the amount, or "Set an amount" while
+  any amount is accepted; the mint's name, its host, or "Choose a mint" while
+  any mint is; and the unit, only when the mint has more than one. A chip shows
+  the value and VoiceOver hears which fact it is ("Amount, 2,100 sats"). All of
+  them dim while a Nearby payment arrives. Selecting a value calls back into the
+  parent, which regenerates the request — the QR rotates, the new request gets a
+  new id, and the `CashuRequestStore` archives the prior one.
+- **Details**: the last chip (`DetailChip.details`), opening the same Details
+  page. It carries the request's date, which the page doesn't say.
+- **What there is to know**, in lines under the chips: "Paid in USD" when the
+  request isn't in sats and the mint has no other unit, the description in
+  quotes, and "₿2,100 received" once a payment has come in.
+- **New Request error**: last, in `DetailNotes`, glyphless.
 - **Copy / New Request**: unchanged, pinned under the soft scroll edge
   (`safeAreaBar` on iOS 26), with 24 pt after the last line.
 
 **Motion.** Only the existing roles (`CashuMotion`):
 
-- A row, line or note that arrives or leaves fades while the space it takes
-  opens or closes (`reflow`), uncovered from its top edge in step with the
-  rows below moving (`AnyTransition.inspectorReveal`). Nothing slides in from
+- A line, chip or note that arrives or leaves fades while the space it takes
+  opens or closes (`reflow`), uncovered from its top edge in step with what is
+  below moving (`AnyTransition.inspectorReveal`). Nothing slides in from
   a side, and the page never jumps.
 - The Nearby line is one view in every state, so it changes in place: the old
   words blur out in 0.1 s, the new ones come into focus over `crossFade`, and
@@ -1585,8 +1613,9 @@ is happening. Reviewers read the old "In mempool" Status value as a payment
 that had arrived, and a single confirmation as money in the wallet when the
 mint still wanted more, so the sheet now says "Pending" until the ecash lands.
 
-- **Waiting:** the address QR, then Address, Mint and the explorer
-  link. No Status row and no waiting label. **Copy Address** is the primary
+- **Waiting:** the address QR, then the address in short and "To {mint}" in
+  lines, and the **Explorer ↗** and **Details ›** chips *(rows before
+  2026-12-26)*. No waiting label. **Copy Address** is the primary
   button.
 - **Seen:** once a deposit is seen, the amount takes the QR's place, in the
   same square so the sheet keeps its height, at the confirm amount size
@@ -1612,8 +1641,8 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
 - **Bottom button:** **Done** once the deposit shows, or **Retry Now** when it
   needs attention. The "…" menu gains **Show QR Code**, which brings the
   address back with its Copy button, and **Show Payment** to return.
-- **Expired:** an address past its quote expiry with nothing paid keeps a
-  Status row reading "Expired". It is the only Status row left on the sheet.
+- **Expired:** an address past its quote expiry with nothing paid says
+  "Expired" under the code.
 - The mint's counters outrank the block explorer, and a sighting outranks
   expiry. Each change is announced once (VoiceOver announcement, TalkBack
   polite live region) as one element: amount, stage, count. One model,
@@ -1621,12 +1650,12 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   History rows and the receipt.
 - **Rows and receipt:** the row titles "Receiving Bitcoin" and shows "Pending"
   (or "Couldn’t add it yet") where its time sits; the receipt shows the same
-  amount, stage and count, with no Status row, and **Retry Now** when it needs
+  amount, stage and count, and **Retry Now** when it needs
   attention.
 - **The QR never resizes** from in-place changes: `PaymentDetailContent` latches
   its size per quote; later growth scrolls.
-- **Address** shows the address in the standard 8…6 cut so it can be checked
-  against the sender's screen; tapping copies the full address.
+- **The address** is said in the standard 8…6 cut so it can be checked
+  against the sender's screen; the Copy button copies the full address.
 - **Created** is not on the request pages (2026-12-20): when a request was
   made doesn't help anyone pay it. The Details sheet keeps the quote's
   creation time, the same date its History row shows.
@@ -1643,20 +1672,39 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   Once an invoice is paid its "Expires in…" caption is gone: the expiry no
   longer applies.
 
-- **Editable inspector rows** (Mint, Amount): see `row-inspector-editable`
-  in the YAML frontmatter. Tap opens the appropriate `.medium`-detent
-  sub-sheet. Selecting a value calls back into the parent which regenerates
-  the request — the QR rotates, the new request gets a new id, and the
-  `CashuRequestStore` archives the prior one.
-- **Read-only rows** (Unit): same row shape, no pencil glyph, no
-  tap target.
-- **Row dividers**: the grouped box's own hairline between rows (The
-  Grouped-Rows Rule, §5), not `CanvasDivider()`.
 - **Actions**: two siblings via `glassButton()` — "Copy" (stays visually stable
   and raises the shared confirmation toast) and "New Request" (regenerates,
   rotating the QR). Order matters: the existing request lives on the left
   because it is the thing you'd usually share; the destructive-ish rotate
   lives on the right.
+
+### Mint page
+
+*Rebuilt 2026-12-26.* `MintDetailView` (iOS), `MintDetailScreen` and
+`MintDetailBody` (Android). The page was a stack of titled sections, every fact a
+row; it now answers, from the top, what a person opens it for:
+
+- **Which mint**: its icon, name and address. Tapping the address copies it.
+- **How much is there**: its balance as the page's one figure, the fiat worth
+  under it, then any money held in another unit, "and $5.00".
+- **Who it is**: its own description, in quotes. A long one, or a second longer
+  text the mint publishes, opens with Read more.
+- **What it can do**: "Online. Pays and receives over Lightning." and "Runs
+  nutshell 0.16.5." The connection leads with a small spinner while it is being
+  checked. "Checking…", "Online." and "Offline." are about as long as each
+  other, so the line keeps its height, and the page below it holds still, when
+  the answer lands.
+- **Chips**: its contacts (mail, a site or a profile opens; a key that nothing
+  opens is copied), Terms of Service, and **Technical details ›**.
+- **Its message** to its users, under a heading and set as prose from the left
+  edge, then "Information reported by the mint."
+- **Set as Default** and **Remove mint**. When the mint couldn't be reached,
+  "Couldn't refresh mint information" and Retry come under them, so arriving
+  late they move nothing.
+
+**Technical details** is a page of open rows (The Said-in-Words Rule): the mint's
+address, software and units, its payment methods, and the protocol features it
+supports. That last part stays a list: it is read down, feature by feature.
 
 ### Notifications
 
@@ -1687,9 +1735,9 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   > the same kinds of failure. See `inline-error-audit.md` for the divergence
   > inventory and the proposed collapse into one surface.
 
-  *(2026-12-04: a notice that follows a screen's detail rows is no longer
-  drawn this way. It sits under the rows' box at their size, with no glyph:
-  `DetailNotes` on both platforms. See The Aligned-Note
+  *(2026-12-04: a notice that follows a screen's details is no longer
+  drawn this way. It sits under their lines, centred and at their size, with no
+  glyph: `DetailNotes` on both platforms. See The Aligned-Note
   Rule, §5. A notice under a field or an amount keeps the look above.)*
 
 ### QR codes
@@ -1731,17 +1779,18 @@ moment — and it is still a system glyph at a system color.
 
 ### Named Rules
 
-**The CanvasDivider Rule.** Single-canvas detail screens such as Lightning
-Invoice detail use `CanvasDivider` between rows. Raw `Divider()` is legacy.
-There are no card stacks. Home and History transaction activity are an explicit
-carve-out: their rows flow without hairlines, separated by spacing and grouping.
+**The CanvasDivider Rule.** *(Amended 2026-12-26: a payment's details have no
+rows left to divide.)* A hairline is for two things only: the edge where content
+scrolls under pinned buttons, and Transfer's route, whose line carries the swap
+control. Raw `Divider()` is legacy.
+There are no card stacks. Home and History transaction activity flow without
+hairlines, separated by spacing and grouping.
 
 *Carve-out (Settings, 2026-06-28):* the Settings screen and its detail
 subscreens drop hairlines entirely — rows flow on the bare canvas, separated by
 section-group spacing alone, each with a plain leading SF Symbol
-(`SettingsRowIcon`). A "Family wallet" treatment requested by the user. Settings
-is no longer governed by this rule; History and the Lightning Invoice detail
-still are. Icons stay plain and monochrome — no tile, no box, no color (the
+(`SettingsRowIcon`). A "Family wallet" treatment requested by the user.
+Icons stay plain and monochrome — no tile, no box, no color (the
 Semantic-Only Rule holds).
 
 **The Monochrome-Glyph Rule.** Iconography is monochrome SF Symbols at system
@@ -1789,86 +1838,92 @@ and look wrong without one. Small inline copy chips (Settings rows, the
 truncated Lightning-address chip on the main wallet) also keep their icons
 — there, the SF Symbol *is* the affordance because there is no text label.
 
-**The Iconless-Row Rule.** Two-column detail rows — the metadata list on a
-transaction receipt, the confirm-screen facts on a pay/receive flow, and the
-preserved payment facts on `PaymentStatusView` (processing → success → failure)
-— are **label + value only**. No leading SF Symbol, no `Label(_:systemImage:)`.
-The label already names the field, so a glyph beside it is decoration that
-competes with the value it is meant to introduce, and a column of unrelated
-symbols reads as a toolbar rather than a receipt. Trailing affordances stay:
-the `pencil` on an editable row, `arrow.up.right` on an outbound link, the
-seal/caution glyph that qualifies a *value* (a locked-ecash key), and the
-chevron on a switchable mint. Method/action rows (the Send and Receive entry
+**The Said-in-Words Rule (2026-12-26).** A payment screen says its facts in
+short centred sentences around the amount. It never lists them. Every review,
+receipt and request used to carry a grey box of labels and values, and the app
+read like a settings page wherever money moved. What is left is what one person
+would tell another: "To Mia", "From Demo mint, ₿2 network fee", "Paid Dec 25 at
+6:04 PM". It replaces the Grouped-Rows Rule (2026-12-19).
+
+- **Lines** (`DetailLines` / `DetailLine`). Who, from which mint with the fee on
+  the end, when: a line each, in the secondary ink, under the amount. iOS
+  `.subheadline`, Android `bodyMedium`. No labels, no leading glyphs, no box, no
+  hairlines. A small spinner leads a fact that is still being worked out, and
+  caution's ink marks one that is in the way.
+- **Once.** A fact is said once. What the amount, the title or an avatar already
+  shows isn't repeated, and what goes without saying is left out: the unit when
+  it is sats, a fee of zero.
+- **In the same words everywhere.** `DetailWords` (both platforms) words each
+  fact, so a review, the status screen and the receipt agree. A short phrase
+  takes no full stop, a whole sentence does. A screen reader hears "2 sats
+  network fee", never a bare ₿.
+- **Quotes** (`DetailQuote`). What a person or a mint wrote is set in quotation
+  marks and the primary ink, 12 from the lines around it. Up to three lines,
+  then **Read more**.
+- **Chips** (`DetailChips` / `DetailChip`). Only what can be changed, opened or
+  copied gets a surface: a tonal capsule 40 high with a 44pt / 48dp touch area,
+  16 of side padding, 8 apart, centred and wrapping onto more rows. The glyph
+  after its words says what a tap does: a pencil changes it, a chevron opens a
+  page, an arrow opens the browser, two sheets copy. A chip that changes a fact
+  shows the fact. Chips follow the lines, except on the Cashu Request page.
+- **The cost, above the button** (`DetailCostLine`). What a payment adds to its
+  amount stands in one line right above the button that spends it: "₿2 network
+  fee, ₿2,102 in total". It says "Checking the fee…" until the fee is known, and
+  closes when there is none. The button never moves.
+- **Who it is about** (`DetailPartyView` / `DetailParty`). A payment to someone
+  nearby opens on their avatar, 64pt/dp, with the name under it; a transfer on
+  both mints with an arrow between them.
+- **Details keeps the identifiers** (`DetailRowGroup`, `DetailFactRow`,
+  `DetailOpenRow`). IDs, proofs, addresses and states are for support, so they
+  live one tap away, on Details and on a mint's Technical details. That page is
+  the one place with labels: a small secondary label over its value, on the bare
+  page, two short facts to a line. One that can be copied has a line of its own
+  and a copy glyph at the end edge.
+- **Lists stay where there is something to look through or choose from**:
+  History and Home, the Mints list, pickers, Nearby's discover list, Settings.
+
+*Measures.* 16 from a receipt's or request's amount to the first line (14 in a
+review), 6 between lines, 20 from the last line to the chips' faces, 16 from
+there to the notes, 16 from the cost to its button. Lines, chips and notes run
+at most 560pt/dp wide and stay centred on wider windows; the lines keep 24 of
+their own at each side. A receipt's glyph sits 16 above its amount, and its
+content ends 16 above the bottom inset. The QR's size and white border stay
+unchanged. Stacked actions are 12 apart.
+
+Where to look: iOS `DetailLines.swift`, `DetailWords.swift` and
+`PaymentDetailContent.swift`; Android the files of the same names plus
+`DetailChips.kt`, `DetailQuote.kt`, `DetailParty.kt` and `DetailRowGroup.kt`. The
+debug catalog draws every screen over fixtures at
+`SHOW_COMPONENT_CATALOG=facts-<variant>`.
+<!-- 2026-12-26: on the boxed lists, "i dont like how we do the lists in [our] detail views in the app"; after three directions shown side by side: "I like the a design the most […] so it looks less technical and more user friendly" -->
+
+**The Iconless-Row Rule.** *(Amended 2026-12-26.)* A fact is **words only**,
+whether in a line or on the Details page: no leading SF Symbol, no
+`Label(_:systemImage:)`. The words already say what it is, so a glyph beside
+them is decoration, and a column of unrelated symbols reads as a toolbar rather
+than a receipt. Glyphs that follow the words stay: a chip's pencil, chevron or
+arrow, the copy glyph on Details, and the seal or caution glyph that qualifies a
+line about a locked-ecash key. Method/action rows (the Send and Receive entry
 sheets, Settings navigation rows) are a different vocabulary and keep their
 leading icons — there the glyph identifies a destination, not a field.
 
-Transaction receipts group the status hero and amount with a 16pt/dp gap,
-then separate that group from the detail rows by 24pt/dp. Detail rows use
-12pt/dp vertical padding and native minimum row heights (44pt on iOS, 48dp on
-Android) inside their grouped box (The Grouped-Rows Rule). A 12pt/dp gap
-after the box leaves room before the actions. Stacked actions use a
-12pt/dp gap, and the content ends with 16pt/dp padding above the native bottom
-inset. The QR's size and white border stay unchanged.
-
-**The Grouped-Rows Rule (2026-12-19).** A screen's detail rows sit in one
-grouped box, the way each platform's Settings groups its rows. The rows
-themselves are unchanged (label and value, the Iconless-Row Rule); the box
-gives them an edge, so a receipt or a request reads as one block of facts
-rather than loose lines between the amount and the buttons.
-
-- **iOS** draws one rounded box (continuous corners, 26pt from iOS 26, 10pt
-  before) on `Color(.tertiarySystemFill)`, with a `Color(.separator)` hairline
-  between rows that starts at the text and runs to the box's trailing edge.
-  The fill is translucent, so the same box reads on the white or black canvas
-  and on the compact sheet's grey. A row that can be tapped turns
-  `Color(.systemGray4)` while pressed (`DetailRowButtonStyle`).
-- **Android** draws the same single box (2026-12-20, to match iPhone; it was
-  Material 3 Expressive's segmented list, a piece per row with gaps): 24dp corners, a 1px `CashuTheme.colors.detailRowDivider`
-  line between rows that starts at the text and runs to the box's end edge,
-  the content clipped so a ripple stays inside. The fill is `surfaceContainer`
-  on the canvas and `surfaceContainerHighest` on a sheet's grey
-  (`LocalOnSheetGround`), where `surfaceContainer` would all but vanish.
-- **Width.** The screen's content width, so the box lines up with the
-  full-width buttons, up to 560pt/dp and centred on wider windows.
-- **Rows inside.** The same on every screen: text 16pt/dp in from the box's
-  edges, 12pt/dp vertical padding, 44pt / 48dp minimum height.
-- **One box per run of rows.** A status line, the Nearby line, Android's Tap
-  pill, an amount or a QR is not a row and stays outside. Notes about the
-  rows follow the box (The Aligned-Note Rule).
-
-One component per platform: `DetailRowGroup { … }` on iOS (each row its own
-subview, so the hairlines fall between them) and `DetailRowGroup { … }` on
-Android (each row one child, so the lines fall between them). It holds the rows on the
-Cashu, Lightning, BOLT12 and Bitcoin request pages, History receipts and their
-Details sheet, the Send, Cashu Request and scanner pay confirms, the sent
-token, Receive Ecash, Transfer's review, pending ecash, the payment status
-screens and Nearby's pay face. Nearby's discover list is people to choose
-from, not facts, so its rows stay bare. The Mint detail page keeps its own sectioned
-list, and the Estimated fee line over an any-amount keypad (the scanner's on
-iOS, the pay face's on Android) stays a bare row: it belongs to the amount
-being typed, not to a block of facts.
-
-**The Aligned-Note Rule (2026-12-04).** A note that follows a screen's detail
-rows (New mint on Receive Ecash, a failed payment on a pay confirm, a fee that
-changed on Transfer, a failed status check on a receipt) belongs to the rows,
-so it is set like them. Before, it was an `InlineNotice` at the page's own
-inset, wider than the rows, a size larger, with a glyph at the screen's edge,
+**The Aligned-Note Rule (2026-12-04, amended 2026-12-26).** A note that follows
+a screen's details (New mint on Receive Ecash, a failed payment on a pay confirm,
+a failed status check on a receipt) belongs to them, so it is set like them. Before, it was an `InlineNotice` at the page's own
+inset, wider than the details, a size larger, with a glyph at the screen's edge,
 and read as a second layout under the first. Now:
 
-- **Same column.** The box's width (the screen's content width, up to
-  560pt/dp) and centring, with the text's left edge on the row labels' inside
-  the box, 16pt/dp in (`paymentDetailColumn` on iOS, `detailGroupWidth` and
-  the row padding on Android).
-- **Same type.** The rows' size: iOS `.footnote`, Android the Payment
-  `InspectorRow` style (`bodyMedium`). A title is semibold on its own line,
+- **Same column, centred.** The lines' width and centring (`detailLineColumn` on
+  both platforms).
+- **Same type.** The lines' size: iOS `.subheadline`, Android `bodyMedium`. A
+  title is semibold on its own line,
   the body regular in the secondary colour beneath it.
 - **No glyph.** The words carry the tier. An error's title is red and a
   caution's is the caution's ink (see Pending Orange); an information title is
   primary. A note with no title takes that colour on its words instead, so an
   error never reads as plain secondary text.
-- **Under the box**, like a section footer (2026-12-19; it was one hairline
-  under bare rows before the rows went into a box): 8pt/dp below the box,
-  12 between notes, no rule.
+- **Last**, after the lines and any chips: 16pt/dp below them, 12 between notes,
+  no rule.
 - **Accessibility holds.** VoiceOver still hears the tier first ("Caution.
   New mint. You haven't used…") and the announcement on appearance. TalkBack
   reads each note as one stop with the same prefix, through a polite live
@@ -1877,11 +1932,12 @@ and read as a second layout under the first. Now:
 One component per platform: `DetailNotes { InlineNotice(…) }` on iOS, which
 sets the notices inside it in this style and draws nothing when it holds
 none; `DetailNotes(notes = listOf(DetailNote(…)))` on Android. It applies only
-where a note follows detail rows: Receive Ecash, the Lightning and Cashu
+where a note follows a screen's details: Receive Ecash, the Lightning and Cashu
 Request pay confirms (and the scanner's Cashu Request pay sheet on iOS),
-Transfer's review, a pending send's recovery page, the Cashu Request page, and
+a pending send's recovery page, the Cashu Request page, and
 a History receipt. A note under a text field or under an amount, a status
-line, and a notice above a screen's rows keep their own look.
+line, and a notice above a screen's details keep their own look. Transfer's
+"The fee was updated" stands with the cost it is about, above the button.
 
 **The Retry Rule (2026-12-05).** When Receive Ecash can't reach the mint for
 its fee, the page holds still through Retry: the warning stays in the hero and
@@ -1889,11 +1945,11 @@ only the button changes, to "Retrying…", for at least half a second. Swapping
 the warning for a spinner flashed the spinner for a frame whenever the retry
 failed at once, as it does offline. When the retry is answered, the warning
 fades out and the amount fades in where it was (`SharedAxis.fadeThrough` on
-iOS, `fadeThrough()` on Android), the first row goes from Amount to Fee the
-same way, and the button's word changes in place. Mint, Memo and the New mint
-note don't move. *(2026-12-20: a zero fee has no row, so when the retry finds
-none the Amount row leaves and the box closes up under it; a fee above zero
-still takes the Amount row's place.)* The first load stays a cut: it has
+iOS, `fadeThrough()` on Android), and the button's word changes in place. The
+mint, the memo and the New mint
+note don't move. *(2026-12-26: what the fee takes off, "₿5,001 minus a ₿1 fee",
+is said above the button and opens there when the retry finds one; with no fee
+nothing is said.)* The first load stays a cut: it has
 nothing to fade from.
 The debug catalog's `receive-ecash-retry` page opens on the warning and
 answers Retry, to see it without going offline.
@@ -2197,7 +2253,7 @@ code must be).
    silent there: beat 1 at ~100ms — the check materializes (blur 4→0, scale
    0.92→1 on the celebration spring) with the single bounce and the success
    haptic; beat 2 at ~220ms — title + message, opacity + an 8pt settle-rise on
-   `.smooth(0.3)`; beat 3 at ~300ms — detail rows (6pt settle-rise, **no blur —
+   `.smooth(0.3)`; beat 3 at ~300ms — the lines under it (opacity only, **no blur —
    money**) and the CTA (opacity only; hit-testable from frame 1 — the stage is
    decorative). The waiting face exits fast (`.easeInOut(0.2)` opacity). Failure
    and settlement-pending mounts stay deliberately still; morph-mounted
@@ -2205,7 +2261,7 @@ code must be).
    single flat fade. The ≤8pt settle-rise is a *settle*, not a directional
    slide — it does not extend the chooser cascade's direction monopoly (#3).
    *Amended 2026-12-19:* on the morph (mounted while processing) the amount
-   and the receipt rows are already up, so the payment landing changes only
+   and the lines are already up, so the payment landing changes only
    the glyph and the title; nothing fades in under them. The staged entrance
    above is unchanged.
 7. **Active progress** — a native progress indicator represents work actually
@@ -2478,8 +2534,8 @@ drags still scroll, so it adds nothing to either path's cost.
 - **Do** branch with `if #available(iOS 26.0, *)` for Liquid Glass and provide
   a quiet `.thinMaterial` or `.quaternary` fallback. Never ship a Liquid Glass
   surface that breaks on iOS 18.
-- **Do** use `CanvasDivider()` when a single-canvas detail needs explicit row
-  separation. Home and History transaction activity intentionally omit it.
+- **Do** say a payment's facts in words, in lines under the amount, and give a
+  chip only to what can be changed, opened or copied (The Said-in-Words Rule).
 - **Do** name iOS text styles (`.body`, `.largeTitle`, `.caption`) so Dynamic
   Type scales for free. Pair balance/amount text with `.minimumScaleFactor(0.5)`
   and `.lineLimit(1)` so AX5 doesn't truncate a money value.
@@ -2518,6 +2574,9 @@ drags still scroll, so it adds nothing to either path's cost.
 - **Don't** drop a `.shadow(...)` modifier on a card, a button, or a row, ever.
   **The Flat-By-Default Rule** is absolute — there are zero shadows in the app
   (see the No-Shadow Absolute). Depth is materials and hairlines.
+- **Don't** list a payment's facts as labels and values, in a box or out of
+  one, anywhere but on a Details page. A receipt is read by a person, not by a
+  database.
 - **Don't** ship the **hero-metric SaaS panel**: big number on tinted card,
   small label below, supporting stats around it. The balance is the only
   hero number the wallet gets, and it lives on the bare canvas. *Mint
@@ -2525,7 +2584,7 @@ drags still scroll, so it adds nothing to either path's cost.
   first-class account surfaces, and they earn the carve-out for that
   reason. No other "supporting tile" pattern qualifies.*
 - **Don't** wrap a screen's content in nested cards or in a single full-bleed
-  container with `cornerRadius: 16`. Use the bare canvas + `CanvasDivider`.
+  container with `cornerRadius: 16`. Use the bare canvas and spacing.
   *The mint card row on home is a horizontally-scrolling row of Liquid Glass
   tiles, not a container wrapping content — the canvas underneath is still
   bare, and the transactions list below sits on it directly.*

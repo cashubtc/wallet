@@ -50,39 +50,6 @@ enum OnchainDepositStatus: Equatable {
         return isPastExpiry ? .expired : .waiting
     }
 
-    /// The receive sheet's Status value. The amount rides inside it once it is
-    /// known, so nothing above or below the row appears with the deposit.
-    func sheetValue(amount format: (UInt64) -> AmountParts) -> (text: String, spoken: String) {
-        switch self {
-        case .waiting:
-            return ("Waiting for deposit", "Waiting for deposit")
-        case .expired:
-            return ("Expired", "Expired")
-        case .inMempool(let amount):
-            let parts = format(amount)
-            return ("\(parts.joined), in mempool", "\(parts.spoken), in mempool")
-        case .confirming(let amount, let confirmations):
-            let parts = format(amount)
-            let count = Self.confirmationText(confirmations)
-            return ("\(parts.joined), \(count)", "\(parts.spoken), \(count)")
-        case .adding(let amount):
-            let parts = format(amount)
-            return ("Adding \(parts.joined) to wallet…", "Adding \(parts.spoken) to wallet")
-        case .retrying(let amount, false):
-            let parts = format(amount)
-            return ("\(parts.joined), retrying", "\(parts.spoken), retrying")
-        case .retrying(let amount, true):
-            // Repeated failures: say where the money is, not that we're stuck.
-            // The reassurance is spoken; on screen the row's retry glyph carries it.
-            let parts = format(amount)
-            return ("\(parts.joined), not added yet",
-                    "\(parts.spoken), not added to your wallet yet. It's safe and we'll keep trying.")
-        case .received(let amount):
-            let parts = format(amount)
-            return ("\(parts.joined) received", "\(parts.spoken) received")
-        }
-    }
-
     /// The Home and History row note, where the time usually sits. Until the
     /// ecash is in the wallet a seen deposit is only "Pending": a block
     /// confirmation is not the mint's acceptance. nil leaves the row's own

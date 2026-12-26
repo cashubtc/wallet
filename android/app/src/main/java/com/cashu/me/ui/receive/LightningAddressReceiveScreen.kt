@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.cashu.me.ui.components.GhostButton
+import com.cashu.me.ui.components.PaymentStatusFacts
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
@@ -203,8 +204,8 @@ internal fun LightningAddressReceiveContent(
                 PaymentStatusScreen(
                     phase = PaymentStatusPhase.Success,
                     title = "Payment received",
+                    facts = PaymentStatusFacts(amount = amount),
                     onDone = onDismiss,
-                    successAmount = amount,
                     modifier = Modifier.testTag("lightning-address-payment-received"),
                 )
             } else {

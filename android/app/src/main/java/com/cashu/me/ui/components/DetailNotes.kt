@@ -19,6 +19,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -26,13 +27,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.cashu.me.ui.theme.CashuTheme
 
 /**
- * A note that follows a screen's detail rows (iOS: an `InlineNotice` inside
+ * A note that follows a screen's lines (iOS: an `InlineNotice` inside
  * `DetailNotes`).
  *
  * @param text the note; under a [title] it is the body
@@ -48,15 +49,14 @@ data class DetailNote(
 )
 
 /**
- * The notes that follow a screen's detail rows: New mint, a failed payment, a
- * fee that changed. They sit under the rows' [DetailRowGroup] like a section
- * footer in Settings: just below the box, as wide as it, their text lined up
- * with the row text inside it, in the rows' type, with no glyph. A note under
- * a field or an amount keeps `InlineNotice`'s own look.
+ * The notes that follow a screen's lines: New mint, a failed payment, a fee
+ * that changed. They sit in the lines' column and are centred like them, in
+ * the lines' type, with no glyph. A note under a field or an amount keeps
+ * `InlineNotice`'s own look.
  *
- * Place it right after the group, with the same outer padding as it. With no
- * notes it draws nothing; the notes fade and grow in, and fade out with the
- * last notes they held.
+ * Place it right after the lines (and any chips), with the same outer padding
+ * as them. With no notes it draws nothing; the notes fade and grow in, and fade
+ * out with the last notes they held.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -86,9 +86,8 @@ fun DetailNotes(
     ) {
         Column(
             modifier = Modifier
-                .detailGroupWidth()
-                .padding(top = DetailNotesTopGap)
-                .padding(horizontal = CashuTheme.spacing.comfortable),
+                .detailLineColumn()
+                .padding(top = DetailNotesTopGap),
         ) {
             shown.forEachIndexed { index, note ->
                 key(note) {
@@ -100,14 +99,13 @@ fun DetailNotes(
 }
 
 /**
- * One note in the detail rows' style, on its own: the rows' type, no glyph,
- * the tier in the first line's ink. [DetailNotes] stacks these under the
- * rows; a note that leads the rows (a request's delivery notice) uses it
- * bare.
+ * One note in the lines' style, on its own: the lines' type, centred, no
+ * glyph, the tier in the first line's ink. [DetailNotes] stacks these under
+ * the lines; a note that leads them (a request's delivery notice) uses it bare.
  */
 @Composable
 internal fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
-    val type = MaterialTheme.typography.bodyMedium
+    val type = detailLineStyle
     val spoken = note.spokenText()
     Column(
         modifier = modifier
@@ -118,6 +116,7 @@ internal fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
                 contentDescription = spoken
                 liveRegion = LiveRegionMode.Polite
             },
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // A mint's host in a note wraps at its dots and hyphens, not mid-word.
         note.title?.let { title ->
@@ -127,6 +126,7 @@ internal fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
                 modifier = Modifier.plainTextSemantics(title, drawnTitle),
                 style = type.copy(fontWeight = FontWeight.SemiBold),
                 color = detailNoteTitleInk(note.severity).color(note.severity),
+                textAlign = TextAlign.Center,
             )
         }
         val drawnText = withHostBreaks(note.text)
@@ -135,6 +135,7 @@ internal fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
             modifier = Modifier.plainTextSemantics(note.text, drawnText),
             style = type,
             color = detailNoteTextInk(note.severity, hasTitle = note.title != null).color(note.severity),
+            textAlign = TextAlign.Center,
         )
         note.detail?.let { detail ->
             val drawnDetail = withHostBreaks(detail)
@@ -143,6 +144,7 @@ internal fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
                 modifier = Modifier.plainTextSemantics(detail, drawnDetail),
                 style = type,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -151,11 +153,11 @@ internal fun DetailNoteText(note: DetailNote, modifier: Modifier = Modifier) {
 private class NoteCache(var notes: List<DetailNote>)
 
 /**
- * How a note after detail rows inks its words (iOS `DetailNoteInk`). It has no
- * glyph, so a tier said in colour ([noteColor]: an error's red, a caution's
- * ink) goes on its first line: the title, or the text when there is none.
- * Everything else is the rows' own ink: a title like a row's value, a body
- * like its label.
+ * How a note after a screen's lines inks its words (iOS `DetailNoteInk`). It
+ * has no glyph, so a tier said in colour ([noteColor]: an error's red, a
+ * caution's ink) goes on its first line: the title, or the text when there is
+ * none. Everything else wears the screen's own ink: a title the primary, a
+ * body the lines' secondary.
  */
 internal enum class DetailNoteInk { Primary, Secondary, Tier }
 
@@ -199,8 +201,8 @@ internal val NoteDismissSpec = spring(
     visibilityThreshold = IntSize.VisibilityThreshold,
 )
 
-/** Between the rows' box and the first note, as a Settings section footer sits under its list. */
-internal val DetailNotesTopGap: Dp = 8.dp
+/** Between the lines (or their chips) and the first note. */
+internal val DetailNotesTopGap: Dp = 16.dp
 
 /** Space above the note at [index]: none for the first, then between notes. */
 internal fun detailNoteGap(index: Int): Dp = if (index == 0) 0.dp else 12.dp

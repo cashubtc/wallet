@@ -188,7 +188,8 @@ enum MintTransferError: Error, Equatable {
     case paymentReturned
 }
 
-private extension UInt64 {
+extension UInt64 {
+    /// The sum, or the largest amount there is when it would run past it.
     func addingClamped(_ other: UInt64) -> UInt64 {
         let sum = addingReportingOverflow(other)
         return sum.overflow ? .max : sum.partialValue

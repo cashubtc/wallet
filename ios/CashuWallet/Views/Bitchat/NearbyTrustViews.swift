@@ -31,9 +31,32 @@ struct NearbyCautionLine: View {
     }
 }
 
-/// The pay faces' pinned chrome: Send's To row with the receiver's monogram,
-/// name and trust. A receiver reaches it remembered (directly, or by passing
+/// Who the payment goes to, at the top of the review: their monogram with the
+/// name under it. A receiver reaches it remembered (directly, or by passing
 /// the emoji check), so there is nothing left to verify here.
+struct NearbyRecipientHero: View {
+    let offer: NearbyPaymentRequest
+
+    var body: some View {
+        let trust = offer.trustState
+        DetailPartyView(
+            name: offer.displayName,
+            spoken: NearbyCopy.recipient(
+                name: offer.displayName,
+                trustWord: NearbyPresentation.trustWords(for: trust)
+            )
+        ) {
+            NearbyTrustGlyph(trust: trust)
+        }
+        .accessibilityIdentifier("bitchatRecipient")
+        .padding(.top, PayReviewHeroMetrics.accessoryTopPadding)
+        .padding(.horizontal, 32)
+    }
+}
+
+/// The amount face's pinned chrome: Send's To row with the receiver's
+/// monogram, name and trust. The review shows them larger
+/// (`NearbyRecipientHero`).
 struct NearbyRecipientView: View {
     let offer: NearbyPaymentRequest
 

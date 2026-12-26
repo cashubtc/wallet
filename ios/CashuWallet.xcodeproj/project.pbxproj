@@ -30,10 +30,13 @@
 		BD0100000000000000000004 /* ReceivedBalanceFeedbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD0100000000000000000003 /* ReceivedBalanceFeedbackTests.swift */; };
 		F06000000000000000000004 /* FocusedMintQuoteMonitorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F06000000000000000000003 /* FocusedMintQuoteMonitorTests.swift */; };
 		EA1850000000000000000001 /* PaymentDetailContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA1850000000000000000002 /* PaymentDetailContent.swift */; };
+		4A43F2ABD9E9437F73CB2B5F /* DetailWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B9753A8FFDFD312F4B6BA7D /* DetailWords.swift */; };
+		DD08AC63729837420434CCA5 /* DetailLines.swift in Sources */ = {isa = PBXBuildFile; fileRef = F96F3F90567C100CF085A2C0 /* DetailLines.swift */; };
 		A09100000000000000000005 /* WalletAuditRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09100000000000000000006 /* WalletAuditRegressionTests.swift */; };
 		A09100000000000000000003 /* MintURLIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09100000000000000000004 /* MintURLIdentity.swift */; };
 		A09100000000000000000001 /* MintQuoteRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09100000000000000000002 /* MintQuoteRecovery.swift */; };
 		CD9100000000000000000001 /* MintDetailInfoLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD9100000000000000000002 /* MintDetailInfoLoader.swift */; };
+		10B38F7C4986C1296EE90991 /* MintTechnicalDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AE80B9A8CBDA66784C46488 /* MintTechnicalDetailsView.swift */; };
 		CD9100000000000000000003 /* MintDetailInfoLoaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD9100000000000000000004 /* MintDetailInfoLoaderTests.swift */; };
 		C33400000000000000000001 /* MintQuoteReconciler.swift in Sources */ = {isa = PBXBuildFile; fileRef = C33400000000000000000002 /* MintQuoteReconciler.swift */; };
 		D20000000000010F /* MintTransferEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10000000000010F /* MintTransferEngine.swift */; };
@@ -174,6 +177,7 @@
 		CM00000000000001 /* CashuMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = CM00000000000011 /* CashuMotion.swift */; };
 		DD00000000000021 /* ComponentCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD00000000000020 /* ComponentCatalogView.swift */; };
 		693D7F582CF45BC09A125F2E /* NearbyCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9763CB63538DE1CE87E26FA1 /* NearbyCatalogView.swift */; };
+		D9D393FEA420D331243E0EC6 /* PaymentFactsCatalogView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F3A94074DE185842CE77F9B /* PaymentFactsCatalogView.swift */; };
 		EE00000000000002 /* WalletStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000012 /* WalletStore.swift */; };
 		EE00000000000003 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000013 /* SettingsStore.swift */; };
 		EE00000000000004 /* TokenParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE00000000000014 /* TokenParser.swift */; };
@@ -218,6 +222,7 @@
 		66065E3DAC1447F3356E8D1A /* ReceiveNewMintNoticeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3732E7E5EEC032BBC5A6C76 /* ReceiveNewMintNoticeTests.swift */; };
 		75F0785ED96E6C8AA82A225E /* NoteColorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBE1A82D8EBD9A34EA59869C /* NoteColorTests.swift */; };
 		662B01614C2EFDCDFBF829FE /* DetailNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 897262D773909AC62C20AAF6 /* DetailNotesTests.swift */; };
+		74113039F288494CEA541E42 /* DetailWordsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 844FC3232715F0A1FC46FBA5 /* DetailWordsTests.swift */; };
 		7A1C4E9B2D8F50361E4A9C72 /* UiCleanupOptimizationsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F8D2A194C7E6B0582D1F4A8 /* UiCleanupOptimizationsTests.swift */; };
 		BC6A7C52B0E4905E0787475E /* PayFlowAnchorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A757E60C15C7B09504B1D375 /* PayFlowAnchorTests.swift */; };
 		T2B000000000000C /* HomeActionAccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = T1B000000000000C /* HomeActionAccessibilityTests.swift */; };
@@ -336,10 +341,13 @@
 		BD0100000000000000000003 /* ReceivedBalanceFeedbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ReceivedBalanceFeedbackTests.swift; path = CashuWalletTests/ReceivedBalanceFeedbackTests.swift; sourceTree = "<group>"; };
 		F06000000000000000000003 /* FocusedMintQuoteMonitorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FocusedMintQuoteMonitorTests.swift; path = CashuWalletTests/FocusedMintQuoteMonitorTests.swift; sourceTree = "<group>"; };
 		EA1850000000000000000002 /* PaymentDetailContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentDetailContent.swift; sourceTree = "<group>"; };
+		6B9753A8FFDFD312F4B6BA7D /* DetailWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailWords.swift; sourceTree = "<group>"; };
+		F96F3F90567C100CF085A2C0 /* DetailLines.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailLines.swift; sourceTree = "<group>"; };
 		A09100000000000000000006 /* WalletAuditRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/WalletAuditRegressionTests.swift; sourceTree = "<group>"; };
 		A09100000000000000000004 /* MintURLIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintURLIdentity.swift; sourceTree = "<group>"; };
 		A09100000000000000000002 /* MintQuoteRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintQuoteRecovery.swift; sourceTree = "<group>"; };
 		CD9100000000000000000002 /* MintDetailInfoLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintDetailInfoLoader.swift; sourceTree = "<group>"; };
+		8AE80B9A8CBDA66784C46488 /* MintTechnicalDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintTechnicalDetailsView.swift; sourceTree = "<group>"; };
 		CD9100000000000000000004 /* MintDetailInfoLoaderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MintDetailInfoLoaderTests.swift; path = CashuWalletTests/MintDetailInfoLoaderTests.swift; sourceTree = "<group>"; };
 		C33400000000000000000002 /* MintQuoteReconciler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintQuoteReconciler.swift; sourceTree = "<group>"; };
 		D10000000000010F /* MintTransferEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintTransferEngine.swift; sourceTree = "<group>"; };
@@ -476,6 +484,7 @@
 		AC5100000000000000000002 /* ActionConfirmationSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionConfirmationSheet.swift; sourceTree = "<group>"; };
 		DD00000000000020 /* ComponentCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComponentCatalogView.swift; sourceTree = "<group>"; };
 		9763CB63538DE1CE87E26FA1 /* NearbyCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NearbyCatalogView.swift; sourceTree = "<group>"; };
+		3F3A94074DE185842CE77F9B /* PaymentFactsCatalogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentFactsCatalogView.swift; sourceTree = "<group>"; };
 		EE00000000000012 /* WalletStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletStore.swift; sourceTree = "<group>"; };
 		EE00000000000013 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
 		EE00000000000014 /* TokenParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenParser.swift; sourceTree = "<group>"; };
@@ -524,6 +533,7 @@
 		A3732E7E5EEC032BBC5A6C76 /* ReceiveNewMintNoticeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/ReceiveNewMintNoticeTests.swift; sourceTree = "<group>"; };
 		DBE1A82D8EBD9A34EA59869C /* NoteColorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/NoteColorTests.swift; sourceTree = "<group>"; };
 		897262D773909AC62C20AAF6 /* DetailNotesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/DetailNotesTests.swift; sourceTree = "<group>"; };
+		844FC3232715F0A1FC46FBA5 /* DetailWordsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/DetailWordsTests.swift; sourceTree = "<group>"; };
 		3F8D2A194C7E6B0582D1F4A8 /* UiCleanupOptimizationsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/UiCleanupOptimizationsTests.swift; sourceTree = "<group>"; };
 		A757E60C15C7B09504B1D375 /* PayFlowAnchorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/PayFlowAnchorTests.swift; sourceTree = "<group>"; };
 		T1B000000000000C /* HomeActionAccessibilityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HomeActionAccessibilityTests.swift; path = CashuWalletTests/HomeActionAccessibilityTests.swift; sourceTree = "<group>"; };
@@ -660,6 +670,7 @@
 				A3732E7E5EEC032BBC5A6C76 /* ReceiveNewMintNoticeTests.swift */,
 				DBE1A82D8EBD9A34EA59869C /* NoteColorTests.swift */,
 				897262D773909AC62C20AAF6 /* DetailNotesTests.swift */,
+				844FC3232715F0A1FC46FBA5 /* DetailWordsTests.swift */,
 				3F8D2A194C7E6B0582D1F4A8 /* UiCleanupOptimizationsTests.swift */,
 				A757E60C15C7B09504B1D375 /* PayFlowAnchorTests.swift */,
 				T1B000000000000C /* HomeActionAccessibilityTests.swift */,
@@ -877,6 +888,7 @@
 				F40000000000000B /* MintTransferRouteView.swift */,
 				21000000000000CC /* MintDetailView.swift */,
 				CD9100000000000000000002 /* MintDetailInfoLoader.swift */,
+				8AE80B9A8CBDA66784C46488 /* MintTechnicalDetailsView.swift */,
 				21000000000000CE /* AddMintSheet.swift */,
 				2100000000000100 /* ConnectMintView.swift */,
 				21000000000000CD /* MintDiscoverySheet.swift */,
@@ -917,6 +929,7 @@
 			children = (
 				DD00000000000020 /* ComponentCatalogView.swift */,
 				9763CB63538DE1CE87E26FA1 /* NearbyCatalogView.swift */,
+				3F3A94074DE185842CE77F9B /* PaymentFactsCatalogView.swift */,
 				AD5E00000000000000000003 /* CashuRequestCatalogView.swift */,
 			);
 			path = Debug;
@@ -938,6 +951,8 @@
 				2100000000000010 /* QRCodeView.swift */,
 				018F261481B86A4E0E7E3393 /* QRCodeStyle.swift */,
 				EA1850000000000000000002 /* PaymentDetailContent.swift */,
+				6B9753A8FFDFD312F4B6BA7D /* DetailWords.swift */,
+				F96F3F90567C100CF085A2C0 /* DetailLines.swift */,
 				DD00000000000014 /* ErrorBannerView.swift */,
 				PK00000000000013 /* PrivateKeyEntry.swift */,
 				AC5100000000000000000002 /* ActionConfirmationSheet.swift */,
@@ -1448,6 +1463,7 @@
 				66065E3DAC1447F3356E8D1A /* ReceiveNewMintNoticeTests.swift in Sources */,
 				75F0785ED96E6C8AA82A225E /* NoteColorTests.swift in Sources */,
 				662B01614C2EFDCDFBF829FE /* DetailNotesTests.swift in Sources */,
+				74113039F288494CEA541E42 /* DetailWordsTests.swift in Sources */,
 				7A1C4E9B2D8F50361E4A9C72 /* UiCleanupOptimizationsTests.swift in Sources */,
 				BC6A7C52B0E4905E0787475E /* PayFlowAnchorTests.swift in Sources */,
 				T2B000000000000C /* HomeActionAccessibilityTests.swift in Sources */,
@@ -1601,6 +1617,7 @@
 				F30000000000000B /* MintTransferRouteView.swift in Sources */,
 				11000000000000CC /* MintDetailView.swift in Sources */,
 				CD9100000000000000000001 /* MintDetailInfoLoader.swift in Sources */,
+				10B38F7C4986C1296EE90991 /* MintTechnicalDetailsView.swift in Sources */,
 				11000000000000CE /* AddMintSheet.swift in Sources */,
 				1100000000000100 /* ConnectMintView.swift in Sources */,
 				11000000000000CF /* MintMethodIcons.swift in Sources */,
@@ -1610,6 +1627,8 @@
 				1100000000000010 /* QRCodeView.swift in Sources */,
 				239C97B050975F875F273774 /* QRCodeStyle.swift in Sources */,
 				EA1850000000000000000001 /* PaymentDetailContent.swift in Sources */,
+				4A43F2ABD9E9437F73CB2B5F /* DetailWords.swift in Sources */,
+				DD08AC63729837420434CCA5 /* DetailLines.swift in Sources */,
 				6A8EC9482F2580000058C21B /* TransactionIcon.swift in Sources */,
 				6A8EC94A2F2590000058C21B /* PriceService.swift in Sources */,
 				6A8EC94C2F25A0000058C21B /* NostrService.swift in Sources */,
@@ -1656,6 +1675,7 @@
 				AC5100000000000000000001 /* ActionConfirmationSheet.swift in Sources */,
 				DD00000000000021 /* ComponentCatalogView.swift in Sources */,
 				693D7F582CF45BC09A125F2E /* NearbyCatalogView.swift in Sources */,
+				D9D393FEA420D331243E0EC6 /* PaymentFactsCatalogView.swift in Sources */,
 				AD5E00000000000000000004 /* CashuRequestCatalogView.swift in Sources */,
 				EE00000000000004 /* TokenParser.swift in Sources */,
 				EE00000000000005 /* AmountFormatter.swift in Sources */,

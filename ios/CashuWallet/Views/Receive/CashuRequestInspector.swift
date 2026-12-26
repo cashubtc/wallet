@@ -1,31 +1,38 @@
 import SwiftUI
 
-// MARK: - Rows
+// MARK: - Facts
 
-/// One fact on the Cashu Request page, in the app's shared detail rows:
-/// the label on the left, the value on the right, and a pencil when tapping
-/// it edits the request.
-struct CashuRequestInspectorRow: Equatable, Identifiable {
+/// Something the request asks for that can be changed: a chip with a pencil,
+/// showing what is chosen, or what tapping it does while nothing is.
+struct CashuRequestChoice: Equatable, Identifiable {
     enum Field: String, Hashable {
-        case amount, mint, unit, description, totalReceived
+        case amount, mint, unit
     }
 
     let id: Field
+    /// The fact's name, for VoiceOver.
     let label: String
-    let value: String
-    /// The money behind a money row, so its digits roll when it changes
-    /// (`PaymentMetadataRow.amount`). Zero stands for "Any amount", which keeps
-    /// the row on the same text view.
+    let title: String
+    /// The money behind the title, so its digits roll when it changes. Zero
+    /// stands for no amount, which keeps the chip on the same text view.
     var amount: UInt64? = nil
-    var isEditable = false
-    /// Set on an editable row with nothing chosen ("Set an amount", "Choose a
-    /// mint"): the row reads as that action instead of its label and value.
-    var actionLabel: String? = nil
+    /// Nothing is chosen, so the title is an action ("Set an amount").
+    var isPrompt = false
+    /// False while a payment is arriving: the chip stays, and can't be tapped.
+    var isEnabled = true
 
-    /// What VoiceOver adds after the value on an editable row.
-    var accessibilityHint: String? {
-        isEditable ? "Edits the \(label.lowercased())" : nil
-    }
+    var accessibilityHint: String { "Edits the \(label.lowercased())" }
+}
+
+/// What the request page says about a request, apart from Nearby.
+struct CashuRequestFacts: Equatable {
+    /// Drawn as chips, before Details.
+    var choices: [CashuRequestChoice] = []
+    /// Drawn as centred lines under the chips.
+    var lines: [String] = []
+    var description: String? = nil
+    /// The last line, which arrives with the first payment.
+    var received: String? = nil
 }
 
 /// The words on the Cashu Request page that aren't Nearby's (those live in
@@ -35,76 +42,70 @@ enum CashuRequestInspectorCopy {
     static let anyAmount = "Any amount"
     static let setAmount = "Set an amount"
     static let mint = "Mint"
-    static let anyMint = "Any mint"
     static let chooseMint = "Choose a mint"
     static let unit = "Unit"
-    static let description = "Description"
-    static let totalReceived = "Total received"
-    static let requestDetailsHint = "Shows quote, request and proof identifiers"
+    static func paidIn(_ unit: String) -> String { "Paid in \(unit)" }
+    static func received(_ amount: String) -> String { "\(amount) received" }
 }
 
-/// Which facts the request shows, in order, and which of them can be edited.
-/// Pure, so the rules are tested without the screen.
-enum CashuRequestInspectorRows {
-    static func build(
+/// What the request shows, and which of it can be changed. Pure, so the rules
+/// are tested without the screen.
+enum CashuRequestInspector {
+    static func facts(
         request: CashuRequest,
         mints: [MintInfo],
         transferActive: Bool,
         formatAmount: (UInt64, String) -> String
-    ) -> [CashuRequestInspectorRow] {
+    ) -> CashuRequestFacts {
         typealias Copy = CashuRequestInspectorCopy
-        // Only the ecash NUT-18 request can rebuild its Mint / Amount / Unit
-        // in place; other rails show the same rows read-only. Nothing is
-        // editable while a Nearby payment is arriving. An editable row with
-        // nothing set reads as what tapping it does; a read-only one keeps
-        // "Any amount" or "Any mint" as its value.
-        let editable = request.rail == .ecash && !transferActive
-        let fixedAmount = request.amount.flatMap { $0 > 0 ? $0 : nil }
-        var rows: [CashuRequestInspectorRow] = [
+        let amount = request.amount.flatMap { $0 > 0 ? $0 : nil }
+        let mintUrl = request.mints.first
+        let mint = mintUrl.flatMap { url in mints.first { $0.url == url } }
+        let unit = request.unit.uppercased()
+        var facts = CashuRequestFacts(
+            description: request.displayDescription,
+            received: request.totalReceived > 0
+                ? Copy.received(formatAmount(request.totalReceived, request.unit))
+                : nil
+        )
+
+        // Only the ecash NUT-18 request can rebuild itself in place; the
+        // other rails say the same facts in lines.
+        guard request.rail == .ecash else {
+            let asked = amount.map { formatAmount($0, request.unit) } ?? Copy.anyAmount
+            facts.lines = DetailWords.parties(amount: asked, to: mintUrl.map { mintName(for: $0, in: mints) })
+            return facts
+        }
+
+        facts.choices = [
             .init(
                 id: .amount,
                 label: Copy.amount,
-                value: fixedAmount.map { formatAmount($0, request.unit) } ?? Copy.anyAmount,
-                amount: fixedAmount ?? 0,
-                isEditable: editable,
-                actionLabel: editable && fixedAmount == nil ? Copy.setAmount : nil
+                title: amount.map { formatAmount($0, request.unit) } ?? Copy.setAmount,
+                amount: amount ?? 0,
+                isPrompt: amount == nil,
+                isEnabled: !transferActive
             ),
             .init(
                 id: .mint,
                 label: Copy.mint,
-                value: mintName(for: request.mints.first, in: mints),
-                isEditable: editable,
-                actionLabel: editable && request.mints.first == nil ? Copy.chooseMint : nil
+                title: mintUrl.map { mintName(for: $0, in: mints) } ?? Copy.chooseMint,
+                isPrompt: mintUrl == nil,
+                isEnabled: !transferActive
             ),
         ]
-        if request.rail == .ecash {
-            let mint = request.mints.first.flatMap { url in mints.first { $0.url == url } }
-            rows.append(.init(
-                id: .unit,
-                label: Copy.unit,
-                value: request.unit.uppercased(),
-                // A mint with one unit has nothing to choose between.
-                isEditable: editable && (mint?.supportsMultipleUnits ?? false)
-            ))
+        // A mint with one unit has nothing to choose between. Sats go without
+        // saying; any other unit is worth a line.
+        if mint?.supportsMultipleUnits == true {
+            facts.choices.append(.init(id: .unit, label: Copy.unit, title: unit, isEnabled: !transferActive))
+        } else if request.unit.lowercased() != "sat" {
+            facts.lines = [Copy.paidIn(unit)]
         }
-        if let description = request.displayDescription {
-            rows.append(.init(id: .description, label: Copy.description, value: description))
-        }
-        if request.totalReceived > 0 {
-            rows.append(.init(
-                id: .totalReceived,
-                label: Copy.totalReceived,
-                value: formatAmount(request.totalReceived, request.unit),
-                amount: request.totalReceived
-            ))
-        }
-        return rows
+        return facts
     }
 
-    /// The request's mint by the name the wallet knows it by, else its host;
-    /// "Any mint" for a request that takes any.
-    static func mintName(for url: String?, in mints: [MintInfo]) -> String {
-        guard let url else { return CashuRequestInspectorCopy.anyMint }
+    /// The request's mint by the name the wallet knows it by, else its host.
+    static func mintName(for url: String, in mints: [MintInfo]) -> String {
         if let mint = mints.first(where: { $0.url == url }) { return mint.name }
         return URL(string: url)?.host ?? url
     }
@@ -176,8 +177,8 @@ struct NearbyReceiveRowModel: Equatable {
 
 // MARK: - Motion
 
-/// How a row or section arrives and leaves: it fades while the space it takes
-/// opens or closes, uncovered from its top edge in step with the rows below
+/// How a line or section arrives and leaves: it fades while the space it takes
+/// opens or closes, uncovered from its top edge in step with what's below
 /// moving. Under Reduce Motion it only fades.
 extension AnyTransition {
     static func inspectorReveal(reduceMotion: Bool) -> AnyTransition {
@@ -214,8 +215,9 @@ private struct InspectorRevealMask: ViewModifier, Animatable {
 
 // MARK: - The page's details
 
-/// Everything under the QR, in the shared detail rows: a delivery notice,
-/// Nearby, the request's facts, Details and a New Request error.
+/// Everything under the QR: a delivery notice, Nearby's line, what can be
+/// changed or opened on chips, what there is to know in lines, and a New
+/// Request error.
 struct CashuRequestInspectorDetails: View {
     let nearby: NearbyReceiveRowModel?
     var nearbyPermissionDenied = false
@@ -223,37 +225,31 @@ struct CashuRequestInspectorDetails: View {
     var onRenameNearby: (String) -> Void = { _ in }
     var onNearbyPermission: () -> Void = {}
     let deliveryNotice: CashuRequestNostrReadiness.DeliveryNotice?
-    let rows: [CashuRequestInspectorRow]
+    let facts: CashuRequestFacts
     let regenerationError: String?
-    let onEdit: (CashuRequestInspectorRow.Field) -> Void
+    let onEdit: (CashuRequestChoice.Field) -> Void
     let onDetails: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The page appears in place: changes are animated only once it is up,
-    /// so a Nearby row that arrives as the session starts doesn't play an
+    /// so a Nearby line that arrives as the session starts doesn't play an
     /// entrance.
     @State private var animatesChanges = false
 
-    /// What changes the page's shape: a row or note arriving or leaving, a
-    /// row's pencil, or a row trading its action label for a value.
+    /// What changes the page's shape: a line, chip or note arriving or
+    /// leaving, or a chip changing width with its words.
     private struct Structure: Equatable {
-        var nearby: Bool
         var nearbyFace: NearbyReceiveRowModel.Face?
         var notice: Bool
-        var rows: [CashuRequestInspectorRow.Field]
-        var editable: [Bool]
-        var prompts: [Bool]
+        var facts: CashuRequestFacts
         var error: Bool
     }
 
     private var structure: Structure {
         Structure(
-            nearby: nearby != nil,
             nearbyFace: nearby?.face,
             notice: deliveryNotice != nil,
-            rows: rows.map(\.id),
-            editable: rows.map(\.isEditable),
-            prompts: rows.map { $0.actionLabel != nil },
+            facts: facts,
             error: regenerationError != nil
         )
     }
@@ -261,8 +257,6 @@ struct CashuRequestInspectorDetails: View {
     private var reveal: AnyTransition { .inspectorReveal(reduceMotion: reduceMotion) }
 
     var body: some View {
-        // The app's shared detail rows in their grouped box, as the Lightning
-        // and Bitcoin requests, History and the review screens show their facts.
         VStack(spacing: 0) {
             // Whether this request can be paid at all: said first, under the
             // code it is about, where main's request page put its delivery status.
@@ -272,59 +266,57 @@ struct CashuRequestInspectorDetails: View {
                     title: deliveryNotice.title,
                     severity: .caution
                 )
-                // The detail rows' note style: no glyph, the tier in the title's ink.
-                .environment(\.noticeFollowsDetailRows, true)
-                .paymentDetailColumn()
+                // The note style of the lines: centred, no glyph, the tier in
+                // the title's ink.
+                .environment(\.noticeFollowsDetailLines, true)
+                .detailLineColumn()
                 .padding(.bottom, 12)
                 .transition(reveal)
             }
 
-            // Nearby's radar over the box: whether payers can see this phone,
-            // and the way to fix it when they can't.
+            // Nearby's line: whether payers can see this phone and under what
+            // name, and the way to fix it when they can't.
             if let nearby {
                 NearbyReceiveRadar(
                     model: nearby,
                     permissionDenied: nearbyPermissionDenied,
-                    onPermissionAction: onNearbyPermission
+                    onPermissionAction: onNearbyPermission,
+                    onWillEditName: onWillEditNearbyName,
+                    onRename: onRenameNearby
                 )
                 .transition(reveal)
             }
 
-            // One box: Nearby's name first while payers can see it, then the
-            // request's facts and Details.
-            DetailRowGroup {
-                if let nearby, !nearby.isSetup {
-                    NearbyReceiveRow(
-                        model: nearby,
-                        onWillEditName: onWillEditNearbyName,
-                        onRename: onRenameNearby
-                    )
-                    .transition(reveal)
-                }
-
-                ForEach(rows) { row in
-                    if row.id == .description {
-                        DescriptionDetailRow(description: row.value)
-                            .transition(reveal)
-                    } else {
-                        PaymentMetadataRow(
-                            label: row.label,
-                            value: row.value,
-                            hint: row.accessibilityHint,
-                            actionLabel: row.actionLabel,
-                            amount: row.amount,
-                            action: row.isEditable ? { onEdit(row.id) } : nil
-                        )
-                        .transition(reveal)
+            DetailChips {
+                ForEach(facts.choices) { choice in
+                    DetailChip(
+                        title: choice.title,
+                        symbol: "pencil",
+                        label: choice.isPrompt ? nil : choice.label,
+                        hint: choice.accessibilityHint,
+                        amount: choice.amount
+                    ) {
+                        onEdit(choice.id)
                     }
+                    .disabled(!choice.isEnabled)
                 }
-
-                PaymentDetailsButton(action: onDetails)
-                    .accessibilityHint(CashuRequestInspectorCopy.requestDetailsHint)
-                    .accessibilityIdentifier("cashu.history.details")
+                DetailChip.details(action: onDetails)
             }
 
-            // New Request failed: said after the rows, by the actions.
+            DetailLines {
+                ForEach(facts.lines, id: \.self) { line in
+                    DetailLine(line).transition(reveal)
+                }
+                if let description = facts.description {
+                    DetailQuote(description).transition(reveal)
+                }
+                if let received = facts.received {
+                    DetailLine(received).transition(reveal)
+                }
+            }
+            .padding(.top, CashuRequestPageMetrics.chipsLinesGap)
+
+            // New Request failed: said last, by the actions.
             DetailNotes {
                 if let regenerationError {
                     InlineNotice(message: regenerationError, severity: .error)
@@ -355,6 +347,9 @@ enum CashuRequestPageMetrics {
     static let cardPadding: CGFloat = 32
     static let topPadding: CGFloat = 8
     static let qrDetailsGap: CGFloat = 20
+    /// From the chips' faces to the first line under them, with the touch
+    /// room below each face.
+    static let chipsLinesGap: CGFloat = 12
     /// After the last line, short of the buttons (`PayFlowScaffold.endRoom`).
     static let endRoom: CGFloat = 24
 
@@ -382,7 +377,7 @@ struct CashuRequestInspectorLayout<QR: View, Details: View, Footer: View>: View 
 
     var body: some View {
         GeometryReader { geometry in
-            // Pushed from History the QR keeps its full size and the rows
+            // Pushed from History the QR keeps its full size and the details
             // scroll; only Receive's own page gives up QR height.
             let size = isActivityPage
                 ? min(CashuRequestPageMetrics.maxQR, geometry.size.width - 64)
@@ -417,8 +412,8 @@ struct CashuRequestInspectorLayout<QR: View, Details: View, Footer: View>: View 
                 details()
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                        // The first measure sets the QR; later ones (a row
-                        // arriving) ease it to its new size with the rows.
+                        // The first measure sets the QR; later ones (a line
+                        // arriving) ease it to its new size with the page.
                         if detailsHeight == 0 {
                             detailsHeight = height
                         } else {

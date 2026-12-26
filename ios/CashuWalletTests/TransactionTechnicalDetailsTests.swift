@@ -75,6 +75,41 @@ final class TransactionTechnicalDetailsTests: XCTestCase {
         XCTAssertEqual(labels(details, "Quote"), ["Quote ID", "Type", "Request"])
     }
 
+    func testAPaymentWithoutAQuoteStillCarriesWhatWasPaid() {
+        var tx = transaction(type: .outgoing)
+        tx.invoice = "lnbc210n1pexampleinvoicewithalongtail"
+        tx.sagaId = "5f1c2b3a-0000-4000-8000-00000000abcd"
+
+        let details = TransactionTechnicalDetails(transaction: tx)
+
+        XCTAssertEqual(labels(details, "Transaction"),
+                       ["ID", "Method", "Direction", "Status", "Date", "Amount", "Fee", "Mint", "Request", "Saga ID"])
+        XCTAssertEqual(row(details, "Request")?.fullValue, "lnbc210n1pexampleinvoicewithalongtail")
+        XCTAssertEqual(row(details, "Request")?.isCopyable, true)
+    }
+
+    func testAnOnchainPaymentCarriesItsAddress() {
+        let address = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"
+        var tx = transaction(type: .outgoing, kind: .onchain)
+        tx.invoice = address
+        XCTAssertEqual(row(TransactionTechnicalDetails(transaction: tx), "Address")?.fullValue, address)
+
+        tx.quoteId = "deposit-quote"
+        let quoted = TransactionTechnicalDetails(transaction: tx)
+        XCTAssertFalse(labels(quoted, "Transaction").contains("Address"), "The quote carries it")
+        XCTAssertEqual(labels(quoted, "Quote"), ["Quote ID", "Type", "Address"])
+    }
+
+    func testAHashedDescriptionIsAnIdentifierNotADescription() {
+        let hash = String(repeating: "c", count: 64)
+        var tx = transaction()
+        tx.quoteId = "quote"
+        tx.memo = "Hash: \(hash)"
+        XCTAssertEqual(row(TransactionTechnicalDetails(transaction: tx), "Hash")?.fullValue, hash)
+        tx.memo = "Coffee"
+        XCTAssertNil(row(TransactionTechnicalDetails(transaction: tx), "Hash"))
+    }
+
     func testBolt12OfferResolvesMethodFromQuoteAndNeverExpires() {
         var tx = transaction()
         tx.quoteId = "offer-quote"
@@ -234,6 +269,8 @@ final class TransactionTechnicalDetailsTests: XCTestCase {
         XCTAssertEqual(TransactionTechnicalDetails.copyConfirmation(for: "Mint"), "Copied mint URL")
         XCTAssertEqual(TransactionTechnicalDetails.copyConfirmation(for: "Payment Proof"), "Copied payment proof")
         XCTAssertEqual(TransactionTechnicalDetails.copyConfirmation(for: "Transaction ID"), "Copied transaction ID")
+        XCTAssertEqual(TransactionTechnicalDetails.copyConfirmation(for: "Address"), "Copied Bitcoin address")
+        XCTAssertEqual(TransactionTechnicalDetails.copyConfirmation(for: "Hash"), "Copied description hash")
     }
     func testCachedQuoteUsesCurrentTransactionAfterSameIDCompletes() {
         var tx = transaction(type: .outgoing, status: .pending)

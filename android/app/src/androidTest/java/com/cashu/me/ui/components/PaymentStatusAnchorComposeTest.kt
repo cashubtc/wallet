@@ -95,10 +95,9 @@ class PaymentStatusAnchorComposeTest {
         PaymentStatusScreen(
             phase = PaymentStatusPhase.Success,
             title = TITLE,
-            successAmount = "2,100 sat",
+            facts = PaymentStatusFacts(amount = "2,100 sat", to = "Testnut mint"),
             onDone = {},
             modifier = modifier,
-            rows = { InspectorRow(label = "Mint", value = "Testnut mint") },
         )
     }
 

@@ -21,13 +21,14 @@ struct ComponentCatalogView: View {
     /// Which page to render. Split in two so each fits one screenshot without
     /// scrolling, and so each pairs with its Android counterpart.
     enum Page {
-        case matrix, variants, activity, history, onchainStatus, transfer, awaitingMint, paymentFailed
+        case matrix, variants, activity, history, transfer, awaitingMint, paymentFailed
         case sendRecovery(SendRecoveryCatalog.Variant)
         case statusHost(StatusHostCatalog.Host, StatusHostCatalog.Face)
         case receiveEcash(CatalogData), receiveEcashRetry, transferAmount, historyRows(CatalogData), tabs(MainTabView.Tab), tabsWorst
         case app(MainTabView.Tab, CatalogData), mintDetail(CatalogData), mintPicker(CatalogData), notices(CatalogData)
         case nearby(String)
         case cashuRequest(String)
+        case facts(String)
 
         init(rawValue: String?) {
             switch rawValue {
@@ -43,7 +44,6 @@ struct ComponentCatalogView: View {
             case "activity": self = .activity
             case "history": self = .history
             case "variants": self = .variants
-            case "onchain-status": self = .onchainStatus
             case "transfer": self = .transfer
             case "awaiting-mint": self = .awaitingMint
             case "payment-failed": self = .paymentFailed
@@ -74,6 +74,9 @@ struct ComponentCatalogView: View {
                 } else if parts.count >= 2, parts[0] == "nearby" {
                     // `nearby-<variant>`, for example `nearby-check-payer`.
                     self = .nearby(parts.dropFirst().joined(separator: "-"))
+                } else if parts.count >= 2, parts[0] == "facts" {
+                    // `facts-<variant>`, for example `facts-receipt-paid-worst`.
+                    self = .facts(parts.dropFirst().joined(separator: "-"))
                 } else if parts.count >= 2, parts[0] == "app" {
                     let tab: MainTabView.Tab = switch parts[1] {
                     case "history": .history
@@ -91,7 +94,7 @@ struct ComponentCatalogView: View {
         var fillsScreen: Bool {
             switch self {
             case .awaitingMint, .paymentFailed, .sendRecovery, .receiveEcash, .receiveEcashRetry, .tabs, .tabsWorst,
-                 .app, .mintDetail, .mintPicker, .notices, .nearby, .cashuRequest, .statusHost: return true
+                 .app, .mintDetail, .mintPicker, .notices, .nearby, .cashuRequest, .facts, .statusHost: return true
             default: return false
             }
         }
@@ -109,8 +112,6 @@ struct ComponentCatalogView: View {
                 ActivityDetailCatalog()
             case .history:
                 ActivityDetailCatalog(historyRows: true)
-            case .onchainStatus:
-                OnchainStatusCatalog()
             case .transfer:
                 MintTransferCatalog()
             case .transferAmount:
@@ -148,6 +149,8 @@ struct ComponentCatalogView: View {
                 NearbyCatalogView(variant: variant)
             case .cashuRequest(let variant):
                 CashuRequestCatalogView(variant: variant)
+            case .facts(let variant):
+                PaymentFactsCatalogView(variant: variant)
             case .statusHost(let host, let face):
                 StatusHostCatalog(host: host, face: face)
             }
@@ -262,36 +265,6 @@ struct ComponentCatalogView: View {
     }
 }
 
-/// Steps the on-chain Status row through every value so a UI test can check
-/// the row never changes size (DESIGN.md → On-chain receive status).
-private struct OnchainStatusCatalog: View {
-    @State private var index = 0
-    @State private var retries = 0
-    private let statuses: [OnchainDepositStatus] = [
-        .waiting,
-        .inMempool(amount: 2_317),
-        .confirming(amount: 2_317, confirmations: 1),
-        .confirming(amount: 300_000, confirmations: 45),
-        .adding(amount: 300_000),
-        .retrying(amount: 300_000, needsAttention: false),
-        .retrying(amount: 300_000, needsAttention: true),
-        .expired,
-    ]
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Text("On-chain status").font(.title)
-            DetailRowGroup {
-                OnchainDepositStatusRow(status: statuses[index], useBitcoinSymbol: true) { retries += 1 }
-            }
-            Button("Next status") { index = (index + 1) % statuses.count }
-                .accessibilityIdentifier("next-onchain-status")
-            Text("Retries: \(retries)")
-                .accessibilityIdentifier("onchain-status-retries")
-        }
-    }
-}
-
 /// The transfer sheet over fixture mints. Choosing mints, entering an amount and
 /// swapping direction need no wallet; only quoting does. `typedAmount` opens it
 /// with that amount already typed, so its note under the amount shows without a
@@ -362,17 +335,10 @@ struct StatusHostCatalog: View {
 
     private var status: some View {
         PaymentStatusView(
-            details: face == .received
-                ? [
-                    .init(label: "Amount", isAmount: true, value: "2,100 sat"),
-                    .init(label: "Mint", value: "Testnut mint"),
-                ]
-                : [
-                    .init(label: "To", value: "Coffee Cart"),
-                    .init(label: "Amount", isAmount: true, value: "2,100 sat"),
-                    .init(label: "Mint", value: "Testnut mint"),
-                    .init(label: "Network fee", value: "2 sat"),
-                ],
+            facts: face == .received
+                ? .init(amount: "2,100 sat", to: "Testnut mint")
+                : .init(amount: "2,100 sat", to: "Coffee Cart", from: "Testnut mint",
+                        fee: .amount("2 sat", isNetwork: true)),
             phase: {
                 switch face {
                 case .sent, .received: return .success
@@ -405,12 +371,7 @@ private struct AwaitingMintCatalog: View {
 
     var body: some View {
         PaymentStatusView(
-            details: [
-                .init(label: "Method", value: "BOLT11"),
-                .init(label: "Amount", isAmount: true, value: "2,500 sat"),
-                .init(label: "Network fee", value: "10 sat"),
-                .init(label: "Mint", value: "Testnut"),
-            ],
+            facts: .init(amount: "2,500 sat", from: "Testnut", fee: .amount("10 sat", isNetwork: true)),
             phase: .failure(
                 message: message.text,
                 isCaution: message.severity == .caution,
@@ -703,6 +664,15 @@ private struct CatalogDataSwitch: ViewModifier {
     var edge: VerticalEdge = .bottom
 
     func body(content: Content) -> some View {
+        // Screenshots leave the switch out.
+        if ProcessInfo.processInfo.environment["HIDE_CATALOG_SWITCH"] == "1" {
+            content
+        } else {
+            switched(content)
+        }
+    }
+
+    private func switched(_ content: Content) -> some View {
         content.safeAreaInset(edge: edge, spacing: 0) {
             Picker("Data", selection: $data) {
                 ForEach(options) { Text($0.label).tag($0) }

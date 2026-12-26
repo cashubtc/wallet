@@ -497,7 +497,7 @@ struct ReceiveLightningView: View {
 
     private func requestFailureView(_ failure: ReceiveRequestFailure) -> some View {
         PaymentStatusView(
-            details: [],
+            facts: .none,
             phase: .failure(message: failure.message),
             failureTitle: failure.title,
             onDone: { requestFailure = nil },
@@ -723,7 +723,7 @@ struct ReceiveLightningView: View {
 
     // MARK: - Request Display View
 
-    /// Receive and History share the QR, amount, status, details, and actions.
+    /// Receive and History share the QR, amount, status, facts, and actions.
     @ViewBuilder
     private func requestDisplayView(quote: MintQuoteInfo) -> some View {
         VStack(spacing: 0) {
@@ -754,10 +754,16 @@ struct ReceiveLightningView: View {
                 }
             } details: {
                 VStack(spacing: 16) {
-                    // On-chain keeps nothing above its rows: a deposit shows in
+                    // On-chain keeps nothing above its facts: a deposit shows in
                     // the QR's square, so no line appears or disappears here.
                     if quote.paymentMethod != .onchain, !quote.isAmountless { amountSummary(for: quote) }
-                    if quote.paymentMethod != .onchain { statusBadge }
+                    if quote.paymentMethod != .onchain {
+                        statusBadge
+                    } else if case .expired = depositStatus(for: quote) {
+                        // An address that expired with nothing paid has no
+                        // amount to show, so it says so itself.
+                        expiredBadge
+                    }
 
                     if quote.paymentMethod == .bolt11, quote.amountPaid == 0,
                        !isPaid && !isExpired && expiryTimeRemaining > 0 {
@@ -773,64 +779,7 @@ struct ReceiveLightningView: View {
                             ? ErrorSeverity.error.foreground : Color.primary.opacity(0.5))
                     }
 
-                    DetailRowGroup {
-                        if quote.paymentMethod == .onchain {
-                            // An address that expired with nothing paid has no
-                            // amount to show, so it says so in a Status row.
-                            if case .expired = depositStatus(for: quote) {
-                                OnchainDepositStatusRow(
-                                    status: .expired,
-                                    useBitcoinSymbol: settings.useBitcoinSymbol
-                                )
-                            }
-                            PaymentMetadataRow(label: "Address", value: PaymentRequestDecoder.middleTruncated(quote.request),
-                                               symbol: "doc.on.doc", hint: "Copies the Bitcoin address") {
-                                copyRequest(quote.request)
-                            }
-                            .disabled(isCreatingRequest)
-                            .opacity(isCreatingRequest ? 0.5 : 1)
-                        }
-                        PaymentMetadataRow(label: "Mint", value: mintDisplayValue(for: quote) ?? "Unknown mint")
-                        if quote.paymentMethod == .bolt12 && mintSupportsBolt12Description {
-                            // With nothing written yet the row is the action itself.
-                            let written = CashuRequestStore.shared.intent(forQuoteId: quote.id)?.memo ?? quote.description
-                            let description = written?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                                ? written : nil
-                            PaymentMetadataRow(
-                                label: "Description",
-                                value: description ?? "",
-                                actionLabel: description == nil ? "Add a description" : nil,
-                                action: { showReusableDescriptionEditor = true }
-                            )
-                            .disabled(isCreatingRequest)
-                            .opacity(isCreatingRequest ? 0.5 : 1)
-                        } else if let description = CashuRequestStore.shared.intent(forQuoteId: quote.id)?.displayDescription
-                            ?? MintQuoteDomain.normalizedOfferDescription(quote.description) {
-                            DescriptionDetailRow(description: description)
-                        }
-                        if quote.paymentMethod == .bolt12 {
-                            // An offer for any amount: the row is the action itself.
-                            let fixedAmount = quote.isAmountless ? nil : quote.amount
-                            PaymentMetadataRow(
-                                label: "Amount",
-                                value: fixedAmount.map { formatQuoteAmount($0, unit: quote.unit) } ?? "",
-                                actionLabel: fixedAmount == nil ? "Set an amount" : nil,
-                                action: { showReusableAmountPicker = true }
-                            )
-                            .disabled(isCreatingRequest)
-                            .opacity(isCreatingRequest ? 0.5 : 1)
-                            if quote.amountIssued > 0 {
-                                PaymentMetadataRow(label: "Total received",
-                                          value: formatQuoteAmount(quote.amountIssued, unit: quote.unit))
-                            }
-                        }
-                        if let explorerURL = blockExplorerURL(for: quote) {
-                            PaymentExplorerLink(label: blockExplorerLabel(for: quote), url: explorerURL)
-                        }
-                        if CashuRequestStore.shared.intent(forQuoteId: quote.id) != nil || detailTransaction(for: quote) != nil {
-                            PaymentDetailsButton { showTechnicalDetails = true }
-                        }
-                    }
+                    requestFacts(for: quote)
                 }
             }
             .contentFitMeasured { requestSize.body = $0 }
@@ -878,6 +827,72 @@ struct ReceiveLightningView: View {
                 )
             }
         }
+    }
+
+    /// Where the money goes and what it is for, in lines; what can be changed
+    /// or opened sits on chips under them.
+    private func requestFacts(for quote: MintQuoteInfo) -> some View {
+        let isReusable = quote.paymentMethod == .bolt12
+        let canDescribe = isReusable && mintSupportsBolt12Description
+        let description = requestDescription(for: quote)
+        return VStack(spacing: 0) {
+            DetailLines {
+                // The code's own words, to check a pasted address against.
+                if quote.paymentMethod == .onchain {
+                    let address = PaymentRequestDecoder.middleTruncated(quote.request)
+                    DetailLine(address, spoken: "Address, \(address)")
+                }
+                if let mint = mintDisplayValue(for: quote) { DetailLine("To \(mint)") }
+                if let description { DetailQuote(description) }
+                if isReusable, quote.amountIssued > 0 {
+                    DetailLine(CashuRequestInspectorCopy.received(
+                        formatQuoteAmount(quote.amountIssued, unit: quote.unit)
+                    ))
+                }
+            }
+
+            DetailChips {
+                if isReusable {
+                    // The amount itself shows large above.
+                    DetailChip(
+                        title: quote.isAmountless ? CashuRequestInspectorCopy.setAmount : "Change amount",
+                        symbol: "pencil"
+                    ) {
+                        showReusableAmountPicker = true
+                    }
+                    .disabled(isCreatingRequest)
+                }
+                if canDescribe {
+                    DetailChip(
+                        title: description == nil ? "Add a description" : "Edit description",
+                        symbol: "pencil"
+                    ) {
+                        showReusableDescriptionEditor = true
+                    }
+                    .disabled(isCreatingRequest)
+                }
+                if let explorerURL = blockExplorerURL(for: quote) {
+                    DetailLinkChip.explorer(explorerURL, label: blockExplorerLabel)
+                }
+                if CashuRequestStore.shared.intent(forQuoteId: quote.id) != nil || detailTransaction(for: quote) != nil {
+                    DetailChip.details { showTechnicalDetails = true }
+                }
+            }
+            .padding(.top, DetailLineMetrics.chipsGap)
+        }
+        // The sheet fits its content, so the lines keep off the button.
+        .padding(.bottom, 8)
+    }
+
+    /// What the request is for: the words written for a reusable offer, else
+    /// what the stored request or the mint's quote carries.
+    private func requestDescription(for quote: MintQuoteInfo) -> String? {
+        let stored = CashuRequestStore.shared.intent(forQuoteId: quote.id)
+        if quote.paymentMethod == .bolt12, mintSupportsBolt12Description {
+            let written = (stored?.memo ?? quote.description)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return written.flatMap { $0.isEmpty ? nil : $0 }
+        }
+        return stored?.displayDescription ?? MintQuoteDomain.normalizedOfferDescription(quote.description)
     }
 
     private func startDisplayingQuote(_ quote: MintQuoteInfo) {
@@ -984,12 +999,15 @@ struct ReceiveLightningView: View {
 
     /// Full-screen success shown once ecash is issued — the exact same
     /// `PaymentStatusView` the pay/send flows use, so a received payment reads
-    /// identically to a sent one (checkmark → title → detail block → Done).
+    /// identically to a sent one (checkmark → title → amount and lines → Done).
     /// Stays until the user taps Done. This view is reached only after the
     /// reconciliation path has verified that ecash was issued.
     private func receiveSuccessView(quote: MintQuoteInfo) -> some View {
         PaymentStatusView(
-            details: receiveSuccessRows(quote: quote),
+            facts: .init(
+                amount: (receivedAmount ?? quote.amount).map { formatQuoteAmount($0, unit: quote.unit) },
+                to: mintDisplayValue(for: quote)
+            ),
             phase: .success,
             successTitle: "Payment Received",
             onDone: {
@@ -1001,24 +1019,6 @@ struct ReceiveLightningView: View {
             },
             onRetry: {}
         )
-    }
-
-    private func receiveSuccessRows(quote: MintQuoteInfo) -> [PaymentStatusView.DetailRow] {
-        var rows: [PaymentStatusView.DetailRow] = []
-        if let amount = receivedAmount ?? quote.amount {
-            rows.append(.init(
-                label: "Amount",
-                isAmount: true,
-                value: formatQuoteAmount(amount, unit: quote.unit)
-            ))
-        }
-        if quote.paymentMethod != .bolt11, let mint = mintDisplayValue(for: quote) {
-            rows.append(.init(
-                label: "Mint",
-                value: mint
-            ))
-        }
-        return rows
     }
 
     private func amountSummary(for quote: MintQuoteInfo) -> some View {
@@ -1048,6 +1048,18 @@ struct ReceiveLightningView: View {
 
     // MARK: - Status Badge
 
+    private var expiredBadge: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "xmark.circle.fill")
+                .accessibilityHidden(true)
+            Text("Expired")
+        }
+        .font(.subheadline.weight(.medium))
+        // Same severity token as the countdown above it, which already
+        // moved off Color.red — the two states of one clock.
+        .foregroundStyle(ErrorSeverity.error.foreground)
+    }
+
     @ViewBuilder
     private var statusBadge: some View {
         Group {
@@ -1064,20 +1076,12 @@ struct ReceiveLightningView: View {
                 .foregroundStyle(.secondary)
                 .transition(.opacity)
             } else if isExpired, (mintQuote?.mintableAmount ?? 0) == 0 {
-                HStack(spacing: 6) {
-                    Image(systemName: "xmark.circle.fill")
-                        .accessibilityHidden(true)
-                    Text("Expired")
-                }
-                .font(.subheadline.weight(.medium))
-                // Same severity token as the countdown above it, which already
-                // moved off Color.red — the two states of one clock.
-                .foregroundStyle(ErrorSeverity.error.foreground)
-                .transition(.opacity)
+                expiredBadge
+                    .transition(.opacity)
             } else if (mintQuote?.mintableAmount ?? 0) > 0,
                       mintRetryStatus.state == .needsAttention {
-                // Repeated failures: the status line itself retries, with the
-                // same trailing glyph the on-chain Status row uses.
+                // Repeated failures: the status line itself retries, and its
+                // trailing glyph says so.
                 Button(action: retryPendingMintQuote) {
                     // The glyph is inline so a wrapped line still ends with it.
                     (Text("Payment received, not added yet ")
@@ -1085,7 +1089,7 @@ struct ReceiveLightningView: View {
                     .multilineTextAlignment(.center)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    // A full touch target without moving the rows below.
+                    // A full touch target without moving the lines below.
                     .padding(.vertical, 12)
                     .contentShape(Rectangle())
                     .padding(.vertical, -12)
@@ -1191,12 +1195,8 @@ struct ReceiveLightningView: View {
         return OnchainExplorer.addressWebURL(for: quote.request, mintURL: quote.mintURL)
     }
 
-    private func blockExplorerLabel(for quote: MintQuoteInfo) -> String {
-        guard quote.paymentMethod == .onchain else {
-            return "View in block explorer"
-        }
-
-        return onchainObservation == nil
+    private var blockExplorerLabel: String {
+        onchainObservation == nil
             ? "View address in block explorer"
             : "View transaction in block explorer"
     }
@@ -1826,75 +1826,6 @@ struct ReceiveLightningView: View {
     }
 
 
-}
-
-/// The on-chain sheet's Status row: always mounted, one line, and only its
-/// value changes — so a deposit's progress never moves the rows below it or
-/// resizes the QR. Each change is announced once (DESIGN.md → On-chain
-/// receive status).
-struct OnchainDepositStatusRow: View {
-    let status: OnchainDepositStatus
-    let useBitcoinSymbol: Bool
-    /// Offered only once retries need attention: the row gains a trailing
-    /// retry glyph and becomes the button, like the Address row's copy glyph.
-    var onRetry: (() -> Void)?
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private func value(for status: OnchainDepositStatus) -> (text: String, spoken: String) {
-        status.sheetValue { AmountFormatter.satsParts($0, useBitcoinSymbol: useBitcoinSymbol) }
-    }
-
-    private var retry: (() -> Void)? {
-        status.needsAttention ? onRetry : nil
-    }
-
-    /// Inline, so when the value wraps at accessibility sizes the glyph ends
-    /// the sentence instead of sitting beside its first line.
-    private var retryGlyph: Text {
-        Text(Image(systemName: "arrow.clockwise")).font(.footnote).foregroundStyle(.tertiary)
-    }
-
-    var body: some View {
-        let current = value(for: status)
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 16))
-        let row = layout {
-            Text("Status")
-                .foregroundStyle(.secondary)
-            if !stacked {
-                Spacer(minLength: 0)
-            }
-            (retry == nil ? Text(current.text) : Text("\(current.text) ") + retryGlyph)
-                .fontWeight(.regular)
-                .lineLimit(stacked ? nil : 1)
-                .truncationMode(.tail)
-                .contentTransition(.opacity)
-                .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: current.text)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // Always the interactive height, so becoming a button never moves a row.
-        .paymentDetailRow(isInteractive: true)
-        .contentShape(Rectangle())
-
-        Group {
-            if let retry {
-                Button(action: retry) { row }
-                    .buttonStyle(.detailRow)
-                    .accessibilityHint("Tries to add the payment to your wallet again")
-            } else {
-                row.accessibilityElement(children: .ignore)
-            }
-        }
-        .accessibilityLabel("Status")
-        .accessibilityValue(current.spoken)
-        .accessibilityIdentifier("cashu.receive.onchain-status")
-        .onChange(of: status) { _, newStatus in
-            AccessibilityNotification.Announcement(value(for: newStatus).spoken).post()
-        }
-    }
 }
 
 /// What a seen deposit is waiting on, under its amount: a spinning "Pending"

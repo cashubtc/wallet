@@ -1,190 +1,213 @@
 package com.cashu.me.ui.components
 
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.theme.CashuTheme
 
-/**
- * True for rows inside a [DetailRowGroup]. The shared detail rows
- * ([InspectorRow], [DescriptionDetailRow], [ExplorerLinkRow] and the like)
- * then fill the box's width and take the group's measures instead of their own.
- */
-internal val LocalInDetailRowGroup = staticCompositionLocalOf { false }
-
-/** Inside a group every row is at least this tall, on every screen. */
-internal val DetailRowMinHeight = 48.dp
+private val DetailRowMinHeight = 48.dp
+private val DetailRowGlyphSize = 18.dp
+private const val DetailRowsStackAtFontScale = 1.3f
 
 /**
- * How wide a group of detail rows grows: the screen's content width, so the
- * box lines up with the full-width buttons, up to a readable column on a
- * tablet or in landscape, where it is centred.
- */
-internal val DetailGroupMaxWidth = 560.dp
-
-/** The width of a [DetailRowGroup], for what must line up with one (its notes, a section's header). */
-internal fun Modifier.detailGroupWidth(): Modifier = fillMaxWidth()
-    .wrapContentWidth(Alignment.CenterHorizontally)
-    .widthIn(max = DetailGroupMaxWidth)
-    .fillMaxWidth()
-
-/** The box's four corners. */
-private val DetailGroupShape = RoundedCornerShape(24.dp)
-
-/**
- * A row that opens or closes takes its divider with it over this much of its
- * height, so two dividers never meet and none is left at the box's edge.
- * Half a row: a row on show is never shorter than [DetailRowMinHeight].
- */
-private val DividerFadeHeight = DetailRowMinHeight / 2
-
-/**
- * A screen's detail rows in one grouped box, as iOS draws its grouped rows:
- * one rounded box, its rows stacked with no gap in the order [content] emits
- * them, a hairline between two rows that starts at the row text (16dp in) and
- * runs to the box's end edge. A row it leaves out takes no room and has no
- * divider. Place it where the rows were, in the screen's 16dp margins; it fills
- * that width up to [DetailGroupMaxWidth]. Notes about the rows follow it in
- * [DetailNotes].
+ * The rows of a page of details: identifiers and plain facts kept for support,
+ * each a small label over its value, on the bare page. Two short facts share a
+ * line; one that can be copied or opened takes a line of its own. Payment
+ * screens say their facts in words instead ([DetailLines]). iOS:
+ * `DetailRowGroup`.
  *
- * Each row must be one child: a helper that stacks several rows in a
- * `Column` makes them one row with no divider between them, so it should emit
- * them one by one.
+ * Each row must be one child. The rows carry the page's side margin
+ * themselves, so a pressed row's ripple runs the whole width: place the group
+ * with no horizontal padding.
  *
- * A row that opens or closes in place (its own `AnimatedVisibility`, as
- * [QuietReveal] is) brings its divider with it: the divider fades with the
- * row's height ([rowDividers]), so none is doubled or left dangling. The box
- * clips what it holds, so a pressed row's ripple and a row on its way in or
- * out stop at its edge.
- *
- * On the canvas the box is `surfaceContainer`; on a sheet's own grey
- * ([LocalOnSheetGround]) that would all but vanish, so it takes
- * `surfaceContainerHighest` there. The fill is the box's, not the rows', so a
- * row whose words cross-fade keeps a solid ground under them.
+ *     DetailRowGroup {
+ *         DetailFactRow(label = "Method", value = "Lightning (BOLT11)")
+ *         DetailFactRow(label = "Quote ID", value = shortId, onClick = { copy(id) })
+ *     }
  */
 @Composable
 fun DetailRowGroup(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val fill = if (LocalOnSheetGround.current) {
-        MaterialTheme.colorScheme.surfaceContainerHighest
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
+    Layout(content = content, modifier = modifier.detailColumn()) { measurables, constraints ->
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else DetailColumnMaxWidth.roundToPx()
+        val column = width / 2
+        val pairs = fontScale <= DetailRowsStackAtFontScale
+        val isShort = measurables.map { row ->
+            pairs && row.parentData !== DetailRowTakesLine &&
+                row.maxIntrinsicWidth(Constraints.Infinity) <= column
+        }
+        val lines = detailRowLines(isShort).map { rows ->
+            val rowWidth = if (rows.size == 2) column else width
+            rows.map { measurables[it].measure(Constraints.fixedWidth(rowWidth)) }
+        }
+        layout(width, constraints.constrainHeight(lines.sumOf { line -> line.maxOf { it.height } })) {
+            var y = 0
+            lines.forEach { line ->
+                line.forEachIndexed { index, row -> row.placeRelative(index * column, y) }
+                y += line.maxOf { it.height }
+            }
+        }
     }
-    val dividerColor = CashuTheme.colors.detailRowDivider
-    val dividerInset = CashuTheme.spacing.comfortable
-    // Written as the rows are placed and read only when they are drawn, so the
-    // dividers always sit on the rows of the frame they are drawn in.
-    val drawn = remember { DrawnDividers() }
-    CompositionLocalProvider(LocalInDetailRowGroup provides true) {
-        Layout(
-            content = content,
-            modifier = modifier
-                .detailGroupWidth()
-                .clip(DetailGroupShape)
-                .drawWithContent {
-                    drawRect(fill)
-                    drawContent()
-                    val inset = dividerInset.toPx()
-                    val start = if (layoutDirection == LayoutDirection.Rtl) 0f else inset
-                    drawn.dividers.forEach { divider ->
-                        // One pixel, the hairline iOS draws its separators with.
-                        drawRect(
-                            color = dividerColor,
-                            topLeft = Offset(start, divider.top.toFloat()),
-                            size = Size(size.width - inset, 1f),
-                            alpha = divider.alpha,
-                        )
-                    }
+}
+
+/** A [DetailRowGroup] under its own title, lined up with the rows' text. */
+@Composable
+fun DetailRowSection(title: String, rows: @Composable () -> Unit) {
+    Column(modifier = Modifier.detailColumn()) {
+        SectionHeader(
+            text = title,
+            // The rows bring most of the gap under the title themselves.
+            contentPadding = PaddingValues(
+                start = CashuTheme.spacing.comfortable,
+                end = CashuTheme.spacing.comfortable,
+                bottom = CashuTheme.spacing.micro,
+            ),
+        )
+        DetailRowGroup(content = rows)
+    }
+}
+
+/** Which rows share a line: neighbours that each fit in half the width. */
+internal fun detailRowLines(isShort: List<Boolean>): List<List<Int>> {
+    val lines = ArrayList<List<Int>>()
+    var index = 0
+    while (index < isShort.size) {
+        if (index + 1 < isShort.size && isShort[index] && isShort[index + 1]) {
+            lines += listOf(index, index + 1)
+            index += 2
+        } else {
+            lines += listOf(index)
+            index += 1
+        }
+    }
+    return lines
+}
+
+/** Marks a row that always takes a line of its own. */
+private object DetailRowTakesLine : ParentDataModifier {
+    override fun Density.modifyParentData(parentData: Any?): Any = DetailRowTakesLine
+}
+
+/**
+ * One fact on a page of details: its label over its value. With an [onClick]
+ * the whole row copies the value, and a glyph at the end edge says so.
+ */
+@Composable
+fun DetailFactRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    maxLines: Int = Int.MAX_VALUE,
+    onClickLabel: String = "Copy",
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .then(
+                if (onClick != null) {
+                    DetailRowTakesLine.then(
+                        Modifier.clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick),
+                    )
+                } else {
+                    Modifier.semantics(mergeDescendants = true) {}
                 },
-        ) { measurables, constraints ->
-            val rowConstraints = if (constraints.hasBoundedWidth) {
-                Constraints(
-                    minWidth = constraints.maxWidth,
-                    maxWidth = constraints.maxWidth,
-                    maxHeight = constraints.maxHeight,
-                )
-            } else {
-                constraints.copy(minWidth = 0, minHeight = 0)
-            }
-            val placeables = measurables.map { it.measure(rowConstraints) }
-            val width = if (constraints.hasBoundedWidth) {
-                constraints.maxWidth
-            } else {
-                (placeables.maxOfOrNull { it.width } ?: 0).coerceAtLeast(constraints.minWidth)
-            }
-            val heights = placeables.map { it.height }
-            val dividers = rowDividers(heights, fadeHeight = DividerFadeHeight.toPx())
-            layout(width, constraints.constrainHeight(heights.sum())) {
-                drawn.dividers = dividers
-                var top = 0
-                placeables.forEach { placeable ->
-                    placeable.placeRelative(0, top)
-                    top += placeable.height
-                }
-            }
+            )
+            .semantics { contentDescription = "$label, ${DetailWords.spoken(value)}" }
+            .detailRowFace(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = CashuTheme.type.metadata,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            // A mint's host wraps at its dots and hyphens, not mid-word.
+            val drawn = withHostBreaks(value)
+            Text(
+                text = drawn,
+                modifier = Modifier.plainTextSemantics(value, drawn),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = maxLines,
+                overflow = if (maxLines == 1) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
+            )
         }
+        if (onClick != null) DetailRowGlyph(Icons.Outlined.ContentCopy)
     }
 }
 
-/** What a [DetailRowGroup] drew last: its dividers. */
-private class DrawnDividers {
-    var dividers by mutableStateOf(emptyList<RowDivider>())
-}
-
 /**
- * One hairline of a [DetailRowGroup], in pixels: [top] from the box's top (the
- * top of the row under it), drawn at [alpha].
+ * A row on a page of details that opens something: its name, and a glyph for
+ * another page (a chevron) or the browser (an arrow).
  */
-@Immutable
-internal data class RowDivider(val top: Int, val alpha: Float)
-
-/**
- * The dividers between rows of [heights] stacked with no gap: one where each
- * row on show meets the one on show before it, none above the first or below
- * the last. A row with no height is not on show.
- *
- * A row shorter than [fadeHeight] is opening or closing, and the divider above
- * it fades by how far it is open. The divider under it fades too only when no
- * row above it is open, as for a closing first row. So a closing row's two
- * dividers never meet as two lines (the one under it stays and becomes its
- * neighbours'), and a closing first or last row leaves no divider at the
- * box's edge.
- */
-internal fun rowDividers(heights: List<Int>, fadeHeight: Float): List<RowDivider> {
-    val dividers = ArrayList<RowDivider>()
-    var top = 0
-    // How open the most open row so far is; null before the first row on show.
-    var openAbove: Float? = null
-    heights.forEach { height ->
-        if (height > 0) {
-            val open = if (fadeHeight > 0f) (height / fadeHeight).coerceAtMost(1f) else 1f
-            openAbove?.let { above -> dividers += RowDivider(top = top, alpha = minOf(open, above)) }
-            openAbove = maxOf(openAbove ?: 0f, open)
-        }
-        top += height
+@Composable
+fun DetailOpenRow(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailingIcon: ImageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+    onClickLabel: String? = null,
+) {
+    Row(
+        modifier = modifier
+            .then(DetailRowTakesLine)
+            .clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+            .detailRowFace(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        DetailRowGlyph(trailingIcon)
     }
-    return dividers
 }
+
+@Composable
+private fun DetailRowGlyph(icon: ImageVector) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        modifier = Modifier.size(DetailRowGlyphSize),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun Modifier.detailRowFace(): Modifier = heightIn(min = DetailRowMinHeight)
+    .padding(horizontal = CashuTheme.spacing.comfortable, vertical = CashuTheme.spacing.snug)

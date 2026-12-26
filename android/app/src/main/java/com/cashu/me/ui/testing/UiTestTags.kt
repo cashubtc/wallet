@@ -46,6 +46,7 @@ object UiTestTags {
     const val MintsScreen = "cashu.screen.mints"
     const val MintDetailScreen = "cashu.screen.mint-detail"
     const val MintDetailContent = "cashu.mint-detail.content"
+    const val MintTechnicalDetailsPage = "cashu.page.mint-technical-details"
     const val SettingsScreen = "cashu.screen.settings"
     const val SettingsList = "cashu.settings.list"
     const val BitcoinSymbolToggle = "cashu.settings.bitcoin-symbol"

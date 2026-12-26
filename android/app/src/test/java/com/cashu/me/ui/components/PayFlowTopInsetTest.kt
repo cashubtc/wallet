@@ -55,6 +55,12 @@ class PayFlowTopInsetTest {
     }
 
     @Test
+    fun aFaceAPixelTallerThanItsWindowStillFillsIt() {
+        // A window measured in dp can round down where the face rounds up.
+        assertEquals(window * PayFlowScreenAnchorFraction, payFlowTopInset(window + 1f, 0f, window, min), 1.01f)
+    }
+
+    @Test
     fun noWindowKeepsItsOwnShare() {
         assertEquals(500f * PayFlowFallbackTopFraction, payFlowTopInset(500f, 0f, 0f, min), 0.01f)
     }

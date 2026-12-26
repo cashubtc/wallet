@@ -44,6 +44,7 @@ import com.cashu.me.ui.components.MintSelectorRow
 import com.cashu.me.ui.components.MintSelectorDirection
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.NumberPad
+import com.cashu.me.ui.components.PaymentStatusFacts
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.QrCard
@@ -270,7 +271,7 @@ fun paymentSuccessScreenshot() {
         PaymentStatusScreen(
             phase = PaymentStatusPhase.Success,
             title = "Payment received",
-            successAmount = "2,500 sat",
+            facts = PaymentStatusFacts(amount = "2,500 sat", to = "Testnut"),
             onDone = {},
         )
     }

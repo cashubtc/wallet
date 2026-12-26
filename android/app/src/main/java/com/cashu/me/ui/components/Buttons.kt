@@ -94,7 +94,7 @@ private val GhostLabelMorphBlur = 1.5.dp
  * than coincidental.
  */
 @Composable
-private fun rememberPressScale(interactionSource: MutableInteractionSource): State<Float> {
+internal fun rememberPressScale(interactionSource: MutableInteractionSource): State<Float> {
     val pressed by interactionSource.collectIsPressedAsState()
     val reduceMotion = rememberReducedMotion()
     val compress = MaterialTheme.motionScheme.fastEffectsSpec<Float>()

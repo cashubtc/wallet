@@ -1,8 +1,10 @@
 package com.cashu.me.ui.receive
 
 import com.cashu.me.Models.TokenInfo
+import com.cashu.me.ui.components.NoticeSeverity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -17,8 +19,8 @@ class ReceiveP2PKLockReviewTest {
         val presentation = requireNotNull(locked.presentation())
         assertEquals(listOf(P2PK_TARGET), locked.targets)
         assertTrue(locked.claimable)
-        assertEquals(listOf(P2PK_TARGET_LABEL), presentation.targetLabels)
-        assertEquals("Claimable, your key", presentation.statusText)
+        assertEquals("Locked to your key", presentation.text)
+        assertNull(presentation.note)
         assertTrue(reviewWith(locked).canClaim)
     }
 
@@ -30,8 +32,10 @@ class ReceiveP2PKLockReviewTest {
         val presentation = requireNotNull(locked.presentation())
         assertEquals(listOf(P2PK_TARGET), locked.targets)
         assertFalse(locked.claimable)
-        assertEquals(listOf(P2PK_TARGET_LABEL), presentation.targetLabels)
-        assertEquals("Unclaimable, key unavailable", presentation.statusText)
+        assertEquals("Locked to $P2PK_TARGET_LABEL", presentation.text)
+        // Receive is off, and the note says why and what to do about it.
+        assertEquals(NoticeSeverity.Error, presentation.note?.severity)
+        assertTrue(presentation.note?.text.orEmpty().startsWith("This ecash is locked to a key you don't hold."))
         assertFalse(reviewWith(locked).canClaim)
     }
 

@@ -96,7 +96,7 @@ struct TransactionDetailView: View {
             && transaction.sagaId != nil && transaction.mintUrl != nil
     }
 
-    /// A page on Home's or History's stack. The rows scroll; the actions stay
+    /// A page on Home's or History's stack. The facts scroll; the actions stay
     /// pinned under them, so Copy never scrolls away. A live request opens
     /// as `ReceiveLightningView` instead (see `ActivityReceipt`).
     var body: some View {
@@ -104,8 +104,8 @@ struct TransactionDetailView: View {
             title: transaction.displayTitle(mints: walletManager.mints),
             onShare: showsQR ? { showShareSheet = true } : nil
         ) {
-            // The QR keeps its full size, even beside a description; the
-            // rows scroll instead.
+            // The QR keeps its full size, even above a description; the
+            // page scrolls instead.
             ScrollView {
                 VStack(spacing: 16) {
                     heroSlot(qrSize: 280)
@@ -192,7 +192,7 @@ struct TransactionDetailView: View {
     // MARK: - Subviews
 
     private var receiptDetails: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 16) {
             // Receipt amounts use the same primary/secondary ordering
             // as Home and History. The glyph above carries state colour.
             // An unfunded deposit address has no amount to show yet.
@@ -208,7 +208,7 @@ struct TransactionDetailView: View {
                         useBitcoinSymbol: settings.useBitcoinSymbol
                     )
                     // A deposit on its way says what it is waiting on under its
-                    // amount, as the Receive sheet does, in place of a Status row.
+                    // amount, as the Receive sheet does.
                     if let deposit = pendingDeposit {
                         OnchainDepositProgress(
                             status: deposit,
@@ -224,51 +224,51 @@ struct TransactionDetailView: View {
                 .padding(.top, heroSlotIsEmpty ? 16 : 0)
             }
 
-            // Detail rows in their grouped box, led by Status + Date. Type
-            // is omitted — the nav title names it.
-            let rows = detailRows
-            let visibleDescription = transaction.descriptionHash == nil ? transaction.displayDescription : nil
-            // The notes stay with the rows they follow, not a block apart.
             VStack(spacing: 0) {
-                DetailRowGroup {
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        if let copyValue = row.copyValue {
-                            PaymentMetadataRow(label: row.label, value: row.value,
-                                               symbol: "doc.on.doc", hint: "Copies the \(row.label.lowercased()) to clipboard") {
-                                Clipboard.copy(copyValue, confirmation: copyConfirmationMessage(for: row.label))
-                            }
-                        } else {
-                            PaymentMetadataRow(label: row.label, value: row.value)
-                        }
-                        if row.label == "Mint", let description = visibleDescription {
-                            DescriptionDetailRow(description: description)
-                        }
+                // What happened and when, which mint holds the money, and what
+                // the payment was for. Identifiers and proofs are on Details.
+                DetailLines {
+                    // An address still on show says which one it is.
+                    if showsQR, transaction.kind == .onchain, transaction.type == .incoming,
+                       let address = transaction.invoice.map(PaymentRequestDecoder.middleTruncated) {
+                        DetailLine(address, spoken: "Address, \(address)")
                     }
-                    if !rows.contains(where: { $0.label == "Mint" }),
-                       let description = visibleDescription {
-                        DescriptionDetailRow(description: description)
+                    DetailLine(DetailWords.receipt(transaction, on: DetailWords.date(transaction.date)))
+                    ForEach(partyLines, id: \.self) { DetailLine($0) }
+                    if transaction.descriptionHash == nil, let description = transaction.displayDescription {
+                        DetailQuote(description)
                     }
-                    if let explorerURL = onchainExplorerURL {
-                        PaymentExplorerLink(label: "View in block explorer", url: explorerURL)
-                    }
-                    // A way into Send's recovery screen, so it reads as a row
-                    // that opens a page, beside Details, not as a commit
+                }
+                .padding(.top, transaction.isUnfundedAddress && heroSlotIsEmpty ? 16 : 0)
+
+                DetailChips {
+                    // A way into Send's recovery screen, so it sits with
+                    // Details as something that opens, not with the commits
                     // under the receipt.
                     if offersSendRecovery {
-                        PaymentDisclosureRow(label: "Manage pending ecash",
-                                             hint: "Opens the pending ecash screen") {
+                        DetailChip(
+                            title: "Manage",
+                            symbol: "arrow.uturn.backward",
+                            spokenTitle: "Manage pending ecash",
+                            hint: "Opens the pending ecash screen"
+                        ) {
                             HapticFeedback.selection()
                             nestedPage = .recovery
                         }
                         .accessibilityIdentifier("cashu.history.manage-pending-send")
                     }
-                    PaymentDetailsButton {
+                    if let explorerURL = onchainExplorerURL {
+                        DetailLinkChip.explorer(explorerURL)
+                    }
+                    DetailChip.details {
                         HapticFeedback.selection()
                         nestedPage = .details
                     }
                 }
-                .padding(.top, transaction.isUnfundedAddress && heroSlotIsEmpty ? 16 : 0)
+                .padding(.top, DetailLineMetrics.chipsGap)
 
+                // The answer to Check Status: last, so nothing above it moves
+                // when it arrives.
                 DetailNotes {
                     if offersManualClaimCheck {
                         switch manualClaimCheckResult {
@@ -293,6 +293,38 @@ struct TransactionDetailView: View {
         }
     }
 
+    /// Which mint the money left or reached, with the fee, and the address an
+    /// on-chain payment went to. Both ends of a transfer are the person's own
+    /// mints.
+    private var partyLines: [String] {
+        func name(_ url: String) -> String { MintInfo.displayName(for: url, in: walletManager.mints) }
+        let address = transaction.kind == .onchain
+            ? transaction.invoice.map(PaymentRequestDecoder.middleTruncated) : nil
+        if let transfer = transaction.transfer {
+            return DetailWords.parties(
+                to: name(transfer.destinationMintURL),
+                from: name(transfer.sourceMintURL),
+                fee: fee
+            )
+        }
+        let mint = transaction.mintUrl.map(name)
+        return transaction.type == .incoming
+            ? DetailWords.parties(to: mint, fee: fee)
+            : DetailWords.parties(to: address, from: mint, fee: fee)
+    }
+
+    private var fee: DetailFee? {
+        guard transaction.fee > 0 else { return nil }
+        let text = CurrencyRegistry.isSatoshiUnit(transaction.unit)
+            ? AmountFormatter.sats(transaction.fee, useBitcoinSymbol: settings.useBitcoinSymbol)
+            : CurrencyAmount(
+                value: transaction.fee,
+                currency: CurrencyRegistry.currency(forMintUnit: transaction.unit)
+            ).formatted()
+        // Money that left a mint over Lightning or Bitcoin paid the network;
+        // anything else is what the mint charged.
+        return .amount(text, isNetwork: transaction.kind != .ecash && transaction.type == .outgoing)
+    }
 
     /// The stage of an incoming deposit that has been seen but not added yet.
     private var pendingDeposit: OnchainDepositStatus? {
@@ -404,92 +436,6 @@ struct TransactionDetailView: View {
         !showsQR && (transaction.isUnsettled || transaction.isReclaimedEcash)
     }
 
-    /// The lifecycle word for the Status row. Direction/rail come from the nav
-    /// title, so this only names the state: completed → Claimed/Paid/Confirmed.
-    private var statusFieldValue: String {
-        if transaction.transfer != nil {
-            // Says which leg is outstanding while the transfer is in flight.
-            return transaction.status == .completed ? "Completed" : transaction.displayStatusText
-        }
-        switch transaction.status {
-        case .completed:
-            switch transaction.kind {
-            case .ecash:     return "Claimed"
-            case .lightning: return "Paid"
-            case .onchain:   return "Confirmed"
-            }
-        case .pending:
-            // An incoming deposit names its stage — the same words its History
-            // row and the receive sheet use (DESIGN.md → On-chain receive status).
-            if transaction.kind == .onchain, transaction.type == .incoming,
-               let stage = transaction.statusNote {
-                return stage
-            }
-            return "Pending"
-        case .failed:  return transaction.isReclaimedEcash ? "Reclaimed" : "Failed"
-        case .expired: return "Expired"
-        }
-    }
-
-    /// Detail rows as data, led by Status + Date, so the hairline interleaving stays
-    /// correct as later rows drop out. Unit is gone (`unitLabel` is always BTC/SAT);
-    /// the settled Request string is gone (its live form is the QR/Copy). On-chain
-    /// keeps Address / Transaction ID (still actionable).
-    private var detailRows: [(label: String, value: String, copyValue: String?)] {
-        var rows: [(label: String, value: String, copyValue: String?)] = []
-        // A seen deposit's stage sits under its amount instead.
-        if pendingDeposit == nil {
-            rows.append(("Status", statusFieldValue, nil))
-        }
-        rows.append(("Date", transaction.date.formatted(date: .abbreviated, time: .shortened), nil))
-        if transaction.fee > 0 {
-            rows.append(("Fee", formattedNativeFee, nil))
-        }
-        if let transfer = transaction.transfer {
-            // Both ends are the user's own mints; the Lightning payment between
-            // them is plumbing, so its proof is not shown.
-            rows.append(("From", MintInfo.displayName(for: transfer.sourceMintURL, in: walletManager.mints), nil))
-            rows.append(("To", MintInfo.displayName(for: transfer.destinationMintURL, in: walletManager.mints), nil))
-            return rows
-        }
-        if transaction.kind == .onchain {
-            if let mintUrl = transaction.mintUrl {
-                rows.append(("Mint", MintInfo.displayName(for: mintUrl, in: walletManager.mints), nil))
-            }
-            // Address/txid are reference blobs — show the decoder's standard
-            // 8…6 short form; tap-to-copy carries the full value.
-            if let request = transaction.invoice {
-                rows.append(("Address", PaymentRequestDecoder.middleTruncated(request), request))
-            }
-            if let preimage = transaction.preimage {
-                rows.append(("Transaction ID", PaymentRequestDecoder.middleTruncated(preimage), preimage))
-            }
-        } else {
-            if let mintUrl = transaction.mintUrl {
-                rows.append(("Mint", MintInfo.displayName(for: mintUrl, in: walletManager.mints), nil))
-            }
-            if let hash = transaction.descriptionHash {
-                rows.append(("Hash", PaymentRequestDecoder.middleTruncated(hash), hash))
-            }
-            if let preimage = transaction.preimage {
-                rows.append(("Payment Proof", PaymentRequestDecoder.middleTruncated(preimage), preimage))
-            }
-        }
-        return rows
-    }
-
-    private var isSatUnit: Bool {
-        CurrencyRegistry.isSatoshiUnit(transaction.unit)
-    }
-
-    private var formattedNativeFee: String {
-        if isSatUnit { return AmountFormatter.sats(transaction.fee, useBitcoinSymbol: false) }
-        return CurrencyAmount(
-            value: transaction.fee,
-            currency: CurrencyRegistry.currency(forMintUnit: transaction.unit)
-        ).formatted()
-    }
-
     // MARK: - Helpers
 
     private var onchainExplorerURL: URL? {
@@ -509,15 +455,6 @@ struct TransactionDetailView: View {
 
     private func copyContent(_ content: String) {
         Clipboard.copy(content, confirmation: "Copied \(qrContentAccessibilityLabel)")
-    }
-
-    private func copyConfirmationMessage(for label: String) -> String {
-        switch label {
-        case "Address": return "Copied Bitcoin address"
-        case "Transaction ID": return "Copied transaction ID"
-        case "Payment Proof": return "Copied payment proof"
-        default: return "Copied \(label.lowercased())"
-        }
     }
 
     private func startManualClaimCheck() {
@@ -625,128 +562,6 @@ struct TransactionReceiptAmountPair: View {
         }
     }
 }
-
-/// Prose belongs to the inspector, with a native reader for longer descriptions.
-/// A short one ("Coffee") sits beside its label like any other row; one that
-/// doesn't fit on that line goes under the label, with Read more when cut.
-struct DescriptionDetailRow: View {
-    let description: String
-    @Environment(\.compactPaymentDetails) private var compactPaymentDetails
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var fullHeight: CGFloat = 0
-    @State private var previewHeight: CGFloat = 0
-    @State private var showFullDescription = false
-    @Environment(\.isActivityPage) private var isActivityPage
-
-    private var previewLines: Int {
-        compactPaymentDetails || verticalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize ? 1 : 3
-    }
-
-    var body: some View {
-        content
-            .paymentDetailRow()
-            .activityNestedSurface(isPresented: $showFullDescription, pushes: isActivityPage) {
-                PaymentDescriptionView(description: description)
-            }
-    }
-
-    /// Beside the label when the whole description fits there on one line,
-    /// as `PaymentDetailPair` places other values; stacked at accessibility
-    /// sizes and for text that breaks lines of its own.
-    @ViewBuilder
-    private var content: some View {
-        if dynamicTypeSize.isAccessibilitySize || description.contains(where: \.isNewline) {
-            stacked
-        } else {
-            ViewThatFits(in: .horizontal) {
-                inline
-                stacked
-            }
-        }
-    }
-
-    private var inline: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Description")
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 16)
-            Text(description)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .textSelection(.enabled)
-                .accessibilityIdentifier("payment-description-preview")
-        }
-    }
-
-    private var stacked: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Description")
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if fullHeight > previewHeight + 1 {
-                    Button { showFullDescription = true } label: {
-                        Text("Read more")
-                            .fontWeight(.medium)
-                            .frame(minHeight: 44)
-                    }
-                    .accessibilityHint("Opens the full description")
-                }
-            }
-            Text(description)
-                .lineLimit(previewLines)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { previewHeight = $0 }
-                .background {
-                    Text(description)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
-                        .hidden()
-                        .accessibilityHidden(true)
-                }
-                .accessibilityIdentifier("payment-description-preview")
-        }
-    }
-}
-
-private struct PaymentDescriptionView: View {
-    let description: String
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.isActivityPage) private var isActivityPage
-
-    var body: some View {
-        if isActivityPage {
-            // Pushed from a receipt page: Back is the way out.
-            reader.activityPageChrome(title: "Description")
-        } else {
-            NavigationStack {
-                reader
-                    .navigationTitle("Description")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { dismiss() }
-                        }
-                    }
-            }
-        }
-    }
-
-    private var reader: some View {
-        ScrollView {
-            Text(description)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-                .padding()
-        }
-        .scrollBounceBehavior(.basedOnSize)
-    }
-}
-
 
 /// History keeps the original request controls on the shared activity page.
 struct CashuRequestReceiptView: View {

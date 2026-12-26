@@ -15,7 +15,7 @@ import com.cashu.me.ui.theme.CashuTheme
 
 /**
  * Fictional Cashu Requests for previews and screenshot tests, one per state
- * of the page's Nearby and Tap lines and its rows.
+ * of the page's Nearby and Tap lines and of what it says about the request.
  */
 internal object CashuRequestSamples {
     // A real-shaped NUT-18 request, so the QR has a realistic density.
@@ -24,7 +24,24 @@ internal object CashuRequestSamples {
             "bjV0ZTB3ZmprY2N0ZTljdXJ4dmVuOWVlaHFjdHJ2NWhzenJ0aHdkZW41dGUwZGVoaHh0bnZkYWtxcWd5ZGFxeTdjdXJrNDM5" +
             "eWtwdGt5c3Y3dWRoZGh1NjhzdWNtMjk1YWtxZWZkZWhrZjBkNDk1Y3d1bmw1YWeBgmFuYjE3YWloYjdhYTc3ZmE0YWEzZjY0"
 
+    private const val LongMint = "mint.northwind-industries.example"
+
     private val Visible = BitchatSamples.Broadcasting
+
+    /** What a request that can still be changed shows: its amount and its mint. */
+    private fun facts(
+        amount: String? = null,
+        mint: String = "Example Mint",
+        description: String? = null,
+        received: String? = null,
+    ) = CashuRequestFacts(
+        choices = listOf(
+            CashuRequestChoice(CashuRequestChoice.Field.Amount, amount ?: "Set an amount", isPrompt = amount == null),
+            CashuRequestChoice(CashuRequestChoice.Field.Mint, mint),
+        ),
+        description = description,
+        received = received,
+    )
 
     /** Any amount: Tap asks for one, Nearby is visible. The common case. */
     val AnyAmount = CashuRequestDetailModel(
@@ -34,10 +51,7 @@ internal object CashuRequestSamples {
         tapAction = TapAction.AddAmount,
         nearby = NearbyReceiveLook.Visible,
         nearbyState = Visible,
-        amountEditable = true,
-        mint = "Example Mint",
-        mintEditable = true,
-        unit = "SAT",
+        facts = facts(),
         canRegenerate = true,
     )
 
@@ -46,14 +60,18 @@ internal object CashuRequestSamples {
         tap = TapReceiveLook.Ready,
         tapAction = TapAction.None,
         nearbyState = Visible.copy(phase = BitchatReceivePhase.Connected, senderNickname = "Brave Heron"),
-        amount = "₿21",
+        facts = facts(amount = "₿21"),
     )
 
     /** A phone without NFC card emulation: Nearby alone. */
-    val NoNfc = AnyAmount.copy(tap = TapReceiveLook.Hidden, tapAction = TapAction.None, amount = "₿21")
+    val NoNfc = AnyAmount.copy(tap = TapReceiveLook.Hidden, tapAction = TapAction.None, facts = facts(amount = "₿21"))
 
     /** NFC switched off: Tap says so and opens the switch. */
-    val NfcOff = AnyAmount.copy(tap = TapReceiveLook.NfcOff, tapAction = TapAction.OpenNfcSettings, amount = "₿21")
+    val NfcOff = AnyAmount.copy(
+        tap = TapReceiveLook.NfcOff,
+        tapAction = TapAction.OpenNfcSettings,
+        facts = facts(amount = "₿21"),
+    )
 
     /** No default mint, and Nearby waiting for Bluetooth permission. */
     val NeedsSetup = AnyAmount.copy(
@@ -61,20 +79,22 @@ internal object CashuRequestSamples {
         tapAction = TapAction.None,
         nearby = NearbyReceiveLook.NeedsPermission,
         nearbyState = Visible.copy(phase = BitchatReceivePhase.PermissionRequired),
-        amount = "₿21",
+        facts = facts(amount = "₿21"),
     )
 
     /**
      * A reusable invoice opened from History after two payments: no way to
-     * pay by tap or nearby (so neither line), a description, the total,
-     * and nothing to change.
+     * pay by tap or nearby (so neither line), nothing to change, a
+     * description and the total.
      */
     val ReusableReceived = CashuRequestDetailModel(
         encoded = "lno1pgqpvggzfyqv8gg09k4q35tc5mkmzr7re2nm20gw5qp5d08r3w5s6zzu4t5q",
         shareSubject = "Reusable Invoice",
-        mint = "mint.northwind-industries.example",
-        description = "Coffee tips for the stall by the station, thank you!",
-        totalReceived = "₿1,234",
+        facts = CashuRequestFacts(
+            line = "Any amount to $LongMint",
+            description = "Coffee tips for the stall by the station, thank you!",
+            received = "₿1,234 received",
+        ),
     )
 
     /** An ecash request whose New Request failed, with its delivery switched off. */
@@ -82,13 +102,13 @@ internal object CashuRequestSamples {
         deliveryNoticeTitle = "Payment requests are off",
         deliveryNoticeMessage = "You can share this request, but this wallet won't receive payments until you " +
             "turn on Listen for payment requests under Privacy in Settings.",
-        description = "Coffee",
+        facts = facts(description = "Coffee"),
         regenerateError = "Your Nostr key isn't ready. Check it under Nostr in Settings, then try again.",
     )
 
     /**
-     * The worst case for the rows: a long Nearby name and a long payer's name
-     * connected, a long mint, a long description and a total, with Tap ready.
+     * The worst case: a long Nearby name and a long payer's name connected, a
+     * long mint, a long description and a total, with Tap ready.
      */
     val LongNamesConnected = AnyAmount.copy(
         tap = TapReceiveLook.Ready,
@@ -98,20 +118,22 @@ internal object CashuRequestSamples {
             phase = BitchatReceivePhase.Connected,
             senderNickname = "Bartholomew Featherstonehaugh",
         ),
-        amount = "₿21,000",
-        mint = "mint.northwind-industries.example",
-        description = "Coffee tips for the stall by the station, thank you!",
-        totalReceived = "₿1,234,567",
+        facts = facts(
+            amount = "₿21,000",
+            mint = LongMint,
+            description = "Coffee tips for the stall by the station, thank you!",
+            received = "₿1,234,567 received",
+        ),
     )
 
-    /** Bluetooth off with a long mint: the setup row at large text. */
+    /** Bluetooth off with a long mint: the radar's setup line at large text. */
     val LongNamesBluetoothOff = AnyAmount.copy(
         nearby = NearbyReceiveLook.BluetoothOff,
         nearbyState = Visible.copy(
             localNickname = "The Extraordinarily Long Named Stall",
             phase = BitchatReceivePhase.BluetoothOff,
         ),
-        mint = "mint.northwind-industries.example",
+        facts = facts(mint = LongMint),
     )
 }
 

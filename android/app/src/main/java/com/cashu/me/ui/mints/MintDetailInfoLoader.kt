@@ -8,11 +8,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal enum class MintConnectionState(val label: String) {
-    NotChecked("Not checked"),
+/**
+ * Whether the mint answers, in the [words] that open the line about it. They
+ * are about as long as each other, so the line keeps its height, and the page
+ * below it holds still, when the answer lands and when Retry is tapped.
+ */
+internal enum class MintConnectionState(val words: String) {
+    /** The page asks as soon as it opens, so this is only ever its first frame. */
+    NotChecked("Checking…"),
     Checking("Checking…"),
-    Online("Online"),
-    Offline("Unreachable"),
+    Online("Online."),
+    Offline("Offline.");
+
+    val isPending: Boolean get() = this == NotChecked || this == Checking
 }
 
 /** Used from the UI coroutine scope; only the latest request may publish state. */

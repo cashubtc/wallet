@@ -46,10 +46,10 @@ import com.cashu.me.Models.CashuRequest
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatReceiveState
 import com.cashu.me.ui.components.KeyboardBottomSheet
+import com.cashu.me.ui.components.PaymentStatusFacts
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.SheetHeader
-import com.cashu.me.ui.receive.CashuRequestReceiptRows
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
 
@@ -129,7 +129,7 @@ fun BitchatReceiveLifecycle(
     }
 }
 
-/** What Nearby's row on a Cashu Request does when pressed, in each of its looks. */
+/** What Nearby's line on a Cashu Request does when pressed, in each of its looks. */
 @Immutable
 internal class NearbyReceiveActions(
     val onEditName: () -> Unit = {},
@@ -397,17 +397,16 @@ internal fun BitchatReceiveOverlayContent(
                 else -> BitchatCopy.Processing
             },
             detail = (state.message ?: BitchatCopy.ReceiveFailedFallback).takeIf { phase == BitchatReceivePhase.Failure },
-            successAmount = successAmountLabel,
+            facts = if (phase == BitchatReceivePhase.Success) {
+                PaymentStatusFacts(amount = successAmountLabel, to = successMintName)
+            } else {
+                PaymentStatusFacts.None
+            },
             doneLabel = if (phase == BitchatReceivePhase.Failure) BitchatCopy.TryAgain else BitchatCopy.Done,
             onDone = when (phase) {
                 BitchatReceivePhase.Success -> onSuccessDone
                 BitchatReceivePhase.Failure -> onRetry
                 else -> null
-            },
-            rows = if (phase == BitchatReceivePhase.Success) {
-                { CashuRequestReceiptRows(amountLabel = null, mintName = successMintName) }
-            } else {
-                null
             },
         )
     }

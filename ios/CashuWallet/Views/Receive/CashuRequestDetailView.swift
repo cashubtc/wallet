@@ -333,10 +333,10 @@ struct CashuRequestDetailView: View {
         )
     }
 
-    /// The shared success screen (checkmark → title → detail rows → Done).
+    /// The shared success screen (checkmark → title → amount and lines → Done).
     private var paymentSuccessView: some View {
         PaymentStatusView(
-            details: paymentSuccessRows,
+            facts: paymentSuccessFacts,
             phase: .success,
             successTitle: "Payment Received",
             onDone: {
@@ -352,26 +352,21 @@ struct CashuRequestDetailView: View {
         )
     }
 
-    private var paymentSuccessRows: [PaymentStatusView.DetailRow] {
-        var rows: [PaymentStatusView.DetailRow] = []
-        if let receivedAmount {
-            rows.append(.init(
-                label: "Amount",
-                isAmount: true,
-                value: request.map { formatAmount(receivedAmount, unit: $0.unit) }
-                    ?? AmountFormatter.sats(receivedAmount, useBitcoinSymbol: settings.useBitcoinSymbol)
-            ))
-        }
-        if let request,
-           let mintName = CashuRequestReceiptMint.displayName(
-               payment: receivedPayment,
-               requestMints: request.mints,
-               transactions: walletManager.transactions,
-               mints: walletManager.mints
-           ) {
-            rows.append(.init(label: "Mint", value: mintName))
-        }
-        return rows
+    private var paymentSuccessFacts: PaymentStatusView.Facts {
+        PaymentStatusView.Facts(
+            amount: receivedAmount.map { received in
+                request.map { formatAmount(received, unit: $0.unit) }
+                    ?? AmountFormatter.sats(received, useBitcoinSymbol: settings.useBitcoinSymbol)
+            },
+            to: request.flatMap { request in
+                CashuRequestReceiptMint.displayName(
+                    payment: receivedPayment,
+                    requestMints: request.mints,
+                    transactions: walletManager.transactions,
+                    mints: walletManager.mints
+                )
+            }
+        )
     }
 
     @ViewBuilder
@@ -394,7 +389,7 @@ struct CashuRequestDetailView: View {
                 onRenameNearby: { bitchatCoordinator.updateLocalNickname($0) },
                 onNearbyPermission: { bitchatCoordinator.requestBluetoothAuthorization() },
                 deliveryNotice: deliveryNotice(for: request),
-                rows: CashuRequestInspectorRows.build(
+                facts: CashuRequestInspector.facts(
                     request: request,
                     mints: walletManager.mints,
                     transferActive: nearbyTransferActive,
@@ -406,7 +401,6 @@ struct CashuRequestDetailView: View {
                     case .amount: showAmountPicker = true
                     case .mint: showMintPicker = true
                     case .unit: showUnitPicker = true
-                    case .description, .totalReceived: break
                     }
                 },
                 onDetails: { showTechnicalDetails = true }

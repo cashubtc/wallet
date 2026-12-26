@@ -210,7 +210,7 @@ struct SendView: View {
 
     private func tokenCreationFailureView(_ message: String) -> some View {
         PaymentStatusView(
-            details: [],
+            facts: .none,
             phase: .failure(message: message),
             failureTitle: "Couldn't Create Ecash",
             onDone: { tokenCreationFailure = nil },
@@ -646,22 +646,30 @@ struct SendView: View {
                             }
                         }
 
-                    // Amount — sats keep the fiat-flip display; a non-sat token
-                    // shows its own unit directly.
-                    if generatedIsSat {
-                        CurrencyAmountDisplay(
-                            sats: generatedAmount,
-                            primary: $settings.amountDisplayPrimary,
-                            role: .amountCompact
-                        )
-                    } else {
-                        AmountLockup(
-                            parts: AmountParts.parse(
-                                CurrencyAmount(value: generatedAmount, currency: generatedUnitCurrency).formatted()
-                            ),
-                            role: .amountCompact,
-                            value: Double(generatedAmount)
-                        )
+                    VStack(spacing: 8) {
+                        // Amount — sats keep the fiat-flip display; a non-sat token
+                        // shows its own unit directly.
+                        if generatedIsSat {
+                            CurrencyAmountDisplay(
+                                sats: generatedAmount,
+                                primary: $settings.amountDisplayPrimary,
+                                role: .amountCompact
+                            )
+                        } else {
+                            AmountLockup(
+                                parts: AmountParts.parse(
+                                    CurrencyAmount(value: generatedAmount, currency: generatedUnitCurrency).formatted()
+                                ),
+                                role: .amountCompact,
+                                value: Double(generatedAmount)
+                            )
+                        }
+
+                        DetailLines {
+                            ForEach(DetailWords.parties(from: generatedMintName, fee: generatedFee), id: \.self) {
+                                DetailLine($0)
+                            }
+                        }
                     }
 
                     // Show feedback only while a claim check is active.
@@ -671,9 +679,7 @@ struct SendView: View {
                     // render — the celebration lives in `PaymentStatusView`'s
                     // staged entrance.
                     // Only for the automatic check: a manual check already
-                    // shows its spinner in the Check Status button, and a
-                    // second line here pushed the rows down, then gave way to
-                    // the result notice, so they moved twice.
+                    // shows its spinner in the Check Status button.
                     Group {
                         if isCheckingClaim && settings.checkSentTokens {
                             HStack(spacing: 6) {
@@ -688,47 +694,26 @@ struct SendView: View {
                     .animation(reduceMotion ? CashuMotion.crossFade : CashuMotion.celebration, value: tokenClaimed)
                     .animation(CashuMotion.crossFade, value: isCheckingClaim)
 
-                    if !settings.checkSentTokens {
-                        switch manualClaimCheckResult {
-                        case .notClaimed:
-                            InlineNotice(
-                                message: "This token has not been claimed yet.",
-                                title: "Status checked",
-                                severity: .info
-                            )
-                        case .failed(let message):
-                            InlineNotice(
-                                message: message.text,
-                                title: "Couldn't check status",
-                                severity: message.severity
-                            )
-                        case .claimed, nil:
-                            EmptyView()
+                    DetailNotes {
+                        if !settings.checkSentTokens {
+                            switch manualClaimCheckResult {
+                            case .notClaimed:
+                                InlineNotice(
+                                    message: "This token has not been claimed yet.",
+                                    title: "Status checked",
+                                    severity: .info
+                                )
+                            case .failed(let message):
+                                InlineNotice(
+                                    message: message.text,
+                                    title: "Couldn't check status",
+                                    severity: message.severity
+                                )
+                            case .claimed, nil:
+                                EmptyView()
+                            }
                         }
                     }
-
-                    // Detail rows in their grouped box — same pattern as the
-                    // Lightning Invoice screen.
-                    DetailRowGroup {
-                        // Sender's send fee — zero unless the send needed a
-                        // change swap. The receiver's redeem fee is shown on
-                        // their side, so a "0 sat" row here only misleads.
-                        if tokenFee > 0 {
-                            detailRow(label: "Fee", value: generatedFeeText)
-                        }
-                        detailRow(label: "Unit", value: generatedTokenUnit.uppercased())
-                        // Fiat conversion is only meaningful for sats, only when
-                        // the user opted into fiat balances, and only for amounts
-                        // worth at least a cent — matches Android's gating.
-                        if generatedIsSat, settings.showFiatBalance,
-                           let fiatValue = priceService.formatSatsAsFiat(generatedAmount) {
-                            detailRow(label: "Fiat", value: fiatValue)
-                        }
-                        if let mintURL = generatedTokenMintURL {
-                            detailRow(label: "Mint", value: MintInfo.displayName(for: mintURL, in: walletManager.mints))
-                        }
-                    }
-                    .padding(.top, 8)
                 }
                 .padding(.horizontal)
             }
@@ -774,11 +759,11 @@ struct SendView: View {
 
     /// Full-screen success shown once the recipient claims the token — the exact
     /// same `PaymentStatusView` the pay/receive flows use, so "Claimed" reads
-    /// identically to a sent payment (checkmark → title → detail block → Done).
+    /// identically to a sent payment (checkmark → title → amount and lines → Done).
     /// Stays until the user taps Done.
     private var claimedSuccessView: some View {
         PaymentStatusView(
-            details: claimedSuccessRows,
+            facts: claimedSuccessFacts,
             phase: .success,
             successTitle: "Claimed",
             onDone: { dismiss() },
@@ -786,40 +771,31 @@ struct SendView: View {
         )
     }
 
-    private var claimedSuccessRows: [PaymentStatusView.DetailRow] {
-        let amountText = generatedIsSat
-            ? AmountFormatter.sats(generatedAmount, useBitcoinSymbol: settings.useBitcoinSymbol)
-            : CurrencyAmount(value: generatedAmount, currency: generatedUnitCurrency).formatted()
-        var rows: [PaymentStatusView.DetailRow] = [
-            .init(label: "Amount", isAmount: true, value: amountText),
-        ]
-        if tokenFee > 0 {
-            rows.append(.init(label: "Fee", value: generatedFeeText))
-        }
-        if let mintURL = generatedTokenMintURL {
-            rows.append(.init(
-                label: "Mint",
-                value: MintInfo.displayName(for: mintURL, in: walletManager.mints)
-            ))
-        }
-        return rows
+    private var claimedSuccessFacts: PaymentStatusView.Facts {
+        PaymentStatusView.Facts(
+            amount: generatedIsSat
+                ? AmountFormatter.sats(generatedAmount, useBitcoinSymbol: settings.useBitcoinSymbol)
+                : CurrencyAmount(value: generatedAmount, currency: generatedUnitCurrency).formatted(),
+            from: generatedMintName,
+            fee: generatedFee
+        )
     }
 
     // MARK: - Generated-token display helpers
 
     private var generatedIsSat: Bool { generatedTokenUnit.lowercased() == "sat" }
     private var generatedUnitCurrency: any Currency { CurrencyRegistry.currency(forMintUnit: generatedTokenUnit) }
-    private var generatedFeeText: String {
-        generatedIsSat ? AmountFormatter.sats(tokenFee, useBitcoinSymbol: false) : CurrencyAmount(value: tokenFee, currency: generatedUnitCurrency).formatted()
+    private var generatedMintName: String? {
+        generatedTokenMintURL.map { MintInfo.displayName(for: $0, in: walletManager.mints) }
     }
-
-    private func detailRow(label: String, value: String) -> some View {
-        PaymentDetailPair(label: label) {
-            Text(value)
-                .fontWeight(.regular)
-                .truncationMode(.middle)
-        }
-        .paymentDetailRow()
+    /// The sender's own fee, zero unless the send needed a change swap. What
+    /// the receiver pays to redeem is shown on their side.
+    private var generatedFee: DetailFee? {
+        guard tokenFee > 0 else { return nil }
+        let text = generatedIsSat
+            ? AmountFormatter.sats(tokenFee, useBitcoinSymbol: settings.useBitcoinSymbol)
+            : CurrencyAmount(value: tokenFee, currency: generatedUnitCurrency).formatted()
+        return .amount(text, isNetwork: false)
     }
 
     private func formatBalance(_ sats: UInt64) -> String {
@@ -2222,8 +2198,6 @@ struct UnifiedSendView: View {
                     message: AmountlessMeltBlock.headline,
                     detail: block.detail(zero: AmountFormatter.sats(0, useBitcoinSymbol: settings.useBitcoinSymbol))
                 )
-            } details: {
-                EmptyView()
             } footer: {
                 EmptyView()
             }
@@ -2263,9 +2237,9 @@ struct UnifiedSendView: View {
 
     /// Melt confirm. The quote lifecycle owns the hero slot with the status
     /// screens' anatomy, so every wait and failure in the pay flow reads the
-    /// same: a lone centered spinner while the quote is in flight (no skeleton
-    /// rows), a centered glyph + message when the preflight fails (no corner
-    /// notice), and the amount over its fee/total rows once the quote lands.
+    /// same: a lone centered spinner while the quote is in flight, a centered
+    /// glyph + message when the preflight fails (no corner notice), and the
+    /// amount once the quote lands, with what it costs right above Pay.
     private var meltConfirmBody: some View {
         let displayAmount = meltQuote?.amount ?? knownMeltAmount ?? 0
         let payButtonTitle = "Pay \(AmountFormatter.sats(displayAmount, useBitcoinSymbol: settings.useBitcoinSymbol))"
@@ -2282,175 +2256,119 @@ struct UnifiedSendView: View {
         // a landed quote the balance can't cover — share one recovery CTA.
         let shortfall = shortQuote != nil
             || (meltQuote == nil && errorMessage != nil && errorShowsMintAction)
-        return VStack(spacing: 0) {
-            PayFlowScaffold {
-                VStack(spacing: 8) {
-                    if let quote = shortQuote {
-                        ConfirmCautionFace(
-                            message: "Not enough balance.",
-                            detail: mintInfo(for: quote).map { mint in
-                                "This mint holds \(AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol)); the payment reserves up to \(AmountFormatter.sats(quote.totalAmount, useBitcoinSymbol: settings.useBitcoinSymbol))."
-                            }
-                        )
+        // The quote on screen, once there is one the balance covers.
+        let payableQuote = shortQuote == nil ? meltQuote : nil
+        return PayFlowScaffold {
+            PayReviewHero {
+                if let quote = shortQuote {
+                    ConfirmCautionFace(
+                        message: "Not enough balance.",
+                        detail: mintInfo(for: quote).map { mint in
+                            "This mint holds \(formatSats(mint.balance)); the payment reserves up to \(formatSats(quote.totalAmount))."
+                        }
+                    )
+                    .inReviewHero()
+                    .transition(.opacity)
+                } else if let quote = meltQuote {
+                    CurrencyAmountDisplay(sats: quote.amount, primary: $settings.amountDisplayPrimary)
                         .transition(.opacity)
-                    } else if let quote = meltQuote {
-                        CurrencyAmountDisplay(sats: quote.amount, primary: $settings.amountDisplayPrimary)
-                            .transition(.opacity)
-                    } else if let errorMessage {
-                        ConfirmCautionFace(
-                            message: errorMessage,
-                            detail: errorShowsMintAction ? meltInsufficientDetail : nil
-                        )
+                } else if let errorMessage {
+                    ConfirmCautionFace(
+                        message: errorMessage,
+                        detail: errorShowsMintAction ? meltInsufficientDetail : nil
+                    )
+                    .inReviewHero()
+                    .transition(.opacity)
+                } else {
+                    SpinnerRing()
                         .transition(.opacity)
-                    } else {
-                        SpinnerRing()
-                            .transition(.opacity)
-                    }
-                    if !quotePending {
-                        confirmMintSelector(mint: meltQuote.flatMap(mintInfo(for:)) ?? activeMeltMint)
-                    }
                 }
-            } details: {
-                if let quote = meltQuote, shortQuote == nil {
-                    VStack(spacing: 0) {
-                        meltConfirmRows(quote)
-
-                        // Post-payment-failure context (Try Again returns here with
-                        // the quote intact) — the hero stays the amount, so the
-                        // message rides inline under the rows.
-                        DetailNotes {
-                            if let errorMessage {
-                                errorNotice(errorMessage)
-                            }
+                if !quotePending {
+                    confirmMintSelector(mint: meltQuote.flatMap(mintInfo(for:)) ?? activeMeltMint)
+                }
+                if payableQuote != nil {
+                    if let activeRouteExplanation {
+                        DetailLines { DetailLine(DetailWords.route(activeRouteExplanation)) }
+                    }
+                    // Post-payment-failure context (Try Again returns here with
+                    // the quote intact) — the hero stays the amount, so the
+                    // message rides inline under it.
+                    DetailNotes {
+                        if let errorMessage {
+                            errorNotice(errorMessage)
                         }
                     }
-                    .padding(.horizontal)
                 }
-            } footer: {
-                EmptyView()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } footer: {
+            VStack(spacing: 0) {
+                // The address isn't repeated: the pinned To row shows it.
+                DetailCostLine(payableQuote.flatMap { MeltPaymentSummary(quote: $0).cost(format: formatSats) })
 
-            Group {
-                if quotePending {
-                    // Reserve the CTA footprint while the hero spinner owns the
-                    // wait (PaymentStatusView.processing parity) — no second
-                    // spinner in the button.
-                    Button(action: {}) { Text(verbatim: " ") }
-                        .flatSheetSecondaryButton()
-                        .disabled(true)
-                        .opacity(0)
-                        .accessibilityHidden(true)
-                } else if shortfall {
-                    // A balance shortfall can never be fixed by re-fetching
-                    // the same quote. Offer the recovery that actually works:
-                    if !startedAtConfirm {
-                        // re-enter an amount that leaves room for the fee…
-                        Button(action: backToAmount) { Text("Change Amount") }
+                Group {
+                    if quotePending {
+                        // Reserve the CTA footprint while the hero spinner owns the
+                        // wait (PaymentStatusView.processing parity) — no second
+                        // spinner in the button.
+                        Button(action: {}) { Text(verbatim: " ") }
                             .flatSheetSecondaryButton()
-                            .settlesBeforeTaps()
-                    } else if meltCompatibleMints.count > 1 {
-                        // …or, when the invoice fixes the amount, a mint that
-                        // can cover it (picking re-fetches the quote).
-                        Button(action: {
-                            HapticFeedback.selection()
-                            showingMintPicker = true
-                        }) { Text("Choose Another Mint") }
+                            .disabled(true)
+                            .opacity(0)
+                            .accessibilityHidden(true)
+                    } else if shortfall {
+                        // A balance shortfall can never be fixed by re-fetching
+                        // the same quote. Offer the recovery that actually works:
+                        if !startedAtConfirm {
+                            // re-enter an amount that leaves room for the fee…
+                            Button(action: backToAmount) { Text("Change Amount") }
+                                .flatSheetSecondaryButton()
+                                .settlesBeforeTaps()
+                        } else if meltCompatibleMints.count > 1 {
+                            // …or, when the invoice fixes the amount, a mint that
+                            // can cover it (picking re-fetches the quote).
+                            Button(action: {
+                                HapticFeedback.selection()
+                                showingMintPicker = true
+                            }) { Text("Choose Another Mint") }
+                                .flatSheetSecondaryButton()
+                        } else {
+                            // Nothing actionable — the X closes; the ask stays
+                            // visible on the disabled commit.
+                            Button(action: payMelt) { Text(payButtonTitle) }
+                                .flatSheetSecondaryButton()
+                                .accessibilityLabel(payButtonSpoken)
+                                .disabled(true)
+                        }
+                    } else if meltQuote == nil {
+                        // Quiet secondary, kept only for transient failures
+                        // (network, mint down) where retrying can actually work.
+                        Button(action: { fetchMeltQuote() }) { Text("Retry Quote") }
                             .flatSheetSecondaryButton()
                     } else {
-                        // Nothing actionable — the X closes; the ask stays
-                        // visible on the disabled commit.
+                        // Quiet tonal, like the Cashu request's Pay and Transfer's
+                        // commit; Android's neutral fill is the same.
                         Button(action: payMelt) { Text(payButtonTitle) }
                             .flatSheetSecondaryButton()
                             .accessibilityLabel(payButtonSpoken)
-                            .disabled(true)
+                            .disabled(isWorking || !canPay)
+                            .settlesBeforeTaps()
                     }
-                } else if meltQuote == nil {
-                    // Quiet secondary, kept only for transient failures
-                    // (network, mint down) where retrying can actually work.
-                    Button(action: { fetchMeltQuote() }) { Text("Retry Quote") }
-                        .flatSheetSecondaryButton()
-                } else {
-                    // Quiet tonal, like the Cashu request's Pay and Transfer's
-                    // commit; Android's neutral fill is the same.
-                    Button(action: payMelt) { Text(payButtonTitle) }
-                        .flatSheetSecondaryButton()
-                        .accessibilityLabel(payButtonSpoken)
-                        .disabled(isWorking || !canPay)
-                        .settlesBeforeTaps()
                 }
+                .padding(.horizontal)
+                .padding(.bottom, 16)
             }
-            .padding(.horizontal)
-            .padding(.bottom, 16)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(CashuMotion.reflow, value: meltQuote != nil)
         .animation(CashuMotion.reflow, value: errorMessage != nil)
     }
 
+    private func formatSats(_ sats: UInt64) -> String {
+        AmountFormatter.sats(sats, useBitcoinSymbol: settings.useBitcoinSymbol)
+    }
+
     private var meltCompatibleMints: [MintInfo] {
         availableMeltMints.filter { $0.canMelt(meltPaymentMethod, amountless: meltIsAmountlessBolt11) }
-    }
-
-    /// Read-only summary rows: the network fee and the total that leaves the
-    /// balance — equal-weight details beneath the amount. The address is not
-    /// repeated here: the pinned To row above already shows it. Rendered only
-    /// once the quote has landed; the in-flight state is the hero spinner,
-    /// never skeleton rows. A quote's fee is a bound, so its row always shows;
-    /// only a fee known to be zero leaves it out.
-    private func meltConfirmRows(_ quote: MeltQuoteInfo) -> some View {
-        let summary = MeltPaymentSummary(quote: quote)
-        return DetailRowGroup {
-            if let explanation = activeRouteExplanation {
-                CashuRequestRouteExplanationRow(explanation: explanation)
-            }
-            if !summary.isFree {
-                PaymentDetailTextRow(
-                    label: "Network fee",
-                    value: summary.feeText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
-                )
-            }
-            PaymentDetailTextRow(
-                label: summary.totalLabel,
-                value: summary.totalText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
-            )
-        }
-        .padding(.top, 16)
-    }
-
-    /// Shared mint detail row (used by both the melt and Cashu-request confirms):
-    /// a "From"/"Mint" label, the mint's name, and a chevron when the mint can be
-    /// switched. Tapping a switchable row opens the mint picker. No avatar: the
-    /// name says which mint, as on every other detail row (and on Android).
-    @ViewBuilder
-    private func mintDetailRow(label: String, mint: MintInfo, switchable: Bool) -> some View {
-        let content = PaymentDetailPair(label: label) {
-            Text(mint.name)
-                .fontWeight(.regular)
-                .foregroundStyle(.primary)
-                .truncationMode(.middle)
-            if switchable {
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .paymentDetailRow(isInteractive: switchable)
-
-        if switchable {
-            Button(action: {
-                HapticFeedback.selection()
-                showingMintPicker = true
-            }) {
-                content.contentShape(Rectangle())
-            }
-            .buttonStyle(.detailRow)
-            .accessibilityLabel("Pay from \(mint.name)")
-            .accessibilityHint("Double-tap to choose a different mint")
-        } else {
-            content
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(label): \(mint.name)")
-        }
     }
 
     // MARK: Sending / sent / failed — shared full-screen status
@@ -2475,88 +2393,61 @@ struct UnifiedSendView: View {
         }
     }
 
-    /// Full-screen processing → success → failure status, preserving the payment
-    /// facts as rows. Branches on the locked destination (melt vs Cashu request).
-    private func statusView(_ phase: PaymentStatusView.Phase) -> some View {
-        var rows: [PaymentStatusView.DetailRow] = []
+    /// The payment's facts for the status screens. Branches on the locked
+    /// destination (melt vs Cashu request).
+    private var statusFacts: PaymentStatusView.Facts {
         switch locked {
         case .melt(let request, _, let decoded):
             if let quote = meltQuote {
                 let summary = MeltPaymentSummary(quote: quote, result: meltResult)
-                // Status rows run Method → To → Amount →
-                // fee → total → Mint) so both Lightning/on-chain pay screens read alike and the
-                // rows stay stable through processing.
-                rows.append(.init(label: "Method", value: meltPaymentMethod.displayName))
-                if quote.paymentMethod == .onchain {
-                    // The fixed 8…6 cut, as on the review before it.
-                    rows.append(.init(label: "To", value: PaymentRequestDecoder.displayRequest(request, result: decoded)))
-                }
-                rows.append(.init(
-                    label: "Amount",
-                    isAmount: true,
-                    value: AmountFormatter.sats(summary.amount, useBitcoinSymbol: settings.useBitcoinSymbol)
-                ))
-                if let explanation = activeRouteExplanation {
-                    rows.append(.init(
-                        label: "Route",
-                        value: explanation.localizedValue
-                    ))
-                }
-                // A payment that cost nothing has no fee row.
-                if !summary.isFree {
-                    rows.append(.init(
-                        label: "Network fee",
-                        value: summary.feeText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
-                    ))
-                }
-                rows.append(.init(
-                    label: summary.totalLabel,
-                    value: summary.totalText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
-                ))
-                if let mint = mintInfo(for: quote) ?? activeMeltMint {
-                    rows.append(.init(label: "Mint", value: mint.name))
-                }
-            } else if errorShowsMintAction, let mint = activeMeltMint {
+                return .init(
+                    amount: formatSats(summary.amount),
+                    to: meltPayee(request: request, decoded: decoded, method: quote.paymentMethod),
+                    from: (mintInfo(for: quote) ?? activeMeltMint)?.name,
+                    fee: summary.detailFee(format: formatSats),
+                    notes: routeTakenNotes
+                )
+            }
+            if errorShowsMintAction, let mint = activeMeltMint {
                 // Insufficient-balance failure (no quote to summarise): show the mint and
                 // what's actually there, so the shortfall reads as a fact, not a scold.
-                rows.append(.init(label: "Mint", value: mint.name))
-                rows.append(.init(
-                    label: "Balance",
-                    value: AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol)
-                ))
+                return .init(notes: ["\(mint.name) holds \(formatSats(mint.balance))"])
             }
+            return .none
         case .cashuRequest(let creq):
-            // Fixed slot order (matches CashuPaymentRequestPayView) so a late-resolving
-            // value (the mint in the acquire path) fills its reserved slot in place
-            // instead of inserting mid-list and shoving the rows below down. A
-            // payment that cost nothing has no Fees row.
-            let amount = paidTopUp?.amount ?? paymentAmountForCreq
-            rows.append(.init(
-                label: "Amount",
-                isAmount: true,
-                value: amount.map {
-                    AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol)
-                } ?? "",
-                isPending: amount == nil
-            ))
-            rows.append(creqStatusMintRow)
-            if let explanation = activeRouteExplanation {
-                rows.append(.init(
-                    label: "Route",
-                    value: explanation.localizedValue
-                ))
-            }
-            if let feeRow = creqStatusFeeRow {
-                rows.append(feeRow)
-            }
-            if let memo = creq.description?.trimmingCharacters(in: .whitespacesAndNewlines), !memo.isEmpty {
-                rows.append(.init(label: "Memo", value: memo))
-            }
+            return .init(
+                amount: (paidTopUp?.amount ?? paymentAmountForCreq).map(formatSats),
+                from: creqStatusMintName,
+                fee: creqStatusFee,
+                notes: routeTakenNotes,
+                memo: creqMemo(creq)
+            )
         case nil:
-            break
+            return .none
         }
-        return PaymentStatusView(
-            details: rows,
+    }
+
+    private var routeTakenNotes: [String] {
+        activeRouteExplanation.map { [DetailWords.routeTaken($0)] } ?? []
+    }
+
+    /// Who a melt paid, when that says something: a Lightning address, or a
+    /// Bitcoin address in the review's fixed 8…6 cut. An invoice names nobody.
+    private func meltPayee(
+        request: String,
+        decoded: PaymentRequestDecodeResult,
+        method: PaymentMethodKind
+    ) -> String? {
+        var isAddress = method == .onchain
+        if case .lightningAddress = decoded { isAddress = true }
+        return isAddress ? PaymentRequestDecoder.displayRequest(request, result: decoded) : nil
+    }
+
+    /// Full-screen processing → success → failure status, with the payment's
+    /// facts under its amount.
+    private func statusView(_ phase: PaymentStatusView.Phase) -> some View {
+        PaymentStatusView(
+            facts: statusFacts,
             phase: phase,
             // An async-accepted (NUT-05) melt — typical for on-chain — isn't settled
             // yet: the mint took the payment and pays out in the background.
@@ -2842,20 +2733,22 @@ struct UnifiedSendView: View {
     }
 
     private func creqConfirmBody(_ creq: CashuPaymentRequestSummary) -> some View {
-        // Shared Pay-flow scaffold so the request facts sit at the same Y as the
-        // processing / success screens.
+        // Shared Pay-flow scaffold so the amount sits at the same Y as on the
+        // other reviews.
         PayFlowScaffold {
-            VStack(spacing: 8) {
+            PayReviewHero {
                 CurrencyAmountDisplay(
                     sats: paymentAmountForCreq ?? 0,
                     primary: $settings.amountDisplayPrimary
                 )
-                confirmMintSelector(mint: creqTopMint(creq))
-            }
-        } details: {
-            VStack(spacing: 0) {
-                creqRequestDetails(creq)
-
+                confirmMintSelector(mint: selectedPaymentMint)
+                if creq.isSatUnit {
+                    CashuRequestReviewLines(
+                        mint: creqMintWords(creq),
+                        memo: creqMemo(creq),
+                        followsMint: selectedPaymentMint != nil
+                    )
+                }
                 DetailNotes {
                     if !creq.isSatUnit {
                         InlineNotice(
@@ -2869,32 +2762,32 @@ struct UnifiedSendView: View {
                     }
                 }
             }
-            .padding(.horizontal)
-            // A fee that turns out to be zero closes its row, and the notes
-            // under the box move with it.
-            .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow, value: creqShowsFeesRow)
         } footer: {
-            Button(action: payCreq) {
-                Text(creqPayButtonTitle)
-            }
-            .flatSheetSecondaryButton()
-            .disabled(!creqCanPay)
-            // Pay sits where Continue and Try Again were: the second tap of a
-            // double tap must not pay.
-            .settlesBeforeTaps()
-            .padding(.horizontal)
-            .padding(.bottom, 16)
-            .sheet(isPresented: $addMintChooserPresented) {
-                AddMintToPaySheet(mints: currentCreq?.mints ?? []) { mintURL in
-                    // A cheap guard: once a payment is under way, a pick
-                    // cannot change the mint the button and route name.
-                    guard step == .confirm else { return }
-                    selectedAddMintURL = mintURL
-                    if let amount = paymentAmountForCreq, amount > 0 {
-                        runCreqAcquireAndPay(targetMintURL: mintURL, amount: amount)
-                    }
+            VStack(spacing: 0) {
+                DetailCostLine(creqCost, isPending: creqFee == .checking)
+
+                Button(action: payCreq) {
+                    Text(creqPayButtonTitle)
                 }
-                .environmentObject(walletManager)
+                .flatSheetSecondaryButton()
+                .disabled(!creqCanPay)
+                // Pay sits where Continue and Try Again were: the second tap of a
+                // double tap must not pay.
+                .settlesBeforeTaps()
+                .padding(.horizontal)
+                .padding(.bottom, 16)
+                .sheet(isPresented: $addMintChooserPresented) {
+                    AddMintToPaySheet(mints: currentCreq?.mints ?? []) { mintURL in
+                        // A cheap guard: once a payment is under way, a pick
+                        // cannot change the mint the button and route name.
+                        guard step == .confirm else { return }
+                        selectedAddMintURL = mintURL
+                        if let amount = paymentAmountForCreq, amount > 0 {
+                            runCreqAcquireAndPay(targetMintURL: mintURL, amount: amount)
+                        }
+                    }
+                    .environmentObject(walletManager)
+                }
             }
         }
     }
@@ -3157,212 +3050,65 @@ struct UnifiedSendView: View {
         }
     }
 
-    /// The paying mint as a status detail row, always present so its slot is reserved:
-    /// the held mint's name; in the acquire path the target host; a spinner only if
-    /// neither is known yet.
-    private var creqStatusMintRow: PaymentStatusView.DetailRow {
-        if let paidTopUp {
-            return .init(label: "Mint", value: paidTopUp.mintName(in: walletManager.mints))
-        }
-        if let mint = selectedPaymentMint {
-            return .init(label: "Mint", value: mint.name)
-        }
-        if let host = acquireTargetName {
-            return .init(label: "Mint", value: host)
-        }
-        return .init(label: "Mint", value: "", isPending: true)
+    /// The mint that pays, on the status screen: the held one's name, or while
+    /// a payment is adding it, the name the pay button used.
+    private var creqStatusMintName: String? {
+        paidTopUp?.mintName(in: walletManager.mints) ?? selectedPaymentMint?.name ?? acquireTargetName
     }
 
-    /// The swap fee as a status detail row. Nil once the payment is known to
-    /// cost nothing; a spinner while the estimate is still being worked out, so
-    /// an unknown fee never reads as no fee. A payment that funded its mint first
-    /// shows that transfer's fee once it is known, with a spinner while the
-    /// transfer runs, since a Lightning transfer nearly always costs something;
-    /// an external top-up was paid from another wallet, whose fee this wallet
-    /// never sees.
-    private var creqStatusFeeRow: PaymentStatusView.DetailRow? {
-        if paidTopUp != nil {
-            return .init(label: "Fees", value: "Unavailable")
-        }
-        if let fundingFee {
-            if fundingFee.isFree { return nil }
-            guard let text = fundingFee.text(format: {
-                AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol)
-            }) else {
-                return .init(label: "Fees", value: "", isPending: true)
-            }
-            return .init(label: "Fees", value: text)
-        }
+    /// What the payment costs on the status screen. Nil once it is known to
+    /// cost nothing, and "checking the fee" while the estimate is worked out,
+    /// so an unknown fee never reads as no fee. A payment that funded its mint
+    /// first shows that transfer's fee once it is known; an external top-up was
+    /// paid from another wallet, whose fee this wallet never sees.
+    private var creqStatusFee: DetailFee? {
+        if paidTopUp != nil { return .unavailable }
+        if let fundingFee { return fundingFee.detailFee(format: formatSats) }
+        return estimatedCreqFee
+    }
+
+    /// The mint's fee for this payment, as far as it has been worked out.
+    private var estimatedCreqFee: DetailFee? {
         switch feeState {
-        case .loading:
-            return .init(label: "Fees", value: "", isPending: true)
-        case .free:
-            return nil
-        case .amount(let fee):
-            return .init(
-                label: "Fees",
-                value: AmountFormatter.sats(fee, useBitcoinSymbol: settings.useBitcoinSymbol)
-            )
-        case .idle:
-            return .init(label: "Fees", value: "—")
-        case .unavailable:
-            return .init(label: "Fees", value: "Unavailable")
+        case .loading: return .checking
+        case .free, .idle: return nil
+        case .amount(let fee): return .amount(formatSats(fee), isNetwork: false)
+        case .unavailable: return .unavailable
         }
     }
 
-    // creq mint-identity header + detail rows
+    // creq review words
 
-    private enum CreqMintPresentation {
-        case picker(selected: MintInfo)
-        case fixed(MintInfo)
-        case unavailable(requiredHosts: [String])
+    /// What the review says it will cost. Funding the mint routes over
+    /// Lightning, which always carries a fee; the exact reserve is confirmed
+    /// during the transfer and in History.
+    private var creqFee: DetailFee? {
+        guard currentCreq?.isSatUnit == true else { return nil }
+        return needsAcquire ? .toFollow : estimatedCreqFee
     }
 
-    private func creqMintPresentation(_ creq: CashuPaymentRequestSummary) -> CreqMintPresentation {
-        guard let selected = selectedPaymentMint else {
-            return .unavailable(requiredHosts: creq.mints.map(extractMintHost))
+    private var creqCost: String? {
+        var total: String?
+        if case .amount(let fee) = feeState, let amount = paymentAmountForCreq {
+            total = formatSats(amount.addingClamped(fee))
         }
-        if creq.mints.count == 1 { return .fixed(selected) }
-        return .picker(selected: selected)
+        return DetailWords.cost(creqFee, total: total)
     }
 
-    /// The mint shown in the top header pill — only the switchable `.picker` state, since
-    /// that pill is tappable-to-change. A `.fixed` required mint (can't switch) stays a
-    /// read-only "Mint" detail row, and the acquire/unavailable states keep their
-    /// actionable rows; a plain mint pill can't honestly represent any of those.
-    private func creqTopMint(_ creq: CashuPaymentRequestSummary) -> MintInfo? {
-        if case .picker(let selected) = creqMintPresentation(creq) { return selected }
-        return nil
+    private func creqMintWords(_ creq: CashuPaymentRequestSummary) -> DetailWords.RequestMint? {
+        DetailWords.requestMint(
+            route: creqRouteExplanation,
+            target: acquireTargetName,
+            hasMint: selectedPaymentMint != nil,
+            acceptedHosts: creq.mints.map(extractMintHost),
+            isMintChosen: selectedAddMintURL != nil
+        )
     }
 
     private func creqMemo(_ creq: CashuPaymentRequestSummary) -> String? {
         guard let description = creq.description?.trimmingCharacters(in: .whitespacesAndNewlines),
               !description.isEmpty else { return nil }
         return description
-    }
-
-    /// Detail rows beneath the amount: the memo and the live fee. The source mint now
-    /// lives in the top header pill for the payable states; only the acquire/unavailable
-    /// states (no held mint) keep their actionable mint row here. The fee's row
-    /// comes and goes with `creqShowsFeesRow`.
-    @ViewBuilder
-    private func creqRequestDetails(_ creq: CashuPaymentRequestSummary) -> some View {
-        if creq.isSatUnit {
-            DetailRowGroup {
-                if creqTopMint(creq) == nil {
-                    creqMintRow(creq)
-                }
-                if let explanation = creqRouteExplanation {
-                    CashuRequestRouteExplanationRow(explanation: explanation)
-                }
-                if let memo = creqMemo(creq) {
-                    PaymentDetailTextRow(label: "Memo", value: memo)
-                }
-                if creqShowsFeesRow {
-                    creqFeesRow
-                }
-            }
-            .padding(.top, 16)
-        }
-    }
-
-    /// The mint as a detail row: switchable for an any-/multi-mint request, read-only
-    /// for a required mint, or a warning when the user holds none of the requested mints.
-    @ViewBuilder
-    private func creqMintRow(_ creq: CashuPaymentRequestSummary) -> some View {
-        switch creqMintPresentation(creq) {
-        case .picker(let selected):
-            mintDetailRow(label: "From", mint: selected, switchable: true)
-        case .fixed(let mint):
-            if needsAcquire {
-                creqActionableMintRow(host: mint.name, subtitle: "Balance too low — fund to pay")
-            } else {
-                mintDetailRow(label: "Mint", mint: mint, switchable: false)
-            }
-        case .unavailable(let hosts):
-            // Recoverable: add the required mint and fund it — a neutral action, not a warning.
-            if needsAcquire {
-                let host = hosts.count == 1 ? (hosts.first ?? "a mint") : "Add a mint"
-                let subtitle = hosts.count == 1 ? "Tap Add & pay to fund it" : "This request accepts \(hosts.count) mints"
-                creqActionableMintRow(host: host, subtitle: subtitle)
-            } else {
-                HStack(spacing: 8) {
-                    Text("Mint")
-                        .foregroundStyle(.orange)
-                    Spacer()
-                    Text(hosts.isEmpty ? "Add a mint to pay"
-                            : (hosts.count == 1 ? hosts[0] : "You hold none of these"))
-                        .fontWeight(.regular)
-                        .foregroundStyle(.orange)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                }
-                .paymentDetailRow()
-                .accessibilityElement(children: .combine)
-            }
-        }
-    }
-
-    /// The mint row when the request isn't payable from ecash yet but is
-    /// recoverable — names the target mint with a quiet "what to do" subtitle,
-    /// no alarming color (the CTA does the work).
-    private func creqActionableMintRow(host: String, subtitle: String) -> some View {
-        PaymentDetailPair(label: "Mint") {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(host)
-                    .fontWeight(.regular)
-                    .foregroundStyle(.primary)
-                    .truncationMode(.middle)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .paymentDetailRow()
-        .accessibilityElement(children: .combine)
-    }
-
-    /// The Fees row is left out only once the payment is known to cost
-    /// nothing. While the fee is still being worked out the row holds a
-    /// spinner, so an unknown fee never reads as no fee.
-    private var creqShowsFeesRow: Bool {
-        if needsAcquire { return true }
-        switch feeState {
-        case .free: return false
-        case .loading, .amount, .idle, .unavailable: return true
-        }
-    }
-
-    private var creqFeesRow: some View {
-        PaymentDetailPair(label: "Fees") {
-            creqFeeValueText
-        }
-        .paymentDetailRow()
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private var creqFeeValueText: some View {
-        if needsAcquire {
-            // Funding the mint routes over Lightning, which always carries a fee;
-            // the exact reserve is confirmed during the transfer and in History.
-            Text("Network fee").fontWeight(.regular).foregroundStyle(.secondary)
-        } else {
-            switch feeState {
-            case .amount(let fee):
-                Text(AmountFormatter.sats(fee, useBitcoinSymbol: settings.useBitcoinSymbol))
-                    .fontWeight(.regular)
-            case .idle:
-                Text("—").foregroundStyle(.secondary)
-            case .unavailable:
-                Text("Unavailable").foregroundStyle(.secondary)
-            case .loading:
-                ProgressView().controlSize(.mini)
-            case .free:
-                // No row (`creqShowsFeesRow`).
-                EmptyView()
-            }
-        }
     }
 
     // MARK: Input actions

@@ -4,57 +4,82 @@ Shared product copy contracts for the iOS and Android apps. Each section is
 self-contained; platform-native wording may differ where a section allows it,
 but equivalent contexts must communicate the same meaning.
 
+## Facts in sentences
+
+Since 2026-12-26 payment screens say their facts in short sentences instead of
+listing labels and values (`docs/product/DESIGN.md`, The Said-in-Words Rule).
+`DetailWords` holds them on both platforms, word for word the same; add a
+sentence there, never at the call site.
+
+| Fact | Said as |
+| --- | --- |
+| Who got it | "To {name, mint or short address}" |
+| Which mint it came from | "From {mint}", with the fee on the end: "From Demo mint, ₿2 network fee" |
+| The amount, when it isn't shown large | leads the first line: "₿2,100 to Mia" |
+| When | "Paid Dec 25 at 6:04 PM", "Claimed …", "Confirmed …", "Completed …" (a transfer), "Failed …", "Pending since …" |
+| A later state | after the date: "Sent Dec 25 at 6:04 PM, claimed" / "…, confirmed" / "…, reclaimed", "Created …, expired" |
+| What pressing the button costs | "₿2 network fee, ₿2,102 in total"; "₿23 in total, plus mint fees" when the mint adds its own |
+| What a fee takes off | "₿5,001 minus a ₿1 fee" |
+| What someone wrote | in quotation marks: “Flat white” |
+
+- A short phrase takes no full stop. A whole sentence does: "The mint is added
+  to your wallet and topped up first."
+- Lightning and Bitcoin charge a **network fee**; what a mint charges for ecash
+  is a **fee**.
+- Name a mint the way the wallet knows it, and never change how it is
+  capitalised.
+- Say a thing once. If the amount, the title or an avatar shows it, no sentence
+  repeats it.
+
 ## Zero-fee wording by meaning
 
-"Free", "No fee", and "0 sat" are not interchangeable, and since 2026-12-20 a
-zero fee shows no row at all wherever it would have said one of them. Three
+"Free", "No fee", and "0 sat" are not interchangeable, and since 2026-12-20
+nothing is said about a zero fee wherever it would have been one of them. Three
 meanings exist; each has exactly one wording class per platform.
 
 ### 1. Prospective user charge: "you will be charged nothing"
 
 Context: a fee estimate or preview shown *before* the user commits (send/pay
-confirmation, scanned-request review, receive-token review). The row tells
-the user what they will be charged.
+confirmation, scanned-request review, receive-token review). The line above the
+button tells the user what they will be charged.
 
-Wording (2026-12-20): once the fee is known to be zero, **omit the fee row**,
-as receipts do. A row that says the user pays nothing is noise on a screen
+Wording (2026-12-20): once the fee is known to be zero, **leave it out**,
+as receipts do. A line that says the user pays nothing is noise on a screen
 that is about the money they move. While the fee is still being worked out the
-row stays, with its spinner (iOS) or skeleton (Android): an unknown fee must
+line says so, "Checking the fee…", with a small spinner: an unknown fee must
 never read as no fee, since Pay may be pressed before the estimate lands. When
-the estimate says zero the row closes in place (animated); a fee above zero
-fills it, and a fee that couldn't be found keeps it. Never "0 sat", "Free" or
-"No fee" as a fee value.
+the estimate says zero the line closes in place (animated); a fee above zero
+takes its place, and one that couldn't be found says "Fee unavailable". Never "0 sat", "Free" or
+"No fee".
 
 - iOS: `ReceiveTokenDetailView` review, the Cashu Request pay confirm and
-  status rows in `SendView` and `ScannerWrapperView`, and the Lightning pay
-  confirm's Network fee when the reserve is exactly zero.
-- Android: `ReceiveTokenReview`, `CashuRequestFeeEstimate` (no row for
-  `NoFee`), and the `SendPaymentDetailRows` fee rows with amount 0.
+  status screen in `SendView` and `ScannerWrapperView`, and the Lightning pay
+  confirm.
+- Android: `ReceiveTokenReview`, `CashuRequestFeeEstimate` (nothing for
+  `NoFee`), and `SendPaymentDetails`.
+- Both: a nil or null `DetailFee` means a fee known to be zero.
 
 ### 2. Accounting value — the fee actually paid was zero
 
 Context: a settled receipt, success screen, or history detail describing what
-happened. The row records a fact about the completed transaction.
+happened. The fee records a fact about the completed transaction.
 
-Wording: when the recorded fee is greater than zero, show the recorded amount
-("N sat" or the fiat-formatted equivalent). When the recorded fee is zero,
-**omit the fee row entirely** — a receipt records what happened, and a
-zero-fee line is noise. Never "0 sat", "Free", or "No fee" as a receipt
-value.
+Wording: when the recorded fee is greater than zero, say the recorded amount
+at the end of the mint's line ("From Demo mint, ₿2 network fee"). When the recorded fee is zero,
+**say nothing about it** — a receipt records what happened, and a
+zero fee is noise. Never "0 sat", "Free", or "No fee" on a receipt. The Details
+page is the exception: it lists every recorded value for support, zero included.
 
-- iOS: `TransactionDetailView` (fee row only when `fee > 0`), `SendView`
-  generated-token and claimed rows (only when `tokenFee > 0`),
-  `ReceiveTokenDetailView` success rows (fee row omitted when the paid/preview
-  fee is zero).
-- Android: `ReceiveTokenReview` claimed receipt (fee row only when
-  `claimed.fee > 0`), `formatSendEcashFee` (returns null for zero so the row
-  is omitted).
+- iOS: `TransactionDetailView` (only when `fee > 0`), `SendView`
+  generated-token and claimed faces (only when `tokenFee > 0`),
+  `ReceiveTokenDetailView` success.
+- Android: `TransactionDetailScreen`, `SendEcashScreen`, and
+  `ReceiveTokenReview`'s claimed receipt (only when `claimed.fee > 0`).
 
-### 3. Numeric reserve / upper bound — labeled estimate, not a zero-fee statement
+### 3. Numeric reserve / upper bound — an estimate, not a zero-fee statement
 
-Context: a Lightning quote reserve ("Max fee", "Network fee" shown with an
-"Up to …" value). The label carries the estimate meaning, so the value stays
-numeric ("N sat" / "Up to N sat") even when the reserve is zero. This class
+Context: a Lightning quote's reserve, said as "Up to ₿2 network fee". "Up to"
+carries the estimate meaning, so it is said even when the reserve is zero. This class
 is not a zero-fee statement and does not use the classes above.
 
 ## Success language by context
@@ -74,7 +99,7 @@ Cashu Request payment, and NFC receive (Android-only surface).
   received"**, each platform's title casing. The green check is the
   celebration; the title has no exclamation mark (2026-12-19), like every
   other status title ("Payment Sent", "Payment Failed"). The rail is
-  irrelevant — the detail rows (Amount, Mint) already carry the specifics.
+  irrelevant — the amount and the line under it ("To Demo mint") already carry the specifics.
 - **Reference:** iOS `PaymentStatusView` call sites in `ReceiveLightningView`,
   `ReceiveTokenDetailView`, and `CashuRequestDetailView` all pass
   `successTitle: "Payment Received"`; Android `PaymentStatusScreen` terminals in
@@ -136,10 +161,10 @@ receipt.
   **"Transfer to {destination}"** — kind first, then where the ecash went, and
   no verb: nothing was received and nothing was sent. Naming the destination is
   what lets a list of transfers be told apart; a destination the wallet no
-  longer holds is named by its host. The detail names the mints as "From" and
-  "To". While the destination has yet to issue the ecash the status reads
-  "Arriving at {mint}"; while the payment is still settling, "Payment in
-  progress".
+  longer holds is named by its host. The detail says "To {mint}" and "From
+  {mint}". While the destination has yet to issue the ecash it says
+  "Arriving at {mint} since …"; while the payment is still settling, "Payment in
+  progress since …".
 
 ### 3. Transient live confirmation (brief signal)
 
@@ -243,17 +268,17 @@ Both platforms hold these strings in one place (`SeedEntryCopy` in
 
 ## Cashu Request screen
 
-The request screen lists its facts under the QR in the app's shared detail
-rows, label on the left and value on the right, like every other request and
-receipt. A value that isn't set says what the payer may choose, never "None"
-or a dash. Status lines and pills end without a full stop, like Send's method
-rows.
+Under the QR the request screen says how a payer can reach the phone, then
+offers what the request asks for as chips, then says the few things worth
+knowing (Facts in sentences, above). A chip shows the value itself; one with
+nothing set says what tapping it does, never "None" or a dash. Phrases end
+without a full stop, like Send's method rows.
 
 | Where | String |
 | --- | --- |
-| Request rows | "Amount" / "{amount}" or "Set an amount" (read-only: "Any amount"); "Mint" / "{mint name}" or "Choose a mint" (read-only: "Any mint"); "Unit" / "SAT"; "Description"; "Total received" (only once something arrived) |
-| Last row | "Details", opening the Details sheet |
-| Tap pill (Android) | one of: "Ask the sender to hold their phone near yours" (ready); "Add an amount to turn it on" (opens the amount editor); "Turn on NFC to use it" (opens NFC settings); "Choose a default mint to use it". No pill on a phone that can't receive by tap |
+| Tap line (Android) | one of: "Ask the sender to hold their phone near yours" (ready); "Add an amount to receive by tap" (opens the amount editor); "Turn on NFC to receive by tap" (opens NFC settings); "Choose a default mint to receive by tap". The words that say what to do come first and are underlined. No line on a phone that can't receive by tap |
+| Chips | "{amount}" or "Set an amount"; "{mint name}" or "Choose a mint"; "{unit}", only when the mint has several; then "Details". Screen readers hear the fact's name first: "Amount, 2,100 sats" |
+| Lines | "Paid in {unit}", only when it isn't sats and can't be changed; the description, in quotation marks; "{amount} received", only once something arrived |
 
 The request's date is not on this screen; it lives in the Details sheet.
 
@@ -293,7 +318,7 @@ are already on their row, so no caption repeats them.
 | Status, receiver declined | "Payment failed" + one of: "They're no longer asking for this payment." / "They're receiving another payment. Try again in a moment." / "Their wallet couldn't read the payment." / "The payment didn't match their request." / "Their wallet couldn't claim the payment." / "They couldn't accept the payment." |
 | Receiver radar line (Cashu Request) | "Visible nearby as {your name}", the name in primary semibold |
 | Receiver radar line, payer connected | "{sender name} connected", or "Sender connected" with no name, takes the line's place while connected or paying, and is announced |
-| Receiver name row | "Nearby name" / "{your name}", with the pencil; the pencil goes and the name can't be edited while a payer is connected |
+| Receiver name | the radar line itself, with a pencil after the name, opens the name sheet, "Nearby name"; the name can't be edited while a payer is connected |
 | Receiver radar, setup | "Nearby is off." then the fix, underlined: "Allow Bluetooth", "Turn on Bluetooth", "Turn on Location" (older Android), or "Open Settings" once permission was refused (iOS). The state comes first because a value reading "Allow Bluetooth" looked like a permission already granted. VoiceOver and TalkBack hint: "Allow Bluetooth for Nearby" / "Turn on Bluetooth for Nearby" |
 | Receiver overlay | the NFC overlay's titles ("Payment Received!" …), no transport line |
 | Settings | "Nearby payments"; "Your name"; "Remembered receivers" / "People you remember when paying appear here."; "Details" › "Key"; receiver page "Name", "Their name", "Key", "Forget Receiver" |

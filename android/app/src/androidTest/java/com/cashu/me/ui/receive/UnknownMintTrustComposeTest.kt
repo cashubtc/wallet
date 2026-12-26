@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.setCashuContent
 import org.junit.Rule
 import org.junit.Test
@@ -22,7 +23,7 @@ class UnknownMintTrustComposeTest {
         )
 
         compose.setCashuContent {
-            UnknownMintTrustNotice(trust)
+            DetailNotes(listOfNotNull(trust.newMintNote()))
         }
 
         compose.onNodeWithText("New mint").assertIsDisplayed()

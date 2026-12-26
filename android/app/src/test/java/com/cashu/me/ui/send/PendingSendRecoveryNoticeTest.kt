@@ -4,6 +4,7 @@ import com.cashu.me.Core.PendingSend
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.Core.SendRecoveryOutcome
 import com.cashu.me.ui.components.NoticeSeverity
+import com.cashu.me.ui.components.PaymentStatusFacts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -77,12 +78,20 @@ class PendingSendRecoveryNoticeTest {
         assertNull(notice(snapshot(SendRecoveryOutcome.Unverified), checkedOnly = false, returned = ReclaimedEcash(16, 0)))
     }
 
-    @Test
-    fun tokenRowReadsItsLabelAndShortValueLikeVoiceOver() {
-        assertEquals(
-            "Token, cashuBo1…abcdef",
-            pendingTokenRowDescription("cashuBo1" + "x".repeat(40) + "abcdef"),
+    @Test fun returnedEcashNamesTheMintItIsInAgainAndClaimedEcashTheOneItLeft() {
+        val amounts = SendRecoveryAmounts(
+            unit = "sat", useBitcoinSymbol = true, preferredPrimary = "sats",
+            showFiat = false, btcPrice = 0.0, currencyCode = "USD",
         )
-        assertEquals("Token, cashuA", pendingTokenRowDescription("cashuA"))
+        assertEquals(
+            listOf("To Demo mint, ₿1 fee"),
+            settledFacts(ReclaimedEcash(20, 1), "Demo mint", amounts).lines(amountIsShown = true, failed = false),
+        )
+        // A reclaim that cost nothing says nothing of a fee.
+        assertEquals(
+            PaymentStatusFacts(amount = "₿21", to = "Demo mint"),
+            settledFacts(ReclaimedEcash(21, 0), "Demo mint", amounts),
+        )
+        assertEquals(PaymentStatusFacts(from = "Demo mint"), settledFacts(null, "Demo mint", amounts))
     }
 }

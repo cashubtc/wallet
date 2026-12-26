@@ -56,8 +56,8 @@ struct MintTransferView: View {
 
     @State private var plan: MintTransferPlan?
     /// A plan whose quotes lapsed on the review screen, held on screen while
-    /// its replacement is quoted: the amount and mints stay put and only the
-    /// fee and total wait. Its quotes are already discarded; it is never sent.
+    /// its replacement is quoted: the amount and mints stay put and only what
+    /// it costs waits. Its quotes are already discarded; it is never sent.
     @State private var lapsedPlan: MintTransferPlan?
     @State private var reviewFailure: ReviewFailure?
     @State private var quoteTask: Task<Void, Never>?
@@ -150,6 +150,10 @@ struct MintTransferView: View {
         )
         #if DEBUG
         if let amount = Self.catalogAmount { amountString = amount }
+        if let quoted = Self.catalogPlan {
+            plan = quoted
+            step = .review
+        }
         #endif
     }
 
@@ -157,6 +161,8 @@ struct MintTransferView: View {
     /// An amount the debug component catalog opens the sheet with, as if typed,
     /// so a screenshot can show a note under the amount. Nil everywhere else.
     static var catalogAmount: String?
+    /// A quoted plan the catalog opens the review with. Nil everywhere else.
+    static var catalogPlan: MintTransferPlan?
     #endif
 
     /// With only two mints there is nothing to pick: the arrow is the control.
@@ -620,17 +626,16 @@ struct MintTransferView: View {
 
     private static let requotedNotice = "The fee was updated. Check it and transfer again."
 
-    /// Laid out as the status face is — the button in the scaffold's footer,
-    /// the rows in its details block at the same width and inset — so on
-    /// commit the rows stay exactly where they are and only the hero and the
-    /// button change.
+    /// The two mints with the arrow between them, the amount that arrives,
+    /// and what the transfer costs in one line right above its button.
     private var reviewFace: some View {
         // A lapsed plan stands in while its replacement is quoted.
         let shown = plan ?? lapsedPlan
         return PayFlowScaffold {
-            VStack(spacing: 8) {
+            PayReviewHero {
                 if let reviewFailure {
                     ConfirmCautionFace(message: reviewFailure.message, detail: reviewFailure.detail)
+                        .inReviewHero()
                         .transition(.opacity)
                 } else if let shown {
                     CurrencyAmountDisplay(sats: shown.amount, primary: $settings.amountDisplayPrimary)
@@ -640,27 +645,29 @@ struct MintTransferView: View {
                         .transition(.opacity)
                 }
             }
-        } details: {
-            if let shown, reviewFailure == nil {
-                VStack(spacing: 0) {
-                    reviewRows(shown, isRequoting: plan == nil)
-                    // Under the rows whose fee it is about, as Send's confirm
-                    // places its notice, in the rows' column.
-                    DetailNotes {
-                        if requoted, plan != nil {
-                            InlineNotice(message: Self.requotedNotice, severity: .info)
-                        }
-                    }
-                }
-                // PaymentStatusView's details inset.
-                .padding(.horizontal)
-            }
         } footer: {
-            reviewAction(shown: shown)
-                // PaymentStatusView's footer inset, so the button holds the
-                // place Done takes.
-                .padding(.horizontal)
-                .padding(.bottom, 16)
+            VStack(spacing: 0) {
+                if let shown, reviewFailure == nil {
+                    // While a lapsed quote is replaced, only what it costs
+                    // waits; the note then says the cost under it is new.
+                    DetailCostLine(
+                        plan == nil ? DetailWords.cost(.checking) : cost(of: shown),
+                        note: requoted && plan != nil ? Self.requotedNotice : nil,
+                        isPending: plan == nil
+                    )
+                    .transition(.opacity)
+                }
+                reviewAction(shown: shown)
+                    // PaymentStatusView's footer inset, so the button holds the
+                    // place Done takes.
+                    .padding(.horizontal)
+                    .padding(.bottom, 16)
+            }
+        } topAccessory: {
+            if let shown, reviewFailure == nil {
+                reviewEnds(shown)
+                    .transition(.opacity)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(CashuMotion.reflow, value: plan != nil)
@@ -700,31 +707,39 @@ struct MintTransferView: View {
         }
     }
 
-    /// The rows the status face carries over unchanged while the transfer
-    /// runs (`statusRows`): same order, same words, same block.
-    private func reviewRows(_ plan: MintTransferPlan, isRequoting: Bool) -> some View {
-        // PaymentStatusView's details box.
-        DetailRowGroup {
-            mintRow(label: "From", mintURL: plan.sourceMintURL)
-            mintRow(label: "To", mintURL: plan.destinationMintURL)
-            PaymentDetailTextRow(label: "Network fee", value: formatSats(plan.feeUpperBound), isPending: isRequoting, layout: .status)
-            PaymentDetailTextRow(label: "Total", value: formatSats(plan.total), isPending: isRequoting, layout: .status)
+    /// The two ends of the transfer, over the amount that moves between them.
+    private func reviewEnds(_ plan: MintTransferPlan) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            transferEnd(plan.sourceMintURL)
+            Image(systemName: "arrow.right")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.tertiary)
+                .frame(height: DetailPartyMetrics.avatarSize)
+                .accessibilityHidden(true)
+            transferEnd(plan.destinationMintURL)
         }
-        // The new quote's values replace the old in place.
-        .contentTransition(.opacity)
+        .frame(maxWidth: 400)
+        .padding(.top, PayReviewHeroMetrics.accessoryTopPadding)
+        .padding(.horizontal, 24)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("From \(sourceName(plan)), to \(destinationName(plan))")
     }
 
-    private func mintRow(label: String, mintURL: String) -> some View {
-        let name = MintInfo.displayName(for: mintURL, in: walletManager.mints)
-        return PaymentDetailPair(label: label) {
-            Text(name)
-                .fontWeight(.regular)
-                .truncationMode(.middle)
-        }
-        // The status screen's rows, which take these over in place.
-        .paymentDetailRow(layout: .status)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label): \(name)")
+    private func transferEnd(_ mintURL: String) -> some View {
+        DetailPartyView(
+            name: MintInfo.displayName(for: mintURL, in: walletManager.mints),
+            iconUrl: mint(mintURL)?.iconUrl
+        )
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Said even for a reserve of zero, which is an estimate and no promise
+    /// that the transfer is free.
+    private func cost(of plan: MintTransferPlan) -> String? {
+        DetailWords.cost(
+            .amount(formatSats(plan.feeUpperBound), isNetwork: true),
+            total: formatSats(plan.total)
+        )
     }
 
     private func retryQuote() {
@@ -747,8 +762,8 @@ struct MintTransferView: View {
             if maxPlan?.id == plan.id { maxPlan = nil }
             Task { await walletManager.discardMintTransferPlan(plan) }
             requoted = true
-            // The review stays as it is, its fee and total waiting, rather
-            // than blinking back to the spinner.
+            // The review stays as it is, only its cost waiting, rather than
+            // blinking back to the spinner.
             requestQuote(route: route, amount: plan.amount, replacing: plan)
             return
         }
@@ -768,8 +783,8 @@ struct MintTransferView: View {
                     // Reported from the engine's executor.
                     Task { @MainActor in stage = leg }
                 }
-                // The outcome changes the rows (Total leaves, the fee paid
-                // replaces the reserve), so it lands with the phase, as Send's
+                // The outcome changes the facts (the fee paid replaces the
+                // reserve), so it lands with the phase, as Send's
                 // `step = .sent` does.
                 withAnimation(CashuMotion.reflow) {
                     outcome = result
@@ -793,11 +808,11 @@ struct MintTransferView: View {
         return false
     }
 
-    private var sourceName: String {
+    private func sourceName(_ plan: MintTransferPlan?) -> String {
         plan.map { MintInfo.displayName(for: $0.sourceMintURL, in: walletManager.mints) } ?? "The mint"
     }
 
-    private var destinationName: String {
+    private func destinationName(_ plan: MintTransferPlan?) -> String {
         plan.map { MintInfo.displayName(for: $0.destinationMintURL, in: walletManager.mints) } ?? "The mint"
     }
 
@@ -806,18 +821,18 @@ struct MintTransferView: View {
     private var stageMessage: String {
         switch stage {
         case .paying, nil:
-            return "Leaving \(sourceName)"
+            return "Leaving \(sourceName(plan))"
         case .issuing:
-            return "Arriving at \(destinationName)"
+            return "Arriving at \(destinationName(plan))"
         }
     }
 
     private var settlingMessage: String? {
         switch outcome {
         case .settling(.issuance):
-            return "\(destinationName) is still issuing your ecash. It will arrive automatically."
+            return "\(destinationName(plan)) is still issuing your ecash. It will arrive automatically."
         case .settling(.payment):
-            return "Still leaving \(sourceName). Your funds are safe."
+            return "Still leaving \(sourceName(plan)). Your funds are safe."
         case .completed, nil:
             return nil
         }
@@ -825,7 +840,7 @@ struct MintTransferView: View {
 
     private var statusFace: some View {
         PaymentStatusView(
-            details: statusRows,
+            facts: statusFacts,
             phase: phase,
             processingTitle: "Transferring…",
             successTitle: isSettling ? "Transfer Processing" : "Transfer Complete",
@@ -848,35 +863,25 @@ struct MintTransferView: View {
         )
     }
 
-    private var statusRows: [PaymentStatusView.DetailRow] {
-        guard let plan else { return [] }
-        let from = PaymentStatusView.DetailRow(
-            label: "From", value: MintInfo.displayName(for: plan.sourceMintURL, in: walletManager.mints)
-        )
-        let to = PaymentStatusView.DetailRow(
-            label: "To", value: MintInfo.displayName(for: plan.destinationMintURL, in: walletManager.mints)
-        )
-        guard phase == .success, case .completed(_, let feePaid) = outcome else {
-            // While it runs, fails or settles, the review's rows exactly, so
-            // committing changes the face above them and nothing else.
-            return [
-                from,
-                to,
-                .init(label: "Network fee", value: formatSats(plan.feeUpperBound)),
-                .init(label: "Total", value: formatSats(plan.total)),
-            ]
+    private var statusFacts: PaymentStatusView.Facts {
+        guard let plan else { return .none }
+        // Until it is done the fee is the one the review showed. Afterwards it
+        // is the one paid: nothing is said of a fee of zero, and one that isn't
+        // known says so.
+        var fee: DetailFee? = .amount(formatSats(plan.feeUpperBound), isNetwork: true)
+        if phase == .success, case .completed(_, let feePaid) = outcome {
+            switch feePaid {
+            case nil: fee = .unavailable
+            case 0?: fee = nil
+            case let paid?: fee = .amount(formatSats(paid), isNetwork: true)
+            }
         }
-        // A receipt records what happened: the amount moves up into the hero
-        // (PaymentStatusView puts the amount row in the slot under the title
-        // and drops it from the list), the fee is the one paid, a zero fee is omitted, and the
-        // total leaves with the reserve it was counted from.
-        var rows = [PaymentStatusView.DetailRow(label: "Amount", isAmount: true, value: formatSats(plan.amount)), from, to]
-        if let feePaid {
-            if feePaid > 0 { rows.append(.init(label: "Network fee", value: formatSats(feePaid))) }
-        } else {
-            rows.append(.init(label: "Network fee", value: "Unavailable"))
-        }
-        return rows
+        return PaymentStatusView.Facts(
+            amount: formatSats(plan.amount),
+            to: destinationName(plan),
+            from: sourceName(plan),
+            fee: fee
+        )
     }
 
     /// The failed plan's quotes are gone or spoken for, so trying again means

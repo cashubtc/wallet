@@ -285,7 +285,7 @@ fun ReservedNoticeSlot(
 
 /**
  * Words for a note with no glyph (iOS `ErrorSeverity.noteForeground`): the line
- * under an amount, the first line of a note after detail rows ([DetailNotes]),
+ * under an amount, the first line of a note after a payment's lines ([DetailNotes]),
  * a mint's problem on Transfer. An error is red. A caution is
  * never red: [CashuColors.cautionText], the plain ink in light mode and the
  * system orange in dark. Anything else is secondary.

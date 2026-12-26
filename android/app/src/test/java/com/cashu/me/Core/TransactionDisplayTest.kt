@@ -12,7 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class TransactionDisplayTest {
-    // Detail rows carry a date, which needs ICU.
+    // Details carries a date, which needs ICU.
     @get:Rule
     val icu = IcuDatePatternsRule()
 
@@ -33,13 +33,12 @@ class TransactionDisplayTest {
         assertTrue(reclaimed.isReclaimedEcash)
         assertEquals(false, reclaimed.showsFailure)
         assertEquals("Ecash reclaimed", TransactionDisplay.title(reclaimed))
-        assertEquals("Reclaimed", TransactionDisplay.statusText(reclaimed))
         assertEquals("Reclaimed", reclaimed.displayStatusText)
         val failedPayment = transaction(kind = TransactionKind.Lightning, type = TransactionType.Outgoing)
             .copy(status = TransactionStatus.Failed)
         assertEquals(false, failedPayment.isReclaimedEcash)
         assertTrue(failedPayment.showsFailure)
-        assertEquals("Failed", TransactionDisplay.statusText(failedPayment))
+        assertEquals("Failed", failedPayment.displayStatusText)
     }
 
     @Test
@@ -48,7 +47,7 @@ class TransactionDisplayTest {
             .copy(status = TransactionStatus.Pending)
         assertTrue(pending.isPendingLightningPayment)
         assertEquals("Lightning payment", TransactionDisplay.title(pending))
-        assertEquals("Pending", TransactionDisplay.statusText(pending))
+        assertEquals("Pending", pending.displayStatusText)
         assertTrue("The muted amount marks it pending", pending.isUnsettled)
         assertEquals("Lightning paid", TransactionDisplay.title(pending.copy(status = TransactionStatus.Completed)))
         assertEquals("Payment failed", TransactionDisplay.title(pending.copy(status = TransactionStatus.Failed)))
@@ -69,38 +68,13 @@ class TransactionDisplayTest {
         )
 
         assertEquals("Lightning paid", TransactionDisplay.title(transaction))
-        assertEquals("Paid", TransactionDisplay.statusText(transaction))
         assertEquals("lnbc1test", TransactionDisplay.qrContent(transaction))
 
-        // Detail canon: monochrome Status row first, Date second, Fee when > 0.
-        // Payment proof is retained as a useful receipt detail.
-        val fields = TransactionDisplay.detailFields(transaction)
-        assertEquals("Status", fields.first().label)
-        assertEquals("Date", fields[1].label)
-        assertTrue(fields.any { it.label == "Fee" && it.value == "2 sat" })
-        assertTrue(
-            fields.any {
-                it.label == "Payment Proof" &&
-                    it.value == "01234567…abcdef" &&
-                    it.copyValue == paymentProof
-            },
-        )
-    }
-
-    @Test
-    fun incomingEcashHistoryDisplaysSettledFee() {
-        // Incoming CDK rows carry the fee recorded by settlement. History must
-        // render that value directly rather than any earlier receive preview.
-        val transaction = transaction(
-            kind = TransactionKind.Ecash,
-            type = TransactionType.Incoming,
-            fee = 7,
-        )
-
-        val fields = TransactionDisplay.detailFields(transaction)
-
-        assertTrue(fields.any { it.label == "Fee" && it.value == "7 sat" })
-        assertTrue(fields.none { it.label == "Fee" && it.value == "3 sat" })
+        // The proof of payment is kept for support, on Details.
+        val proof = detailRow(transaction, "Payment Proof")
+        assertEquals("01234567…abcdef", proof?.value)
+        assertEquals(paymentProof, proof?.fullValue)
+        assertEquals(true, proof?.copyable)
     }
 
     @Test
@@ -124,7 +98,7 @@ class TransactionDisplayTest {
         ).copy(status = TransactionStatus.Expired, isUnpaidInvoice = true)
 
         assertEquals("Lightning invoice", TransactionDisplay.title(expired))
-        assertEquals("Expired", TransactionDisplay.statusText(expired))
+        assertEquals("Expired", expired.displayStatusText)
         assertTrue(!TransactionDisplay.showsQr(expired))
         assertEquals(null, TransactionDisplay.copyableContent(expired))
     }
@@ -173,7 +147,7 @@ class TransactionDisplayTest {
             statusNote = "Pending")
         assertTrue(!TransactionDisplay.showsQr(inMempool))
         assertTrue(TransactionDisplay.monitorsWhileOpen(inMempool))
-        assertEquals("Pending", TransactionDisplay.statusText(inMempool))
+        assertEquals("Pending", inMempool.displayStatusText)
         // Not received until the ecash is in the wallet: the row says so in place of its time.
         assertEquals("Receiving Bitcoin", TransactionDisplay.title(inMempool))
         assertEquals("Pending", TransactionDisplay.rowSubtitle(inMempool, "5 min ago"))
@@ -185,9 +159,8 @@ class TransactionDisplayTest {
         )
         assertTrue(!TransactionDisplay.showsQr(received))
         assertEquals(null, TransactionDisplay.copyableContent(received))
-        val fields = TransactionDisplay.detailFields(received)
-        assertTrue(fields.any { it.label == "Address" && it.copyValue == "bc1qreceived" })
-        assertTrue(fields.any { it.label == "Transaction ID" && it.copyValue == "txid" })
+        assertEquals("bc1qreceived", detailRow(received, "Address")?.fullValue)
+        assertEquals("txid", detailRow(received, "Transaction ID")?.fullValue)
     }
 
     @Test
@@ -199,11 +172,10 @@ class TransactionDisplayTest {
             preimage = "txid",
         )
 
-        val fields = TransactionDisplay.detailFields(transaction)
-
         assertEquals("Bitcoin sent", TransactionDisplay.title(transaction))
-        assertTrue(fields.any { it.label == "Address" && it.value == "bc1qaddress" })
-        assertTrue(fields.any { it.label == "Transaction ID" && it.value == "txid" })
+        assertEquals("bc1qaddress", detailRow(transaction, "Address")?.value)
+        assertEquals("txid", detailRow(transaction, "Transaction ID")?.value)
+        assertEquals(null, detailRow(transaction, "Payment Proof"))
     }
 
     @Test
@@ -221,53 +193,15 @@ class TransactionDisplayTest {
     }
 
     @Test
-    fun memoAppearsInHistoryDetailsOnlyWhenPresent() {
+    fun aMemoIsQuotedOnTheReceiptOnlyWhenPresent() {
         val withMemo = transaction(
             kind = TransactionKind.Ecash,
             type = TransactionType.Incoming,
             memo = "Coffee from Alice",
         )
-        val withoutMemo = withMemo.copy(memo = null)
 
-        assertTrue(
-            TransactionDisplay.detailFields(withMemo)
-                .any { it.label == "Memo" && it.value == "Coffee from Alice" },
-        )
-        assertTrue(TransactionDisplay.detailFields(withoutMemo).none { it.label == "Memo" })
-    }
-
-    /**
-     * A transfer's detail names its two mints and nothing about the Lightning
-     * payment that carried it: no Mint row, no payment proof, no description.
-     */
-    @Test
-    fun transferDetailNamesBothMintsAndHidesThePaymentPlumbing() {
-        val transfer = transaction(
-            kind = TransactionKind.Lightning,
-            type = TransactionType.Outgoing,
-            preimage = "0123456789abcdef0123456789abcdef",
-            fee = 2,
-        ).copy(
-            transfer = MintTransferLeg(
-                recordId = "transfer",
-                sourceMintUrl = "https://source.example",
-                destinationMintUrl = "https://destination.example",
-                destinationQuoteId = "mint-quote",
-            ),
-        )
-
-        val fields = TransactionDisplay.detailFields(transfer) { url ->
-            if (url == "https://source.example") "Source" else "Destination"
-        }
-
-        assertEquals(listOf("Status", "Date", "Fee", "From", "To"), fields.map { it.label })
-        assertEquals("Completed", fields.first().value)
-        assertEquals(listOf("Source", "Destination"), fields.takeLast(2).map { it.value })
-        assertTrue(fields.none { it.copyValue != null })
-        assertEquals(
-            listOf("Status", "Date", "From", "To"),
-            TransactionDisplay.detailFields(transfer.copy(fee = 0)).map { it.label },
-        )
+        assertEquals("Coffee from Alice", withMemo.displayDescription)
+        assertEquals(null, withMemo.copy(memo = null).displayDescription)
     }
 
     /** A transfer is titled by where the ecash went, as the wallet names that mint. */
@@ -307,24 +241,6 @@ class TransactionDisplayTest {
         assertEquals("Lightning paid", TransactionDisplay.title(transfer.copy(transfer = null), emptyList()))
     }
 
-    /** While a transfer is in flight its Status says which leg is outstanding. */
-    @Test
-    fun transferStatusNamesTheOutstandingLeg() {
-        val transfer = transaction(kind = TransactionKind.Lightning, type = TransactionType.Outgoing).copy(
-            transfer = MintTransferLeg("transfer", "https://source.example", "https://destination.example", "mint-quote"),
-        )
-
-        assertEquals("Completed", TransactionDisplay.statusText(transfer))
-        assertEquals(
-            "Arriving at Destination",
-            TransactionDisplay.statusText(
-                transfer.copy(status = TransactionStatus.Pending, statusNote = "Arriving at Destination"),
-            ),
-        )
-        assertEquals("Pending", TransactionDisplay.statusText(transfer.copy(status = TransactionStatus.Pending)))
-        assertEquals("Failed", TransactionDisplay.statusText(transfer.copy(status = TransactionStatus.Failed)))
-    }
-
     @Test
     fun paymentCodesFollowDirectionAndLifecycleForEveryRail() {
         TransactionKind.entries.forEach { kind ->
@@ -354,6 +270,9 @@ class TransactionDisplayTest {
         assertTrue(TransactionDisplay.showsQr(offer.copy(type = TransactionType.Outgoing,
             status = TransactionStatus.Pending)))
     }
+
+    private fun detailRow(transaction: WalletTransaction, label: String) =
+        TransactionTechnicalDetails.sections(transaction).flatMap { it.rows }.firstOrNull { it.label == label }
 
     private fun transaction(
         kind: TransactionKind,

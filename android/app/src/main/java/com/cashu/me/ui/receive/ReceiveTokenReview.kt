@@ -1,21 +1,16 @@
 package com.cashu.me.ui.receive
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.cashu.me.ui.send.PayReviewLinesGap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.formatMintUnitAmount
 import com.cashu.me.Core.mintDisplayName
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.Wallet.ReceiveFeeFailure
@@ -26,16 +21,19 @@ import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.ReceiveTokenPreview
 import com.cashu.me.Models.TokenInfo
+import com.cashu.me.ui.components.DetailFee
+import com.cashu.me.ui.components.DetailLine
+import com.cashu.me.ui.components.DetailLines
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.DetailQuote
+import com.cashu.me.ui.components.DetailWords
+import com.cashu.me.ui.components.NoticeSeverity
+import com.cashu.me.ui.components.PaymentStatusFacts
 import com.cashu.me.ui.components.rememberLastNonNull
-import com.cashu.me.ui.components.DetailRowGroup
-import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.QuietReveal
 import com.cashu.me.ui.settings.P2PKKeyDisplay
-import com.cashu.me.ui.theme.CashuTheme
-import com.cashu.me.ui.theme.fadeThrough
-import com.cashu.me.ui.components.statusSlotShowsAmount
 
 /**
  * Shared review/claim core for ecash tokens — one implementation behind both
@@ -76,12 +74,21 @@ internal sealed interface P2PKLockState {
     }
 }
 
-/** Display-safe projection shared by the Compose rows and focused UI tests. */
+/**
+ * What the review says of a lock: the person's own key, or a key the wallet
+ * doesn't hold, which stops the claim.
+ */
 internal data class P2PKLockPresentation(
-    val targetLabels: List<String>,
-    val statusText: String,
+    val text: String,
     val claimable: Boolean,
-)
+) {
+    /** Why Receive is off, word for word as iOS says it. */
+    val note: DetailNote?
+        get() = if (claimable) null else DetailNote(
+            text = "This ecash is locked to a key you don't hold. Ask the sender to lock it to your key instead.",
+            severity = NoticeSeverity.Error,
+        )
+}
 
 internal sealed interface TokenParseOutcome {
     data class Ok(val token: String, val info: TokenInfo) : TokenParseOutcome
@@ -134,12 +141,7 @@ internal fun p2pkLockStateForTargets(
 internal fun P2PKLockState.presentation(): P2PKLockPresentation? = when (this) {
     P2PKLockState.Unlocked -> null
     is P2PKLockState.Locked -> P2PKLockPresentation(
-        targetLabels = targets.map(P2PKKeyDisplay::shortLabel),
-        statusText = if (claimable) {
-            "Claimable, your key"
-        } else {
-            "Unclaimable, key unavailable"
-        },
+        text = if (claimable) "Locked to your key" else "Locked to ${P2PKKeyDisplay.shortLabel(targets.first())}",
         claimable = claimable,
     )
 }
@@ -182,16 +184,16 @@ internal suspend fun loadTokenReview(
 /**
  * The claim terminal state (iOS ReceiveTokenDetailView phase): once Receive is
  * tapped, the surface swaps to the shared PaymentStatusScreen — spinner →
- * green check with Amount/Fee/Mint rows, or red X with mapped error copy.
+ * green check with the amount and its lines, or red X with mapped error copy.
  */
 internal sealed interface TokenClaimStatus {
     data object Claiming : TokenClaimStatus
     data class Claimed(val amount: Long, val fee: Long, val unit: String, val mint: String) : TokenClaimStatus
 
-    /** Carries the review preview so the failure screen shows the same
-     * Amount/Fee/Mint rows as success (iOS passes successRows for every
-     * phase). Amount is the net estimate (token value − previewed fee),
-     * matching iOS `claimedAmount ?? netReceiveAmount`. */
+    /** Carries the review preview so the failure screen says what didn't
+     * arrive (iOS gives the status screen its facts in every phase). Amount
+     * is the net estimate (token value − previewed fee), matching iOS
+     * `claimedAmount ?? netReceiveAmount`. */
     data class Failed(
         val message: WalletMessage,
         val amount: Long,
@@ -290,99 +292,48 @@ internal fun pendingReceiveTokenFrom(token: String, info: TokenInfo): PendingRec
     )
 
 /**
- * Fee / Mint / P2PK / Memo inspector rows, in one grouped box, shared by the
- * sheet Review face and the full-screen detail page. A null [fee] holds the
- * Fee row's skeleton (iOS: its spinner), so a fee not yet known never reads as
- * none; Receive waits for it. A fee known to be zero closes the row; one above
- * zero fills it in place. When the fee can't be had, an Amount row takes its
- * place.
+ * Under a token's amount: the mint it goes to, the sender's memo, read whole
+ * before the claim and never cut, and what it is locked to.
+ *
+ * @param amount leads the first line while a warning holds the amount's place:
+ *   "₿5,001 to Demo mint".
  */
 @Composable
-internal fun TokenInspectorRows(
-    info: TokenInfo,
-    fee: Long?,
+internal fun TokenReviewLines(
+    mintName: String,
+    memo: String?,
     p2pkLock: P2PKLockState?,
-    formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
     modifier: Modifier = Modifier,
-    mintName: String = mintDisplayName(info.mint, emptyList()),
-    feeFailure: ReceiveFeeFailure? = null,
-    // After a Retry, Amount gives way to Fee by fading through, in step with
-    // the hero above; otherwise the row changes in place.
-    fadesFeeOutcome: Boolean = false,
+    amount: String? = null,
 ) {
-    val isSatToken = info.unit.equals("sat", ignoreCase = true)
-    val tokenCurrency = CurrencyRegistry.currencyForMintUnit(info.unit)
-    val lockPresentation = p2pkLock?.presentation()
-    DetailRowGroup(modifier = modifier) {
-        AnimatedContent(
-            targetState = feeFailure != null,
-            transitionSpec = {
-                if (fadesFeeOutcome) fadeThrough() else (EnterTransition.None togetherWith ExitTransition.None).using(null)
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = "receive-fee-row",
-        ) { failed ->
-            if (failed) {
-                InspectorRow(
-                    label = "Amount",
-                    value = if (isSatToken) formatter.formatWalletSats(info.amount, useBitcoinSymbol)
-                        else CurrencyAmount(info.amount, tokenCurrency).formatted(),
-                )
-            } else {
-                // The last fee shown, so a closing row keeps its words; a row
-                // that closes from loading keeps its skeleton.
-                val chargedFee = rememberLastNonNull(fee?.takeIf { it > 0L }, key = info)
-                val loading = fee == null || chargedFee == null
-                QuietReveal(visible = fee == null || fee > 0L) {
-                    InspectorRow(
-                        label = "Fee",
-                        value = when {
-                            loading || chargedFee == null -> ""
-                            isSatToken -> formatter.formatWalletSats(chargedFee, useBitcoinSymbol)
-                            else -> CurrencyAmount(chargedFee, tokenCurrency).formatted()
-                        },
-                        loading = loading,
-                    )
-                }
-            }
-        }
-        InspectorRow(
-            label = "Mint",
-            value = mintName,
-        )
-        lockPresentation?.let { lock ->
-            lock.targetLabels.forEachIndexed { index, target ->
-                InspectorRow(
-                    label = if (index == 0) "Locked to" else "Also locked to",
-                    value = target,
-                    valueMonospaced = true,
+    val lock = p2pkLock?.presentation()
+    val shownLock = rememberLastNonNull(lock)
+    DetailLines(modifier = modifier, topGap = PayReviewLinesGap) {
+        DetailWords.parties(amount = amount, to = mintName).forEach { DetailLine(it) }
+        memo?.trim()?.takeIf { it.isNotEmpty() }?.let { DetailQuote(it, label = "Memo", showsAll = true) }
+        // Known only once the mint has answered, so it opens in place.
+        QuietReveal(visible = lock != null) {
+            if (shownLock != null) {
+                DetailLine(
+                    text = shownLock.text,
+                    trailingIcon = if (shownLock.claimable) Icons.Rounded.Verified else Icons.Rounded.Warning,
+                    isCaution = !shownLock.claimable,
                 )
             }
-            val statusColor = if (lock.claimable) {
-                CashuTheme.colors.onReceivedContainer
-            } else {
-                CashuTheme.colors.onPendingContainer
-            }
-            InspectorRow(
-                label = "Status",
-                value = lock.statusText,
-                trailingIcon = if (lock.claimable) {
-                    Icons.Outlined.CheckCircle
-                } else {
-                    Icons.Outlined.WarningAmber
-                },
-                trailingIconTint = statusColor,
-                valueColor = statusColor,
-            )
-        }
-        if (info.memo != null) {
-            InspectorRow(
-                label = "Memo",
-                value = info.memo,
-            )
         }
     }
+}
+
+/**
+ * The line above Receive: that the fee is being checked, or what the mint
+ * takes and from how much. Only a fee known to be zero has no line, so a fee
+ * not yet known never reads as none. While the fee can't be fetched the
+ * warning in the amount's place says so.
+ */
+internal fun receiveCost(review: TokenReview?, format: (Long) -> String): String? = when {
+    review == null -> DetailWords.cost(DetailFee.Checking)
+    review.feeFailure != null || review.fee == null || review.fee <= 0L -> null
+    else -> DetailWords.deducted(fee = format(review.fee), gross = format(review.info.amount))
 }
 
 /**
@@ -401,33 +352,26 @@ internal fun TokenClaimTerminal(
     onDone: () -> Unit,
     onRetry: () -> Unit,
     knownMints: List<MintInfo> = emptyList(),
+    /** What is being claimed: the amount is up from the first frame of "Claiming…". */
+    review: TokenReview? = null,
 ) {
-    val phase = when (status) {
-        TokenClaimStatus.Claiming -> PaymentStatusPhase.Processing
-        is TokenClaimStatus.Claimed -> PaymentStatusPhase.Success
-        is TokenClaimStatus.Failed -> PaymentStatusPhase.Failure
-    }
-    // Amount/Fee/Mint rows render for success and failure alike (iOS passes
-    // successRows for every phase). On failure they're the review preview:
-    // net estimate and prospective fee; a zero fee omits the row.
-    val rowData: ClaimRows? = when (status) {
-        TokenClaimStatus.Claiming -> null
-        is TokenClaimStatus.Claimed -> ClaimRows(status.amount, status.fee, status.unit, status.mint)
-        is TokenClaimStatus.Failed -> ClaimRows(status.amount, status.fee, status.unit, status.mint)
-    }
-    fun formattedClaimAmount(value: Long, unit: String): String = if (unit.equals("sat", ignoreCase = true)) {
-        formatter.formatWalletSats(value, useBitcoinSymbol)
-    } else {
-        CurrencyAmount(value, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
-    }
     PaymentStatusScreen(
-        phase = phase,
-        successAmount = rowData?.let { formattedClaimAmount(it.amount, it.unit) },
+        phase = when (status) {
+            TokenClaimStatus.Claiming -> PaymentStatusPhase.Processing
+            is TokenClaimStatus.Claimed -> PaymentStatusPhase.Success
+            is TokenClaimStatus.Failed -> PaymentStatusPhase.Failure
+        },
         title = when (status) {
             TokenClaimStatus.Claiming -> "Claiming…"
             is TokenClaimStatus.Claimed -> "Payment received"
             is TokenClaimStatus.Failed -> "Couldn't Receive"
         },
+        facts = tokenClaimFacts(
+            status = status,
+            review = review,
+            format = { amount, unit -> formatter.formatMintUnitAmount(amount, unit, useBitcoinSymbol) },
+            mintName = { url -> mintDisplayName(url, knownMints) },
+        ),
         detail = (status as? TokenClaimStatus.Failed)?.message?.text,
         // Terminal outcomes (already redeemed) can't be retried — offer Done;
         // anything else returns to Review for another attempt.
@@ -443,29 +387,32 @@ internal fun TokenClaimTerminal(
                 { if (status.message.isTerminal) onDone() else onRetry() }
             }
         },
-        rows = rowData?.let { data ->
-            {
-                fun formatted(value: Long) = formattedClaimAmount(value, data.unit)
-                // While claiming and once claimed the amount sits under the
-                // title; a failure lists it here.
-                if (!statusSlotShowsAmount(phase)) {
-                    InspectorRow(label = "Amount", value = formatted(data.amount))
-                }
-                if (data.fee > 0L) {
-                    InspectorRow(
-                        label = "Fee",
-                        value = formatted(data.fee),
-                    )
-                }
-                if (data.mint.isNotEmpty()) {
-                    InspectorRow(
-                        label = "Mint",
-                        value = mintDisplayName(data.mint, knownMints),
-                    )
-                }
-            }
-        },
     )
 }
 
-private data class ClaimRows(val amount: Long, val fee: Long, val unit: String, val mint: String)
+/**
+ * What the claim's status screen says. While it runs, and if it fails, the
+ * amount is the review's estimate (token value less the previewed fee); then
+ * it is the exact net the mint credited, and the fee the one it took. A fee of
+ * zero isn't said (docs/product/copy-guidance.md).
+ */
+internal fun tokenClaimFacts(
+    status: TokenClaimStatus,
+    review: TokenReview?,
+    format: (Long, String) -> String,
+    mintName: (String) -> String,
+): PaymentStatusFacts {
+    fun facts(amount: Long, fee: Long, unit: String, mint: String) = PaymentStatusFacts(
+        amount = format(amount, unit),
+        to = mint.takeIf { it.isNotEmpty() }?.let(mintName),
+        fee = fee.takeIf { it > 0L }?.let { DetailFee.Amount(format(it, unit), isNetwork = false) },
+    )
+    return when (status) {
+        TokenClaimStatus.Claiming -> review?.let {
+            val fee = it.fee ?: 0L
+            facts((it.info.amount.coerceAtLeast(0L) - fee).coerceAtLeast(0L), fee, it.info.unit, it.info.mint)
+        } ?: PaymentStatusFacts.None
+        is TokenClaimStatus.Claimed -> facts(status.amount, status.fee, status.unit, status.mint)
+        is TokenClaimStatus.Failed -> facts(status.amount, status.fee, status.unit, status.mint)
+    }
+}

@@ -72,7 +72,7 @@ class LiveBolt12DescriptionJourneyTest {
         openOffer()
         assertEquals("Clearing must survive reopening", cleared, copiedOffer())
 
-        // An amountless offer's Amount row is the action that sets one.
+        // An amountless offer has a chip that sets one.
         robot.tapText("Set an amount").tapDescription("2").tapDescription("1").tapText("Done")
         compose.waitUntil(30_000) { launched!!.container.cashuRequestStore.state.value.currentRequest?.amount == 21L }
         assertEquals(21_000uL, decodeInvoice(copiedOffer()).amountMsat)
@@ -93,22 +93,23 @@ class LiveBolt12DescriptionJourneyTest {
             .awaitText("Copy invoice", timeoutMillis = 30_000)
     }
 
-    /** The Description row: its label once one is set, else the action that adds one. */
-    private fun descriptionRowText(): String =
-        if (compose.onAllNodesWithText("Description", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
-            "Description"
+    /** The chip changes a description once one is set, and adds one until then. */
+    private fun descriptionChipText(): String =
+        if (compose.onAllNodesWithText("Edit description", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+            "Edit description"
         } else {
             "Add a description"
         }
 
     private fun editDescription(value: String) {
-        val row = descriptionRowText()
-        compose.onNodeWithText(row, useUnmergedTree = true).performScrollTo()
-        robot.tapText(row).replaceTextInTag("reusable-description-field", value)
+        val chip = descriptionChipText()
+        compose.onNodeWithText(chip, useUnmergedTree = true).performScrollTo()
+        robot.tapText(chip).replaceTextInTag("reusable-description-field", value)
             .tapTag("reusable-description-save")
             .assertTagDoesNotExist("reusable-description-field")
         // A remint keeps the old QR visible until its replacement is ready.
-        robot.awaitText(value.trim().replace("\n", " ").ifEmpty { "Add a description" }, timeoutMillis = 30_000)
+        val saved = value.trim().replace("\n", " ")
+        robot.awaitText(if (saved.isEmpty()) "Add a description" else "“$saved”", timeoutMillis = 30_000)
     }
 
     private fun copiedOffer(): String {
