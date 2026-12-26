@@ -148,10 +148,14 @@ class DetailAccessibilityComposeTest {
         }
         for (words in listOf("From $host, $amount network fee", "$amount received", amount)) {
             val layout = textLayout(compose.onNodeWithText(words, useUnmergedTree = true))
-            assertFalse("\"$words\" is cut", layout.hasVisualOverflow)
-            assertFalse(
-                "\"$words\" ends in an ellipsis",
-                (0 until layout.lineCount).any { layout.isLineEllipsized(it) },
+            val lines = 0 until layout.lineCount
+            assertFalse("\"$words\" ends in an ellipsis", lines.any { layout.isLineEllipsized(it) })
+            // Not `hasVisualOverflow`: a plain Text is laid out again for tests, as
+            // wide as its column, and then every short line counts as cut.
+            assertFalse("\"$words\" loses lines", layout.didOverflowHeight)
+            assertTrue(
+                "\"$words\" is wider than its place",
+                lines.all { layout.getLineRight(it) - layout.getLineLeft(it) <= layout.size.width + 1 },
             )
         }
         assertEquals(

@@ -276,35 +276,28 @@ fun TransactionReceiptPage(
             // The code always keeps its full size on a page, a description
             // or not; the page scrolls instead.
             val scroll = rememberScrollState()
-            Column(
+            TransactionReceiptBody(
+                transaction = current,
+                mints = walletState.mints,
+                amount = transactionReceiptAmountDisplay(
+                    transaction = current,
+                    formatter = formatter,
+                    preferredPrimary = settings.homeBalancePrimary,
+                    showFiat = settings.showFiatBalance,
+                    btcPrice = priceState.btcPrice,
+                    currencyCode = priceState.currencyCode,
+                    useBitcoinSymbol = settings.useBitcoinSymbol,
+                ),
+                useBitcoinSymbol = settings.useBitcoinSymbol,
+                note = manualCheckResult.detailNote().takeIf { offersManualClaimCheck },
+                onManagePendingEcash = { onManagePendingEcash(current) }.takeIf { offersPendingRecovery },
+                onOpenDetails = { onOpenDetails(current) },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
                     .then(if (hasActions) Modifier.scrollEndDivider(scroll, CashuTheme.colors.canvasDivider) else Modifier)
-                    .verticalScroll(scroll)
-                    .padding(horizontal = CashuTheme.spacing.comfortable)
-                    .padding(bottom = CashuTheme.spacing.section),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.comfortable),
-            ) {
-                TransactionReceiptBody(
-                    transaction = current,
-                    mints = walletState.mints,
-                    amount = transactionReceiptAmountDisplay(
-                        transaction = current,
-                        formatter = formatter,
-                        preferredPrimary = settings.homeBalancePrimary,
-                        showFiat = settings.showFiatBalance,
-                        btcPrice = priceState.btcPrice,
-                        currencyCode = priceState.currencyCode,
-                        useBitcoinSymbol = settings.useBitcoinSymbol,
-                    ),
-                    useBitcoinSymbol = settings.useBitcoinSymbol,
-                    note = manualCheckResult.detailNote().takeIf { offersManualClaimCheck },
-                    onManagePendingEcash = { onManagePendingEcash(current) }.takeIf { offersPendingRecovery },
-                    onOpenDetails = { onOpenDetails(current) },
-                )
-            }
+                    .verticalScroll(scroll),
+            )
         }
     }
 }
@@ -360,8 +353,6 @@ private val RECEIPT_GLYPH_SIZE = 64.dp
  * lines, then chips for what can be opened. The identifiers and proofs behind
  * the payment are on Details. iOS: `TransactionDetailView`.
  *
- * Its blocks are children of the page's column, which spaces them.
- *
  * @param note the answer to Check Status: last, so nothing above it moves when
  *   it arrives.
  */
@@ -374,95 +365,104 @@ internal fun TransactionReceiptBody(
     note: DetailNote?,
     onManagePendingEcash: (() -> Unit)?,
     onOpenDetails: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val formatter = remember { AmountFormatter() }
     val showsQr = TransactionDisplay.showsQr(transaction)
     val qrContent = TransactionDisplay.qrContent(transaction).takeIf { showsQr }
-    when {
-        qrContent != null -> QrCard(
-            content = qrContent,
-            size = RECEIPT_QR_SIZE,
-            staticOnly = transaction.kind != TransactionKind.Ecash,
-            shareSubject = TransactionDisplay.title(transaction, mints),
-            confirmationMessage = TransactionDisplay.qrCopiedMessage(transaction),
-        )
-        transaction.status == TransactionStatus.Completed ->
-            ReceiptGlyph(Icons.Filled.CheckCircle, "Completed", CashuTheme.colors.received)
-        transaction.showsFailure ->
-            ReceiptGlyph(Icons.Filled.Cancel, "Failed", MaterialTheme.colorScheme.error)
-        // Still pending, or neither failed nor paid: the date line says so.
-        else -> Unit
-    }
-
-    // An unfunded deposit address has no amount to show yet.
-    if (!transaction.isUnfundedAddress) Column(
-        // First on the page, it sits as far under the title as a glyph does.
-        modifier = Modifier.padding(
-            top = CashuTheme.spacing.comfortable.takeIf {
-                qrContent == null && transaction.status != TransactionStatus.Completed && !transaction.showsFailure
-            } ?: 0.dp,
-        ),
+    Column(
+        modifier = modifier
+            .padding(horizontal = CashuTheme.spacing.comfortable)
+            .padding(bottom = CashuTheme.spacing.section),
         horizontalAlignment = Alignment.CenterHorizontally,
-        // The hero amount's tight leading leaves less room under it than
-        // the sheet's amount, so the gap is wider to look the same: about
-        // 12dp of clear space above "Pending", as on iOS.
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.comfortable),
     ) {
-        ReceiptAmount(amount, compact = showsQr)
-        transaction.pendingDeposit?.let { deposit ->
-            val requiredConfirmations = transaction.requiredConfirmations(mints)
-            val spoken = listOfNotNull(
-                deposit.progressLine?.lowercase(),
-                deposit.confirmationLine(requiredConfirmations),
-            ).joinToString(", ")
-            OnchainDepositProgress(
-                status = deposit,
-                requiredConfirmations = requiredConfirmations,
-                modifier = Modifier.clearAndSetSemantics {
-                    contentDescription = spoken
-                    liveRegion = LiveRegionMode.Polite
-                },
+        when {
+            qrContent != null -> QrCard(
+                content = qrContent,
+                size = RECEIPT_QR_SIZE,
+                staticOnly = transaction.kind != TransactionKind.Ecash,
+                shareSubject = TransactionDisplay.title(transaction, mints),
+                confirmationMessage = TransactionDisplay.qrCopiedMessage(transaction),
             )
+            transaction.status == TransactionStatus.Completed ->
+                ReceiptGlyph(Icons.Filled.CheckCircle, "Completed", CashuTheme.colors.received)
+            transaction.showsFailure ->
+                ReceiptGlyph(Icons.Filled.Cancel, "Failed", MaterialTheme.colorScheme.error)
+            // Still pending, or neither failed nor paid: the date line says so.
+            else -> Unit
         }
-    }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // What happened and when, which mint holds the money, and what the
-        // payment was for.
-        DetailLines {
-            // An address still on show says which one it is.
-            transaction.invoice
-                ?.takeIf { showsQr && transaction.kind == TransactionKind.Onchain && transaction.type == TransactionType.Incoming }
-                ?.let(TransactionDisplay::middleTruncated)
-                ?.let { DetailLine(it, spoken = "Address, $it") }
-            DetailLine(DetailWords.receipt(transaction, date = DetailWords.date(transaction.dateEpochMillis)))
-            receiptParties(
-                transaction = transaction,
-                mintName = { mintDisplayName(it, mints) },
-                formatFee = { formatter.formatMintUnitAmount(it, transaction.unit, useBitcoinSymbol) },
-            ).forEach { DetailLine(it) }
-            transaction.displayDescription
-                ?.takeIf { transaction.descriptionHash == null }
-                ?.let { DetailQuote(it) }
-        }
-        // With the touch room over the chips this is 20 dp to their faces.
-        DetailChips(topGap = CashuTheme.spacing.comfortable) {
-            // Ecash the mint hasn't settled can be checked or reclaimed on a
-            // page of its own, reached like Details beside it.
-            if (onManagePendingEcash != null) {
-                DetailChip(
-                    title = "Manage",
-                    onClick = onManagePendingEcash,
-                    modifier = Modifier.testTag(UiTestTags.HistoryManagePendingSend),
-                    trailingIcon = Icons.AutoMirrored.Outlined.Undo,
-                    spokenTitle = "Manage pending ecash",
-                    onClickLabel = "Open the pending ecash screen",
+        // An unfunded deposit address has no amount to show yet.
+        if (!transaction.isUnfundedAddress) Column(
+            // First on the page, it sits as far under the title as a glyph does.
+            modifier = Modifier.padding(
+                top = CashuTheme.spacing.comfortable.takeIf {
+                    qrContent == null && transaction.status != TransactionStatus.Completed && !transaction.showsFailure
+                } ?: 0.dp,
+            ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            // The hero amount's tight leading leaves less room under it than
+            // the sheet's amount, so the gap is wider to look the same: about
+            // 12dp of clear space above "Pending", as on iOS.
+            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+        ) {
+            ReceiptAmount(amount, compact = showsQr)
+            transaction.pendingDeposit?.let { deposit ->
+                val requiredConfirmations = transaction.requiredConfirmations(mints)
+                val spoken = listOfNotNull(
+                    deposit.progressLine?.lowercase(),
+                    deposit.confirmationLine(requiredConfirmations),
+                ).joinToString(", ")
+                OnchainDepositProgress(
+                    status = deposit,
+                    requiredConfirmations = requiredConfirmations,
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription = spoken
+                        liveRegion = LiveRegionMode.Polite
+                    },
                 )
             }
-            transaction.explorerUrl()?.let { ExplorerChip(it) }
-            DetailsChip(onClick = onOpenDetails)
         }
-        DetailNotes(notes = listOfNotNull(note))
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // What happened and when, which mint holds the money, and what the
+            // payment was for.
+            DetailLines {
+                // An address still on show says which one it is.
+                transaction.invoice
+                    ?.takeIf { showsQr && transaction.kind == TransactionKind.Onchain && transaction.type == TransactionType.Incoming }
+                    ?.let(TransactionDisplay::middleTruncated)
+                    ?.let { DetailLine(it, spoken = "Address, $it") }
+                DetailLine(DetailWords.receipt(transaction, date = DetailWords.date(transaction.dateEpochMillis)))
+                receiptParties(
+                    transaction = transaction,
+                    mintName = { mintDisplayName(it, mints) },
+                    formatFee = { formatter.formatMintUnitAmount(it, transaction.unit, useBitcoinSymbol) },
+                ).forEach { DetailLine(it) }
+                transaction.displayDescription
+                    ?.takeIf { transaction.descriptionHash == null }
+                    ?.let { DetailQuote(it) }
+            }
+            // With the touch room over the chips this is 20 dp to their faces.
+            DetailChips(topGap = CashuTheme.spacing.comfortable) {
+                // Ecash the mint hasn't settled can be checked or reclaimed on a
+                // page of its own, reached like Details beside it.
+                if (onManagePendingEcash != null) {
+                    DetailChip(
+                        title = "Manage",
+                        onClick = onManagePendingEcash,
+                        modifier = Modifier.testTag(UiTestTags.HistoryManagePendingSend),
+                        trailingIcon = Icons.AutoMirrored.Outlined.Undo,
+                        spokenTitle = "Manage pending ecash",
+                        onClickLabel = "Open the pending ecash screen",
+                    )
+                }
+                transaction.explorerUrl()?.let { ExplorerChip(it) }
+                DetailsChip(onClick = onOpenDetails)
+            }
+            DetailNotes(notes = listOfNotNull(note))
+        }
     }
 }
 

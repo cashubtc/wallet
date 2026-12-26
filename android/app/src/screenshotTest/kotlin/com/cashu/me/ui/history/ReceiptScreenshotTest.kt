@@ -1,14 +1,11 @@
 package com.cashu.me.ui.history
 
 import android.content.res.Configuration
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
@@ -25,9 +22,7 @@ import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.ActivityDetailPage
-import com.cashu.me.ui.components.DetailNote
-import com.cashu.me.ui.components.PrimaryButton
-import com.cashu.me.ui.components.neutralActionButtonColors
+import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.theme.CashuTheme
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -78,49 +73,38 @@ private val Paid = payment().copy(
 )
 
 @Composable
-private fun Receipt(
-    transaction: WalletTransaction,
-    darkTheme: Boolean = false,
-    button: String? = null,
-    note: DetailNote? = null,
-) {
-    val formatter = AmountFormatter(Locale.US)
+private fun Receipt(transaction: WalletTransaction, darkTheme: Boolean = false) {
+    // As the page does: a code still on show can be copied and shared.
+    val hasCode = TransactionDisplay.showsQr(transaction)
     CashuTheme(darkTheme = darkTheme) {
         ActivityDetailPage(
             title = TransactionDisplay.title(transaction, Mints),
             onBack = {},
-            onShare = {},
-            bottomBar = button?.let { { PrimaryButton(text = it, onClick = {}, colors = neutralActionButtonColors()) } },
+            onShare = {}.takeIf { hasCode },
+            bottomBar = if (hasCode) {
+                { SecondaryButton(text = "Copy", compact = true, onClick = {}) }
+            } else null,
         ) { padding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = CashuTheme.spacing.comfortable, vertical = CashuTheme.spacing.snug),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.loose),
-            ) {
-                TransactionReceiptBody(
+            TransactionReceiptBody(
+                transaction = transaction,
+                mints = Mints,
+                amount = transactionReceiptAmountDisplay(
                     transaction = transaction,
-                    mints = Mints,
-                    amount = transactionReceiptAmountDisplay(
-                        transaction = transaction,
-                        formatter = formatter,
-                        preferredPrimary = AmountDisplayPrimary.Sats.rawValue,
-                        showFiat = true,
-                        btcPrice = 68_859.23,
-                        currencyCode = "USD",
-                        useBitcoinSymbol = true,
-                    ),
+                    formatter = AmountFormatter(Locale.US),
+                    preferredPrimary = AmountDisplayPrimary.Sats.rawValue,
+                    showFiat = true,
+                    btcPrice = 68_859.23,
+                    currencyCode = "USD",
                     useBitcoinSymbol = true,
-                    note = note,
-                    onManagePendingEcash = {}.takeIf {
-                        transaction.kind == TransactionKind.Ecash && transaction.status == TransactionStatus.Pending
-                    },
-                    onOpenDetails = {},
-                )
-            }
+                ),
+                useBitcoinSymbol = true,
+                note = null,
+                onManagePendingEcash = {}.takeIf {
+                    transaction.kind == TransactionKind.Ecash && transaction.status == TransactionStatus.Pending
+                },
+                onOpenDetails = {},
+                modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()),
+            )
         }
     }
 }
@@ -164,7 +148,6 @@ fun receiptPendingPaymentScreenshot() = Receipt(payment(status = TransactionStat
 @Composable
 fun receiptPendingEcashScreenshot() = Receipt(
     payment(kind = TransactionKind.Ecash, status = TransactionStatus.Pending).copy(token = "cashu-token", sagaId = "saga"),
-    button = "Copy token",
 )
 
 @PreviewTest
