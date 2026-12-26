@@ -5,6 +5,38 @@ import Network
 
 @MainActor
 final class CDKCashuRequestInboxTests: XCTestCase {
+    func testNut18TokenEnvelope() throws {
+        let token = "cashuBpGFtd2h0dHBzOi8vcHJldmlldy5pbnZhbGlkYXVjdXNkYWRsUHJldmlldyBtZW1vYXSBomFpSAGrq6urq6urYXCBo2FhCGFzaXByZXZpZXctMGFjWCECeb5mfvncu6xVoGKVzocLBwKb_NstzijZWfKBWxb4F5g"
+        let encoded = #"{"id":"order-1","token":"\#(token)"}"#
+        let decoded = try XCTUnwrap(Nut18PaymentPayload.decode(encoded))
+        XCTAssertEqual(decoded.id, "order-1")
+        XCTAssertEqual(decoded.token, token)
+        let info = try XCTUnwrap(TokenParser.tokenInfo(from: decoded.token))
+        XCTAssertEqual(info.mint, "https://preview.invalid")
+        XCTAssertEqual(info.amount, 8)
+        XCTAssertEqual(info.memo, "Preview memo")
+        XCTAssertEqual(Nut18PaymentPayload.decode(#"{"token":"cashuBtest"}"#)?.token, "cashuBtest")
+        XCTAssertEqual(Nut18PaymentPayload.decode(#"{"id":null,"token":"cashuBtest"}"#)?.token, "cashuBtest")
+        for invalid in [#"{"token":"cashuBtest","mint":"x"}"#, #"{"token":"cashuAtest"}"#,
+                        #"{"token":"cashu:cashuBtest"}"#, #"{"id":1,"token":"cashuBtest"}"#] {
+            XCTAssertNil(Nut18PaymentPayload.decode(invalid))
+        }
+    }
+
+    func testLegacyPayloadOptionalFields() {
+        let valid = #"{"mint":"https://mint.example","proofs":[],"unit":null,"memo":null}"#
+        XCTAssertNotNil(Nut18PaymentPayload.decode(valid))
+        XCTAssertNil(Nut18PaymentPayload.decode(#"{"mint":"https://mint.example","proofs":[],"unit":42}"#))
+        XCTAssertNil(Nut18PaymentPayload.decode(#"{"mint":"https://mint.example","proofs":[],"memo":42}"#))
+    }
+
+    func testLegacyNut18Payload() throws {
+        let legacy = #"{"id":"abc","mint":"https://mint.example","proofs":[],"unit":"sat"}"#
+        let payload = try XCTUnwrap(Nut18PaymentPayload.decode(legacy))
+        XCTAssertEqual(payload.id, "abc")
+        XCTAssertTrue(payload.token.hasPrefix("cashuA"))
+    }
+
     private final class Inbox: NostrInboxProtocol, @unchecked Sendable {
         private let lock = NSLock()
         private var callback: (any NostrInboxListener)?
