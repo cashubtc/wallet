@@ -548,7 +548,7 @@ final class CashuRequestListener: ObservableObject {
     ) async -> ClaimOutcome {
         guard clientSlot.owns(generation) else { return .stale }
         guard let payload = Nut18PaymentPayload.decode(content),
-              let info = TokenInfo.parse(payload.token) else {
+              let info = TokenParser.tokenInfo(from: payload.token) else {
             AppLogger.wallet.notice("CashuRequestListener: malformed payment payload")
             return .unclaimable
         }

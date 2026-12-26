@@ -11,7 +11,7 @@ final class CDKCashuRequestInboxTests: XCTestCase {
         let decoded = try XCTUnwrap(Nut18PaymentPayload.decode(encoded))
         XCTAssertEqual(decoded.id, "order-1")
         XCTAssertEqual(decoded.token, token)
-        let info = try XCTUnwrap(TokenInfo.parse(decoded.token))
+        let info = try XCTUnwrap(TokenParser.tokenInfo(from: decoded.token))
         XCTAssertEqual(info.mint, "https://preview.invalid")
         XCTAssertEqual(info.amount, 8)
         XCTAssertEqual(info.memo, "Preview memo")

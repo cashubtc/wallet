@@ -1094,7 +1094,7 @@ final class ReceiveTokenPreviewTests: XCTestCase {
         let encoded = try token(ids: ["0011223344556677", "0011223344556677"], sharedSecret: true)
         let decoded = try Token.decode(encodedToken: encoded)
         XCTAssertThrowsError(try decoded.value())
-        XCTAssertNil(TokenInfo.parse(encoded))
+        XCTAssertNil(TokenParser.tokenInfo(from: encoded))
     }
 
     private func token(ids: [String], unit: String = "sat", sharedSecret: Bool = false) throws -> String {
