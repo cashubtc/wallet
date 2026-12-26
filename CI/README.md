@@ -253,6 +253,15 @@ the multi-currency UI journey; the historical profile name is used by both apps.
    the unchanged payment coverage manifest across all five reports. The final
    check keeps the existing `iOS Unit, Mint Integration & UI Tests` name.
 
+The tests run on GitHub's macOS runners by default. To use a self-hosted runner
+with the label `wallet-ios` instead, choose `self-hosted` when starting the
+workflow by hand, or set the repository variable `IOS_TESTS_SELF_HOSTED` to
+`true` for pushes and for pull requests from branches of this repository. Pull
+requests from forks and the nightly run stay on GitHub's runners. The
+self-hosted machine needs Apple silicon, Xcode with an iOS simulator runtime,
+`jq` and `xcbeautify`, and it tests with its own Xcode version. Jobs wait while
+no such runner is online, so remove the variable if it will be offline for long.
+
 `CI/run-ios-test-shard.sh` defines the partitions. The remaining-UI partition
 includes the entire UI target and excludes the classes explicitly assigned to
 other shards, so new UI classes run automatically. The live payment journeys
