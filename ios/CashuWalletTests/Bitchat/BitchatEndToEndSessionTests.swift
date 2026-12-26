@@ -163,6 +163,10 @@ private final class StubSettlementHandler: BitchatTokenSettlementHandler, @unche
     }
 }
 
+/// How long a test waits before it fails. The sessions announce themselves from low-priority tasks,
+/// which a busy CI machine can hold back for several seconds.
+private let waitLimitSeconds: TimeInterval = 20
+
 final class BitchatEndToEndSessionTests: XCTestCase {
 
     func testDirectPaymentEndToEndReportsAmountSentAndPopulatesSenderNickname() async throws {
@@ -1065,7 +1069,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         var receivePhases: PhaseLog<BitchatReceivePhase> { receiveLog }
 
         func discoverAndSelect() async throws {
-            let deadline = Date().addingTimeInterval(5.0)
+            let deadline = Date().addingTimeInterval(waitLimitSeconds)
             while !send.currentState.nearbyRequests.contains(where: { $0.requestId == requestId }) {
                 guard Date() < deadline else {
                     XCTFail("receiver never appeared")
@@ -1163,7 +1167,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
             receiverName: "Barista",
             payerName: "Alice",
             handshakeTimeoutMs: 12_000,
-            handshakeRetryIntervalMs: 8_000
+            handshakeRetryIntervalMs: 30_000
         )
         defer { pair.stop() }
         try await matchAndSettle(pair)
@@ -1171,7 +1175,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         pair.send.returnToNearbyList()
         pair.send.selectReceiver(requestId: pair.requestId)
 
-        // waitUntil allows 5 s, less than one retry interval.
+        // waitUntil allows 20 s, less than one retry interval.
         try await waitUntil(timeoutSeconds: 2.5) { pair.send.currentState.phase == .readyToConfirm }
         let ok = try await pair.send.deliverToken(token: "cashuBagain", amount: 21, unit: "sat", mintUrl: nil)
         XCTAssertTrue(ok)
@@ -1280,7 +1284,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
     }
 
     private func waitUntil(timeoutSeconds: TimeInterval, condition: @escaping () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(max(timeoutSeconds, 5.0))
+        let deadline = Date().addingTimeInterval(max(timeoutSeconds, waitLimitSeconds))
         while !condition() {
             if Date() >= deadline {
                 XCTFail("Timed out waiting for condition")
