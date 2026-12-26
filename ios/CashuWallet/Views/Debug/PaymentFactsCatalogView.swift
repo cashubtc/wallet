@@ -54,6 +54,7 @@ struct PaymentFactsCatalogView: View {
         settings.hideBalances = false
         settings.amountDisplayPrimary = .sats
         settings.homeBalancePrimary = .sats
+        settings.showFiatBalance = false
         settings.checkSentTokens = true
         walletManager.mints = [
             MintInfo(url: Self.demo, name: "Demo mint", isActive: !worst, balance: 200_000_000),
