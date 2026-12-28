@@ -983,6 +983,26 @@ final class CashuRequestStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.request(withId: "request-id")?.unit, "sat")
     }
 
+    func testNewRequestWithTheSameTermsStartsItsOwnIntent() throws {
+        let store = CashuRequestStore(userDefaults: defaults)
+        store.resetForWalletBoundary()
+        let original = store.createNew(id: "first-request", amount: 500, unit: "sat",
+                                       mints: ["https://sat.example"], memo: "Coffee", encoded: "old-code")
+        store.attachPayment(requestId: original.id, transactionId: "first", amount: 500)
+        let prior = store.request(withId: original.id)
+
+        let fresh = try XCTUnwrap(store.update(id: original.id, amount: 500, unit: "sat",
+                                               mints: original.mints, asNew: true) { id in "code-\(id)" })
+
+        XCTAssertNotEqual(fresh.id, original.id)
+        XCTAssertEqual(fresh.encoded, "code-\(fresh.id)")
+        XCTAssertEqual(fresh.amount, 500)
+        XCTAssertEqual(fresh.memo, "Coffee")
+        XCTAssertEqual(fresh.totalReceived, 0)
+        XCTAssertEqual(store.request(withId: original.id), prior)
+        XCTAssertEqual(store.currentRequestId, fresh.id)
+    }
+
     func testCurrencyChangeKeepsOriginalPaymentsAndLatePaymentsInTheirOwnIntent() throws {
         for alreadyPaid in [false, true] {
             let store = CashuRequestStore(userDefaults: defaults)
