@@ -147,7 +147,9 @@ like a port, make the Android-native choice instead.
   gestures, but uses a spatial spring for dismissal while Material3 applies an
   effects spring to that translation. Sheet content keeps the normal motion
   scheme. `rememberSheetDismissAction` waits for a completed hide before a
-  navigation callback; a picker's plain value choice applies on the tap
+  navigation callback, and the hide is complete when the sheet has left the
+  screen, 0.3 s in *(2026-12-28; before, once its spring had settled out of
+  sight, most of a second later)*. A picker's plain value choice applies on the tap
   (`SheetDismissAction.choose`) so the screen behind shows it as the sheet
   slides away. Repeated taps cannot dispatch twice and interruption cancels
   the pending action. Activity receipts are pages, not sheets

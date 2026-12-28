@@ -1,6 +1,10 @@
 package com.cashu.me.ui.components
 
+import androidx.compose.animation.core.AnimationVector
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.TwoWayConverter
+import androidx.compose.animation.core.VectorizedFiniteAnimationSpec
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -136,7 +140,7 @@ fun CashuModalBottomSheet(
 }
 
 /**
- * Keep the sheet mounted until hide completes before selecting or navigating.
+ * Keep the sheet mounted until it has left the screen before selecting or navigating.
  * The first tap wins; cancellation never runs an action on an unfinished dismissal.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -236,10 +240,46 @@ private fun WithMotionScheme(scheme: MotionScheme, content: @Composable () -> Un
 /**
  * Material3 1.5.0-alpha23 uses fastEffectsSpec for hideMotionSpec in BottomSheet.kt.
  * That alpha spring makes a full-height translation appear to snap away. Reuse
- * the spatial dismissal already established by the wallet's payment sheets.
+ * the spatial dismissal already established by the wallet's payment sheets,
+ * over once the sheet is off the screen ([UntilArrival]).
  * Remove this override when Material3 uses a spatial spec for sheet dismissal.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private class SheetDismissMotionScheme(private val base: MotionScheme) : MotionScheme by base {
-    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = base.slowSpatialSpec()
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = UntilArrival(base.slowSpatialSpec())
+}
+
+/**
+ * [spring], over the moment it first reaches its target.
+ *
+ * A sheet closing on a bouncy spring passes the bottom of the screen in 0.3 s,
+ * then settles below it, out of sight, for most of another second. Everything
+ * waiting for the sheet to go waited for that too: the scanner or page it was
+ * closing for, and the screen behind, which took no touches. The part that
+ * shows is the spring's own.
+ */
+internal class UntilArrival<T>(private val spring: FiniteAnimationSpec<T>) : FiniteAnimationSpec<T> {
+    override fun <V : AnimationVector> vectorize(
+        converter: TwoWayConverter<T, V>,
+    ): VectorizedFiniteAnimationSpec<V> = Vectorized(spring.vectorize(converter))
+
+    private class Vectorized<V : AnimationVector>(
+        private val spring: VectorizedFiniteAnimationSpec<V>,
+    ) : VectorizedFiniteAnimationSpec<V> by spring {
+        override fun getDurationNanos(initialValue: V, targetValue: V, initialVelocity: V): Long {
+            val settled = spring.getDurationNanos(initialValue, targetValue, initialVelocity)
+            // A sheet's offset is one number; anything else keeps its spring whole.
+            val from = (initialValue as? AnimationVector1D)?.value ?: return settled
+            val to = (targetValue as? AnimationVector1D)?.value ?: return settled
+            return (0L..settled step StepNanos).firstOrNull { time ->
+                val at = (spring.getValueFromNanos(time, initialValue, targetValue, initialVelocity) as AnimationVector1D).value
+                if (to >= from) at >= to else at <= to
+            } ?: settled
+        }
+    }
+
+    private companion object {
+        /** A millisecond, well inside a frame. */
+        const val StepNanos = 1_000_000L
+    }
 }
