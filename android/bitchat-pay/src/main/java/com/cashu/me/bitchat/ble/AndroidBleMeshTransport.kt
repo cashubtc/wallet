@@ -84,6 +84,8 @@ class AndroidBleMeshTransport(
         val rssi: Int?,
         val sendQueue: Channel<ByteArray>,
         val connectedAtMs: Long,
+        // Another app on the same phone can publish this service too: every copy is part of the link.
+        val copies: List<BluetoothGattCharacteristic> = listOf(characteristic),
         @Volatile var lastInboundFrameMs: Long? = null,
         @Volatile var negotiatedMtu: Int? = null,
         @Volatile var pendingWrite: CompletableDeferred<Int>? = null,
@@ -911,8 +913,21 @@ class AndroidBleMeshTransport(
                     cleanupAttempt(gatt, isFailure = true, reason = "onServicesDiscovered status=$status")
                     return
                 }
-                val service = gatt.getService(BitchatBleConstants.SERVICE_UUID)
-                val char = service?.getCharacteristic(BitchatBleConstants.CHARACTERISTIC_UUID)
+                val copies = gatt.services.filter { it.uuid == BitchatBleConstants.SERVICE_UUID }
+                    .mapNotNull { it.getCharacteristic(BitchatBleConstants.CHARACTERISTIC_UUID) }
+                val live = clientLinksByAddress[address]?.takeIf { it.linkId == linkId }
+                if (live != null) {
+                    // Rediscovery on a live link: reconnect only if the copies changed, so an
+                    // unrelated change on the peer does not interrupt a payment.
+                    if (live.copies.map { it.instanceId } != copies.map { it.instanceId }) {
+                        cleanupAttempt(gatt, isFailure = false, reason = "service copies changed")
+                    } else {
+                        // The stack drops its notification registrations with the changed services.
+                        copies.forEach { runCatching { gatt.setCharacteristicNotification(it, true) } }
+                    }
+                    return
+                }
+                val char = copies.firstOrNull()
                 if (char == null) {
                     cleanupAttempt(gatt, isFailure = true, reason = "bitchat characteristic missing")
                     return
@@ -923,6 +938,7 @@ class AndroidBleMeshTransport(
                     cleanupAttempt(gatt, isFailure = true, reason = "setCharacteristicNotification failed")
                     return
                 }
+                copies.drop(1).forEach { runCatching { gatt.setCharacteristicNotification(it, true) } }
                 val cccd = char.getDescriptor(BitchatBleConstants.CCCD_UUID)
                 val link = ClientLink(
                     linkId = linkId,
@@ -933,6 +949,7 @@ class AndroidBleMeshTransport(
                     sendQueue = Channel(CHANNEL_CAPACITY),
                     connectedAtMs = System.currentTimeMillis(),
                     negotiatedMtu = mtuByAddress[address],
+                    copies = copies,
                 )
 
                 if (cccd != null) {
@@ -959,6 +976,17 @@ class AndroidBleMeshTransport(
                 }
             }
 
+            // The peer's services changed, for example another app on it started publishing: look again.
+            override fun onServiceChanged(gatt: BluetoothGatt) {
+                Log.d(TAG, "GATT services changed for $address ($linkId)")
+                if (!active || closed.get()) return
+                if (clientLinksByAddress[address]?.linkId == linkId) {
+                    runCatching { gatt.discoverServices() }
+                } else {
+                    cleanupAttempt(gatt, isFailure = false, reason = "services changed during setup")
+                }
+            }
+
             override fun onDescriptorWrite(
                 gatt: BluetoothGatt,
                 descriptor: BluetoothGattDescriptor,
@@ -970,10 +998,31 @@ class AndroidBleMeshTransport(
                 }
                 if (descriptor.uuid == BitchatBleConstants.CCCD_UUID) {
                     val pending = pendingClientLinks[address]?.takeIf { it.linkId == linkId }
-                    if (status == BluetoothGatt.GATT_SUCCESS && pending != null) {
-                        activateClientLink(pending)
+                    // Subscriptions go out one at a time. Only the first copy's can fail the link:
+                    // an extra copy that cannot be subscribed must not cost the link we had without it.
+                    val isCopy = descriptor.characteristic.uuid == BitchatBleConstants.CHARACTERISTIC_UUID
+                    val nextCopy = pending?.copies?.takeIf { isCopy }
+                        ?.drop(pending.copies.indexOf(descriptor.characteristic) + 1)
+                        ?.firstNotNullOfOrNull { it.getDescriptor(BitchatBleConstants.CCCD_UUID) }
+                    // Last, ask the peer to report service changes, so a copy added later is found:
+                    // Android asks by itself only on bonded links.
+                    // shortcut: Android 11 and older cannot pass the report on (no onServiceChanged),
+                    // so there a copy added after connecting is missed; upgrade if those phones matter.
+                    val next = nextCopy ?: gatt.takeIf { isCopy && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S }
+                        ?.getService(GATT_SERVICE_UUID)
+                        ?.getCharacteristic(SERVICE_CHANGED_UUID)
+                        ?.getDescriptor(BitchatBleConstants.CCCD_UUID)
+                    val value = if (nextCopy != null) {
+                        BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                     } else {
+                        BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+                    }
+                    val firstFailed = status != BluetoothGatt.GATT_SUCCESS &&
+                        descriptor.characteristic === pending?.characteristic
+                    if (pending == null || firstFailed) {
                         cleanupAttempt(gatt, isFailure = true, reason = "onDescriptorWrite status=$status")
+                    } else if (next == null || !writeDescriptorCompat(gatt, next, value)) {
+                        activateClientLink(pending)
                     }
                 }
             }
@@ -1070,14 +1119,16 @@ class AndroidBleMeshTransport(
     private fun launchClientSendWorker(link: ClientLink): Job? = scope?.launch {
         for (payload in link.sendQueue) {
             if (!active) break
-            val gate = CompletableDeferred<Int>()
-            link.pendingWrite = gate
-            val dispatched = writeCharacteristicCompat(link.gatt, link.characteristic, payload)
-            if (dispatched) {
-                withTimeoutOrNull(SEND_OP_TIMEOUT_MS) { gate.await() }
+            for (copy in link.copies) {
+                val gate = CompletableDeferred<Int>()
+                link.pendingWrite = gate
+                val dispatched = writeCharacteristicCompat(link.gatt, copy, payload)
+                if (dispatched) {
+                    withTimeoutOrNull(SEND_OP_TIMEOUT_MS) { gate.await() }
+                }
+                link.pendingWrite = null
+                delay(12)
             }
-            link.pendingWrite = null
-            delay(12)
         }
     }
 
@@ -1127,5 +1178,7 @@ class AndroidBleMeshTransport(
         private const val SETUP_TIMEOUT_MS = 8_000L
         private const val MTU_FALLBACK_TIMEOUT_MS = 2_500L
         private const val EARLY_DISCONNECT_PENALTY_MS = 1_500L
+        private val GATT_SERVICE_UUID = UUID.fromString("00001801-0000-1000-8000-00805f9b34fb")
+        private val SERVICE_CHANGED_UUID = UUID.fromString("00002a05-0000-1000-8000-00805f9b34fb")
     }
 }
