@@ -1272,7 +1272,7 @@ private struct TechnicalDetailsUpdateCatalog: View {
                 transaction.fee = 2
                 transaction.preimage = String(repeating: "b", count: 64)
             }
-            TransactionTechnicalDetailsView(transaction: transaction)
+            NavigationStack { TransactionTechnicalDetailsView(transaction: transaction) }
         }
     }
 }

@@ -84,6 +84,29 @@ final class ReceiveUITests: UITestBase {
         )
     }
 
+    /// Details is a page after the request, and Close leaves the request and
+    /// the Receive menu it was made from together.
+    func testNewCashuRequestPushesDetailsAndClosesToTheWallet() throws {
+        waitForMainTab()
+        openReceiveSheet()
+        tapWhenReady(receiveEcashOption)
+
+        let newRequest = app.buttons["New Request"]
+        XCTAssertTrue(newRequest.waitForExistence(timeout: 15), "A new Cashu Request should open")
+        tapWhenReady(app.buttons["cashu.history.details"])
+        let details = app.navigationBars["Details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5), "Details should open")
+        XCTAssertFalse(details.buttons["Done"].exists, "Details should be a page, not a sheet")
+        tapWhenReady(details.buttons.element(boundBy: 0))
+        XCTAssertTrue(details.waitForNonExistence(timeout: 5), "Back should return to the request")
+
+        tapWhenReady(newRequest)
+        tapWhenReady(app.buttons.matching(NSPredicate(format: "label == %@", "Close")).firstMatch)
+        XCTAssertTrue(newRequest.waitForNonExistence(timeout: 5), "Close should leave the request")
+        XCTAssertFalse(receiveEcashOption.exists, "The Receive menu should have gone with it")
+        XCTAssertTrue(receiveButton.waitUntilEnabledAndHittable(timeout: 5))
+    }
+
     /// At the largest text size on a small phone the amount column was taller
     /// than the sheet, and the squeezed stack drew the amount over the title
     /// and the mint row over the amount. It scrolls instead now.

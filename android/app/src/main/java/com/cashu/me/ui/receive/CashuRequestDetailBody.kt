@@ -135,7 +135,7 @@ internal class CashuRequestDetailActions(
  * the name, or "{sender} connected"; without Bluetooth it says what is missing
  * and fixes it) and what comes next, the button that sets an amount or what Tap
  * says, then the rows, label on the left and value on the right, a chevron on
- * what can be changed. Details opens the technical sheet, a failed New Request
+ * what can be changed. Details opens the technical page, a failed New Request
  * says so after the rows, and Copy / New Request stay pinned below.
  *
  * Lines and rows that come or go open and close in place on the quiet spring. [animate]

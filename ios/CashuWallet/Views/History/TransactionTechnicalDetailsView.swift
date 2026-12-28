@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// The identifiers behind a receipt, for support and debugging. Opened from the
-/// receipt's last row: pushed after a receipt page, or a nested `.large` sheet
-/// over Receive's own request sheet.
+/// The identifiers behind a receipt or request, for support and debugging: a
+/// page pushed from its last row.
 struct TransactionTechnicalDetailsView: View {
     let transaction: WalletTransaction
     @EnvironmentObject private var walletManager: WalletManager
@@ -65,36 +64,15 @@ private struct TechnicalDetailsContent: View {
         var id: String { transaction.id }
     }
     var payments: [Payment] = []
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.isActivityPage) private var isActivityPage
     @State private var selectedPayment: WalletTransaction?
 
     var body: some View {
-        if isActivityPage {
-            // Pushed from a receipt page: Back is the way out, and a request's
-            // payments push on after it.
-            sections
-                .activityPageChrome(title: "Details")
-                .navigationDestination(item: $selectedPayment.pushed()) { payment in
-                    TransactionTechnicalDetailsView(transaction: payment.value)
-                        .environment(\.isActivityPage, true)
-                }
-        } else {
-            NavigationStack {
-                sections
-                    .navigationTitle("Details")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { dismiss() }
-                        }
-                    }
+        // Back is the way out, and a request's payments push on after it.
+        sections
+            .activityPageChrome(title: "Details")
+            .navigationDestination(item: $selectedPayment.pushed()) { payment in
+                TransactionTechnicalDetailsView(transaction: payment.value)
             }
-            .sheet(item: $selectedPayment) { payment in
-                TransactionTechnicalDetailsView(transaction: payment)
-                    .presentationDetents([.large])
-            }
-        }
     }
 
     private var sections: some View {

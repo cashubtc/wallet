@@ -153,11 +153,11 @@ like a port, make the Android-native choice instead.
   the pending action. Activity receipts are pages, not sheets
   *(since 2026-12-21)*: they push on the navigation stack and leave with Back.
   An invoice or address made on Receive's keypad is a page too *(since
-  2026-12-28)*. It doesn't wait for the hide, whose spring settles for most of
-  a second after the sheet has left the screen: the page is put in place under
-  the full-height sheet with no transition of its own, and the sheet slides off
-  it (`WalletFlowHandoffCoordinator.reveal`). A compact sheet can't do this,
-  since the page would appear above it in one frame.
+  2026-12-28)*, and it doesn't wait for the sheet to go: the page is put in
+  place under the full-height sheet with no transition of its own, and the
+  sheet slides off it (`WalletFlowHandoffCoordinator.reveal`), so there is no
+  stop at Home between the two. A compact sheet can't do this, since the page
+  would appear above it in one frame.
 - **Sheets that open the keyboard** (2026-12-22): a compact sheet that is there
   to be typed in (Nearby name, Description, Payment limit) uses
   `KeyboardBottomSheet`, so the sheet and the keyboard rise and leave as one
@@ -632,7 +632,7 @@ like a port, make the Android-native choice instead.
     Mint (its name, or "Any mint"), Unit only when the mint has
     units to choose from or the request isn't in sat, Description when
     set, Total received when above zero, and Details, which opens the
-    technical sheet. Created is only on that sheet.
+    technical page. Created is only on that page.
   - *A failed New Request* is a `DetailNotes` note after the rows.
   - *Motion, all from the existing vocabulary.* A line or row that comes
     or goes (the status line, what comes next, the Amount, Unit, Description

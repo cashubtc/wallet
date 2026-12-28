@@ -419,9 +419,9 @@ struct ActivityDetailPage<Content: View>: View {
 }
 
 extension EnvironmentValues {
-    /// True inside a receipt pushed on Home's or History's stack. Its nested
-    /// surfaces (Details, Read more, a request's payments) then push onto the
-    /// same stack; from Receive's flow they still rise as sheets.
+    /// True inside a receipt or request that is a page: pushed on Home's or
+    /// History's stack, or just made in Receive. A long description's Read more
+    /// then pushes onto the same stack; on a sheet it rises as another.
     @Entry var isActivityPage = false
 }
 
@@ -441,8 +441,8 @@ extension View {
             .environment(\.isActivityPage, true)
     }
 
-    /// A receipt's nested surface: pushed onto the receipt's stack when the
-    /// receipt is a page, a full-height sheet otherwise (Receive's own flow).
+    /// A surface opened from a row: pushed onto the page's stack when the row
+    /// is on a page, a full-height sheet when it is on a sheet (Send's reviews).
     @ViewBuilder
     func activityNestedSurface<Destination: View>(
         isPresented: Binding<Bool>,

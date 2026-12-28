@@ -55,17 +55,65 @@ class ReusableReceiveJourneyTest {
         }
     }
 
-    @Test fun newBolt12ShowsEachPaymentAmountAndKeepsItsOffer() {
+    /**
+     * Details is a page of its own, so the request under it is built again on
+     * the way back: it must come back as it was left.
+     */
+    @Test fun anAmountSetOnANewInvoiceIsStillThereAfterDetails() = verifyAmountSurvivesDetails(fromHistory = false)
+
+    @Test fun anAmountSetOnASavedInvoiceIsStillThereAfterDetails() = verifyAmountSurvivesDetails(fromHistory = true)
+
+    private fun verifyAmountSurvivesDetails(fromHistory: Boolean) {
+        openNewReusableInvoice()
+        if (fromHistory) {
+            robot.pressSystemBack().awaitTag(UiTestTags.WalletScreen).tapText("History").tapText("Reusable Invoice")
+        }
+        robot.tapText("Set an amount").tapDescription("2").tapDescription("1").tapText("Done")
+            .assertTextDoesNotExist("Set an amount")
+            .tapText("Details").awaitTag(UiTestTags.RequestDetailsSheet)
+            .pressSystemBack().awaitText("Copy invoice")
+            .assertTextDoesNotExist("Set an amount")
+    }
+
+    /** A payment that lands while Details is open shows on the way back, and only then. */
+    @Test fun aPaymentBehindAnInvoicesDetailsShowsOnce() {
+        openNewReusableInvoice()
+        val fake = launched!!.fakeGateway!!
+        robot.tapText("Details").awaitTag(UiTestTags.RequestDetailsSheet)
+        compose.runOnIdle { fake.markMintQuotePaid(checkNotNull(fake.latestMintQuoteId), amountPaid = 21) }
+        robot.pressSystemBack().awaitText("Payment received", timeoutMillis = 20_000)
+            .awaitDescription("Amount: 21 sats")
+            .tapText("Done").awaitText("Ready for another payment")
+            .tapText("Details").awaitTag(UiTestTags.RequestDetailsSheet)
+            .pressSystemBack().awaitText("Ready for another payment")
+        compose.onNodeWithText("Payment received").assertDoesNotExist()
+        assertEquals(21L, runBlocking { fake.totalBalance(FakeWalletGateway.TestMintUrl) })
+    }
+
+    @Test fun aPaymentBehindANewCashuRequestsDetailsShows() {
+        launched = AppTestFixture.launch(FixtureMode.SeededWithMint)
+        val store = launched!!.container.cashuRequestStore
+        robot.awaitTag(UiTestTags.WalletScreen).tapTag(UiTestTags.WalletReceive)
+            .tapDescription("Ecash. Create a Cashu request").awaitText("New Request")
+            .tapText("Details").awaitTag(UiTestTags.RequestDetailsSheet)
+        compose.runOnIdle { store.attachPayment(store.state.value.requests.single().id, "payment-1", 21) }
+        robot.pressSystemBack().awaitText("Payment received").tapText("Done").awaitText("New Request")
+    }
+
+    private fun openNewReusableInvoice() {
         launched = AppTestFixture.launch(
             FixtureMode.SeededWithMint,
             supportedMintMethods = listOf(PaymentMethodKind.Bolt11, PaymentMethodKind.Bolt12),
         )
-        val fixture = launched!!
-        val fake = fixture.fakeGateway!!
         robot.awaitTag(UiTestTags.WalletScreen).tapTag(UiTestTags.WalletReceive)
             .tapDescription("Bitcoin. Receive over Lightning or on-chain")
             .tapDescription("Receive method: Lightning invoice, One-time, instant")
             .tapText("Reusable invoice").awaitText("Copy invoice")
+    }
+
+    @Test fun newBolt12ShowsEachPaymentAmountAndKeepsItsOffer() {
+        openNewReusableInvoice()
+        val fake = launched!!.fakeGateway!!
         val quoteId = checkNotNull(fake.latestMintQuoteId)
         val original = runBlocking { fake.checkMintQuote(quoteId) }.request
         for (total in listOf(21L, 42L)) {

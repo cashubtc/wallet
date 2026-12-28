@@ -219,8 +219,7 @@ fun CashuNavHost(
             val fromHistory = entry.arguments?.getBoolean("history") == true
             val close: () -> Unit = { navController.popIfCurrent(entry) }
             val requestPage: @Composable () -> Unit = {
-                // From History its Read more pushes, as on every other page there.
-                CompositionLocalProvider(LocalDescriptionReader provides openDescription.takeIf { fromHistory }) {
+                CompositionLocalProvider(LocalDescriptionReader provides openDescription) {
                 CashuRequestDetailScreen(
                     walletManager = container.walletManager,
                     settingsManager = container.settingsManager,
@@ -232,7 +231,7 @@ fun CashuNavHost(
                     onClose = close,
                     onNfcSuccessDone = ::finishNfcReceive,
                     fromHistory = fromHistory,
-                    onOpenDetails = openRequestDetails.takeIf { fromHistory },
+                    onOpenDetails = openRequestDetails,
                 )
                 }
             }
@@ -269,6 +268,9 @@ fun CashuNavHost(
                 container = container,
                 onClose = close,
                 fromHistory = false,
+                onOpenRequestDetails = openRequestDetails,
+                onOpenTransactionDetails = openTransactionDetails,
+                onReadMore = openDescription,
             ) {
                 // Restored once the request had been paid: Home shows the money.
                 LaunchedEffect(Unit) { close() }
@@ -863,24 +865,27 @@ internal val tabExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> Ex
 @Composable
 private fun StoredReceivePage(
     quoteId: String?,
-    resolvedQuotes: Map<String, MintQuoteInfo?>,
+    resolvedQuotes: MutableMap<String, MintQuoteInfo?>,
     container: AppContainer,
     onClose: () -> Unit,
     fromHistory: Boolean = true,
-    onOpenRequestDetails: ((CashuRequest) -> Unit)? = null,
-    onOpenTransactionDetails: ((WalletTransaction) -> Unit)? = null,
-    onReadMore: ((label: String, description: String) -> Unit)? = null,
+    onOpenRequestDetails: (CashuRequest) -> Unit,
+    onOpenTransactionDetails: (WalletTransaction) -> Unit,
+    onReadMore: (label: String, description: String) -> Unit,
     fallback: @Composable () -> Unit,
 ) {
+    // The request on screen. Setting an amount or asking for a new address
+    // puts another in its place, so it is saved: the page is built again when
+    // the user comes back from its Details.
+    var shownQuoteId by rememberSaveable(quoteId) { mutableStateOf(quoteId) }
     // Read before the push; a page restored after the process was killed
     // reads it here instead, once the wallet is open.
     val walletState by container.walletManager.state.collectAsState()
-    val resolved = quoteId == null || resolvedQuotes.containsKey(quoteId)
-    var quote by remember(quoteId) { mutableStateOf(quoteId?.let { resolvedQuotes[it] }) }
-    var loaded by remember(quoteId) { mutableStateOf(resolved) }
+    var quote by remember(quoteId) { mutableStateOf(shownQuoteId?.let { resolvedQuotes[it] }) }
+    var loaded by remember(quoteId) { mutableStateOf(shownQuoteId?.let(resolvedQuotes::containsKey) ?: true) }
     LaunchedEffect(quoteId, walletState.isRuntimeReady) {
         if (loaded || !walletState.isRuntimeReady) return@LaunchedEffect
-        quote = container.walletManager.storedReceiveQuote(quoteId)
+        quote = container.walletManager.storedReceiveQuote(shownQuoteId)
         loaded = true
     }
     val stored = quote
@@ -899,6 +904,10 @@ private fun StoredReceivePage(
                     priceService = container.priceService,
                     onClose = onClose,
                     initialQuote = stored,
+                    onQuoteShown = { shown ->
+                        resolvedQuotes[shown.id] = shown
+                        shownQuoteId = shown.id
+                    },
                     fromHistory = fromHistory,
                     onOpenRequestDetails = onOpenRequestDetails,
                     onOpenTransactionDetails = onOpenTransactionDetails,

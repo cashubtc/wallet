@@ -234,7 +234,9 @@ struct UnifiedReceiveView: View {
             NavigationStack {
                 CashuRequestDetailView(
                     request: request,
-                    onClose: { self.route = nil; onClose() }
+                    // Closes this sheet with the request still over it, so both
+                    // go in one move and the menu doesn't show on the way out.
+                    onClose: onClose
                 )
                 .environmentObject(walletManager)
             }

@@ -253,11 +253,11 @@ and badges end without a full stop, like Send's method rows.
 | --- | --- |
 | Badge | "Set an amount", while the request has none and can be given one |
 | Request rows | "Amount" / "{amount}" ("Any amount" while an open request can't be changed); "Mint" / "{mint name}" or "Any mint"; "Unit" / "SAT"; "Description"; "Total received" (only once something arrived) |
-| Last row | "Details", opening the Details sheet |
+| Last row | "Details", opening the Details page |
 | In its place once there is an amount, on a phone that can receive by tap (Android) | "Ask the sender to hold their phone near yours" (ready); "NFC is off. Open Settings" when the phone's own switch is off (the line opens it); "Add a mint to receive by NFC" in a wallet with no mints. Never "it" for NFC: the glyph alone doesn't say what "it" is |
 | Reusable invoice badges | "Set an amount" and "Add a description", each until it is set |
 
-The request's date is not on this screen; it lives in the Details sheet.
+The request's date is not on this screen; it lives on the Details page.
 
 ## Nearby (pay a phone close by)
 

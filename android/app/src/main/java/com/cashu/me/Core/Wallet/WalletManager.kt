@@ -1447,7 +1447,7 @@ class WalletManager(
         }
 
     /**
-     * The receipt's Details sheet. Reads the stored quote behind the row from
+     * The receipt's Details page. Reads the stored quote behind the row from
      * the CDK database only — no mint or explorer traffic — so it opens offline
      * and never changes wallet state. Incoming rows carry a mint quote; outgoing
      * Lightning and on-chain rows a melt quote (iOS parity).

@@ -4,27 +4,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SheetValue
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import kotlinx.coroutines.launch
 import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.TechnicalDetailSection
 import com.cashu.me.Core.TransactionTechnicalDetails
@@ -33,17 +26,14 @@ import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.ActivityDetailPage
-import com.cashu.me.ui.components.CashuModalBottomSheet
 import com.cashu.me.ui.components.scrollEndDivider
 import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.DisclosureRow
 import com.cashu.me.ui.components.ExplorerLinkRow
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.InspectorRowStyle
-import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.SectionHeader
-import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.detailGroupWidth
 import com.cashu.me.ui.components.openInBrowser
 import com.cashu.me.ui.theme.CashuTheme
@@ -53,26 +43,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
 /**
- * The identifiers behind a receipt, for support and debugging (iOS
- * `TransactionTechnicalDetailsView` parity). Reads local snapshots only.
- *
- * From a receipt page it is a page of its own ([TransactionTechnicalDetailsPage]);
- * from a request just made in Receive it is a full-height sheet over that page,
- * the description reader precedent, so the request stays put underneath.
+ * The identifiers behind a receipt, for support and debugging: a page pushed
+ * from its last row (iOS `TransactionTechnicalDetailsView` parity). Reads
+ * local snapshots only.
  */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TransactionTechnicalDetailsSheet(
-    transaction: WalletTransaction,
-    walletManager: WalletManager,
-    useBitcoinSymbol: Boolean,
-    onDismissRequest: () -> Unit,
-) {
-    val (sections, explorerUrl) = rememberTransactionSections(transaction, walletManager, useBitcoinSymbol)
-    TechnicalDetailsSheet(sections, explorerUrl, walletManager, useBitcoinSymbol, onDismissRequest)
-}
-
-/** [TransactionTechnicalDetailsSheet] pushed as a page from a receipt page. */
 @Composable
 fun TransactionTechnicalDetailsPage(
     transaction: WalletTransaction,
@@ -102,20 +76,9 @@ private fun rememberTransactionSections(
     return sections to TransactionTechnicalDetails.explorerUrl(current, sections)
 }
 
-@Composable
-fun RequestTechnicalDetailsSheet(
-    request: CashuRequest,
-    walletManager: WalletManager,
-    useBitcoinSymbol: Boolean,
-    onDismissRequest: () -> Unit,
-) {
-    val (sections, payments) = rememberRequestSections(request, walletManager, useBitcoinSymbol)
-    TechnicalDetailsSheet(sections, null, walletManager, useBitcoinSymbol, onDismissRequest, payments, UiTestTags.RequestDetailsSheet)
-}
-
 /**
- * [RequestTechnicalDetailsSheet] pushed as a page from a request opened in
- * History. Each "Payment N" pushes that payment's Details on top.
+ * The same for a request. Each "Payment N" pushes that payment's Details on
+ * top.
  */
 @Composable
 fun RequestTechnicalDetailsPage(
@@ -144,61 +107,7 @@ private fun rememberRequestSections(
     return TransactionTechnicalDetails.requestSections(request, quote, useBitcoinSymbol) to payments
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TechnicalDetailsSheet(
-    sections: List<TechnicalDetailSection>,
-    explorerUrl: String?,
-    walletManager: WalletManager,
-    useBitcoinSymbol: Boolean,
-    onDismissRequest: () -> Unit,
-    payments: List<Pair<Int, WalletTransaction>> = emptyList(),
-    testTag: String = UiTestTags.TransactionDetailsSheet,
-) {
-    val scope = rememberCoroutineScope()
-    var selectedPayment by remember { mutableStateOf<WalletTransaction?>(null) }
-    val sheetState = rememberBottomSheetState(
-        initialValue = SheetValue.Hidden,
-        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-    )
-
-    CashuModalBottomSheet(onDismissRequest = onDismissRequest, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(testTag)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = CashuTheme.spacing.comfortable)
-                .padding(bottom = CashuTheme.spacing.section),
-            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
-        ) {
-            SheetHeader(title = "Details")
-            TechnicalDetailsSections(sections, explorerUrl, payments, onOpenPayment = { selectedPayment = it })
-            Column(verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default)) {
-                CopyAllButton(sections)
-                PrimaryButton(
-                    "Done",
-                    onClick = {
-                        // A sheet caught by the finger on its way down stays
-                        // open: the interrupted hide is not a dismissal.
-                        scope.launch { sheetState.hide() }.invokeOnCompletion {
-                            if (!sheetState.isVisible) onDismissRequest()
-                        }
-                    },
-                )
-            }
-        }
-    }
-    selectedPayment?.let { payment ->
-        TransactionTechnicalDetailsSheet(payment, walletManager, useBitcoinSymbol, onDismissRequest = { selectedPayment = null })
-    }
-}
-
-/**
- * Details as a page: the sections scroll on the canvas and Copy all is pinned
- * under them. Back closes it, so the sheet's Done is not repeated here.
- */
+/** The sections scroll on the canvas, and Copy all is pinned under them. */
 @Composable
 private fun TechnicalDetailsPage(
     sections: List<TechnicalDetailSection>,

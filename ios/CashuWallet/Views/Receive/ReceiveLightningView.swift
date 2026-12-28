@@ -45,7 +45,7 @@ struct ReceiveLightningView: View {
         /// A request just made, with its own stack and close button.
         case fullScreen
         /// A stored request, pushed from a History or Home row on that tab's
-        /// stack: Back leaves it, and its Details push onto the same stack.
+        /// stack: Back leaves it.
         case page
     }
 
@@ -145,8 +145,10 @@ struct ReceiveLightningView: View {
         case .fullScreen:
             NavigationStack { screen }
                 .accessibilityIdentifier("receive-lightning-screen")
-                // The buttons keep the fills they have on the sheet and the page.
+                // A page like the pushed one: its buttons keep the fills they
+                // had on the sheet, and the QR card its edge on white.
                 .environment(\.bottomSheetSurfaceStyle, .compact)
+                .environment(\.isActivityPage, true)
                 .canvasSheetBackground()
                 .accessibilityAction(.escape, close)
         case .sheet:
@@ -845,7 +847,7 @@ struct ReceiveLightningView: View {
             .padding(.bottom, 16)
             .fixedSize(horizontal: false, vertical: true)
         }
-        .activityNestedSurface(isPresented: $showTechnicalDetails, pushes: host == .page) {
+        .navigationDestination(isPresented: $showTechnicalDetails) {
             if let request = CashuRequestStore.shared.intent(forQuoteId: quote.id) {
                 RequestTechnicalDetailsView(request: request)
             } else if let transaction = detailTransaction(for: quote) {

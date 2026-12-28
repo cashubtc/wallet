@@ -61,7 +61,6 @@ import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.rememberEntranceSettled
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.GhostButton
-import com.cashu.me.ui.history.RequestTechnicalDetailsSheet
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.settlesBeforePresses
@@ -109,11 +108,10 @@ fun CashuRequestDetailScreen(
     requestId: String,
     onClose: () -> Unit,
     onNfcSuccessDone: () -> Unit,
-    // Reopened from History or Home the request is a page with Back, and its
-    // Details push a page through [onOpenDetails]. A new request from Receive
-    // keeps Close, and its Details stay a sheet.
+    onOpenDetails: (CashuRequest) -> Unit,
+    // Reopened from History or Home the request wears Back. A new one from
+    // Receive keeps Close.
     fromHistory: Boolean = false,
-    onOpenDetails: ((CashuRequest) -> Unit)? = null,
 ) {
     val storeState by cashuRequestStore.state.collectAsState()
     val walletState by walletManager.state.collectAsState()
@@ -135,15 +133,6 @@ fun CashuRequestDetailScreen(
     }
     val requestReadiness = remember(settings, nostrState) {
         CashuRequestNostrReadiness.current(nostrService, settingsManager)
-    }
-    var technicalDetailsOpen by remember(displayedRequestId) { mutableStateOf(false) }
-    if (technicalDetailsOpen && request != null && onOpenDetails == null) {
-        RequestTechnicalDetailsSheet(
-            request,
-            walletManager,
-            useBitcoinSymbol = settings.useBitcoinSymbol,
-            onDismissRequest = { technicalDetailsOpen = false },
-        )
     }
     var mintPickerOpen by remember { mutableStateOf(false) }
     var amountPickerOpen by remember { mutableStateOf(false) }
@@ -433,9 +422,7 @@ fun CashuRequestDetailScreen(
                                 onEditUnit = { unitPickerOpen = true },
                                 onOpenNfcSettings = { context.openNfcSettings() },
                                 nearby = nearbyActions,
-                                onOpenDetails = {
-                                    if (onOpenDetails != null) request?.let(onOpenDetails) else technicalDetailsOpen = true
-                                },
+                                onOpenDetails = { onOpenDetails(request) },
                                 onCopy = {
                                     copyAction.copy(request.encoded, "Copied Cashu request", label = "Cashu request")
                                 },

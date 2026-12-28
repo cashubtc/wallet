@@ -460,10 +460,12 @@ Ecash stacked sheets on top of it.
   a chevron row in the detail box directly above Details, styled like Details,
   because it opens a page rather than acting in place. That page is titled
   **Pending Ecash** and hides the screen's own Pending Ecash heading.
-- **Details sheet** *(added 2026-10-02)*. Every transaction and receive-request receipt ends with a
+- **Details page** *(added 2026-10-02)*. Every transaction and receive-request receipt ends with a
   quiet **Details ›** row (secondary label, trailing chevron, no value) that
   pushes the **Details** page onto the same stack, as the Description "Read
-  more" reader does *(pages since 2026-12-21; a nested sheet before)*. It holds the identifiers support and
+  more" reader does *(pages since 2026-12-21, and from a request made in
+  Receive since 2026-12-28; a nested sheet before)*. The request comes back as
+  it was left, and a payment that landed meanwhile shows then. It holds the identifiers support and
   developers need, in fixed sections: **Transaction** (ID, Method, Direction,
   Status, Status detail while pending, Date with seconds, Amount, Fee, Mint URL,
   Saga ID), **Quote** when the row has one (Quote ID, Type, Request, State, then
@@ -1649,7 +1651,7 @@ mint still wanted more, so the page now says "Pending" until the ecash lands.
 - **Address** shows the address in the standard 8…6 cut so it can be checked
   against the sender's screen; tapping copies the full address.
 - **Created** is not on the request pages (2026-12-20): when a request was
-  made doesn't help anyone pay it. The Details sheet keeps the quote's
+  made doesn't help anyone pay it. The Details page keeps the quote's
   creation time, the same date its History row shows.
 - **Reuse:** Receive hands out the newest address at the mint that the mint has
   not credited and that has not expired; once money arrives, the next Receive

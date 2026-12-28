@@ -209,7 +209,10 @@ class MainActivityJourneyTest {
             compose.waitUntil(WalletJourneyRobot.DefaultTimeout) {
                 compose.onAllNodes(isRoot()).fetchSemanticsNodes().size == 1
             }
-            // It is still there after Android rebuilds the screen.
+            // It is still there after its Details, a page too, and after
+            // Android rebuilds the screen.
+            robot.tapText("Details").awaitText("Copy all").pressSystemBack().awaitText(title)
+            assertEquals(1, compose.onAllNodes(isRoot()).fetchSemanticsNodes().size)
             checkNotNull(launched).scenario.recreate()
             robot.awaitText(title)
                 .awaitTag(UiTestTags.TabBar)

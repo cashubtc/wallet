@@ -281,12 +281,14 @@ fun ReceiveLightningScreen(
     // The sheet is on its way down: a request made just now waits, so a close
     // stands and a sheet pulled back up opens it then.
     sheetClosing: Boolean = false,
-    // Reopened from Home or History the page wears Back, and its Details push
-    // a page through these two. A request just made keeps Close, and its
-    // Details stay a sheet, as a new Cashu Request's do.
+    // The page shows another request now (an edit, a new address), or the
+    // same one after a payment. Whoever builds the page again starts from it.
+    onQuoteShown: (MintQuoteInfo) -> Unit = {},
+    // Reopened from Home or History the page wears Back. A request just made
+    // keeps Close, as a new Cashu Request does.
     fromHistory: Boolean = false,
-    onOpenRequestDetails: ((CashuRequest) -> Unit)? = null,
-    onOpenTransactionDetails: ((WalletTransaction) -> Unit)? = null,
+    onOpenRequestDetails: (CashuRequest) -> Unit = {},
+    onOpenTransactionDetails: (WalletTransaction) -> Unit = {},
 ) {
     val walletState by walletManager.state.collectAsState()
     val npcState by npcService.state.collectAsState()
@@ -316,6 +318,8 @@ fun ReceiveLightningScreen(
     // same header, matching iOS ReceiveLightningView.
     var successInfo by remember { mutableStateOf<ReceiveSuccessInfo?>(null) }
     val displayedQuote = (face as? ReceiveLnFace.Display)?.quote
+    val quoteShown by rememberUpdatedState(onQuoteShown)
+    LaunchedEffect(displayedQuote) { displayedQuote?.let(quoteShown) }
     // Owned outside the animated body: returning from success must retain the
     // cumulative issuance baseline for this exact offer.
     val reusablePaymentObservation = remember(displayedQuote?.id) {
@@ -353,21 +357,9 @@ fun ReceiveLightningScreen(
     val onchainShowsPayment = onchainDeposit?.isSeen == true && !onchainShowsQr
     var methodPickerOpen by remember { mutableStateOf(false) }
 
-    var technicalDetailsOpen by remember(displayedQuote?.id) { mutableStateOf(false) }
     val detailRequest = cashuRequestState.requests.firstOrNull { it.quoteId == displayedQuote?.id }
     val detailTransaction = displayedQuote?.let { quote ->
         walletState.transactions.firstOrNull { it.quoteId == quote.id || it.id == quote.id }
-    }
-    if (technicalDetailsOpen) {
-        if (detailRequest != null) {
-            com.cashu.me.ui.history.RequestTechnicalDetailsSheet(detailRequest, walletManager, settings.useBitcoinSymbol) {
-                technicalDetailsOpen = false
-            }
-        } else if (detailTransaction != null) {
-            com.cashu.me.ui.history.TransactionTechnicalDetailsSheet(detailTransaction, walletManager, settings.useBitcoinSymbol) {
-                technicalDetailsOpen = false
-            }
-        }
     }
 
     // The mint this receive uses. The picker below sets it for this screen
@@ -1315,11 +1307,8 @@ fun ReceiveLightningScreen(
                         },
                         onOpenExplorer = explorerUrl?.let { url -> { context.openInBrowser(url) } },
                         onDetails = when {
-                            detailRequest != null && onOpenRequestDetails != null ->
-                                { -> onOpenRequestDetails(detailRequest) }
-                            detailTransaction != null && onOpenTransactionDetails != null ->
-                                { -> onOpenTransactionDetails(detailTransaction) }
-                            detailRequest != null || detailTransaction != null -> { -> technicalDetailsOpen = true }
+                            detailRequest != null -> { -> onOpenRequestDetails(detailRequest) }
+                            detailTransaction != null -> { -> onOpenTransactionDetails(detailTransaction) }
                             else -> null
                         },
                     )
