@@ -1231,12 +1231,15 @@ final class BitchatEndToEndSessionTests: XCTestCase {
 
     // MARK: - Waiting before paying
 
-    /// The wall clock plus an offset a test can move.
+    /// The wall clock plus an offset a test can move, or stop.
     private final class OffsetClock: @unchecked Sendable {
         private let lock = NSLock()
         private var offsetMs: Int64 = 0
-        func now() -> Int64 { lock.withLock { Int64(Date().timeIntervalSince1970 * 1000) + offsetMs } }
+        private var stoppedAtMs: Int64?
+        private var wallMs: Int64 { Int64(Date().timeIntervalSince1970 * 1000) + offsetMs }
+        func now() -> Int64 { lock.withLock { stoppedAtMs ?? wallMs } }
         func advance(by deltaMs: Int64) { lock.withLock { offsetMs += deltaMs } }
+        func stop() { lock.withLock { stoppedAtMs = wallMs } }
     }
 
     private func matchAndSettle(_ pair: NearbyPair) async throws {
@@ -1386,11 +1389,14 @@ final class BitchatEndToEndSessionTests: XCTestCase {
     }
 
     func testLeavingThePayScreenFreesTheReceiverAtOnce() async throws {
-        let pair = makePair(requestId: "req-leave", receiverName: "Barista", payerName: "Alice")
+        let clock = OffsetClock()
+        let pair = makePair(requestId: "req-leave", receiverName: "Barista", payerName: "Alice", clockMs: { clock.now() })
         defer { pair.stop() }
         try await matchAndSettle(pair)
         try await waitUntil(timeoutSeconds: 1) { pair.receive.currentState.phase == .connected }
 
+        // The release of a silent payer runs on this clock, so only being told can free the receiver.
+        clock.stop()
         pair.send.returnToNearbyList()
 
         try await waitUntil(timeoutSeconds: 1) { pair.receive.currentState.phase == .broadcasting }
@@ -1398,11 +1404,14 @@ final class BitchatEndToEndSessionTests: XCTestCase {
     }
 
     func testClosingTheSheetOnThePayScreenFreesTheReceiverAtOnce() async throws {
-        let pair = makePair(requestId: "req-shut", receiverName: "Barista", payerName: "Alice")
+        let clock = OffsetClock()
+        let pair = makePair(requestId: "req-shut", receiverName: "Barista", payerName: "Alice", clockMs: { clock.now() })
         defer { pair.stop() }
         try await matchAndSettle(pair)
         try await waitUntil(timeoutSeconds: 1) { pair.receive.currentState.phase == .connected }
 
+        // The release of a silent payer runs on this clock, so only being told can free the receiver.
+        clock.stop()
         pair.send.stop()
 
         try await waitUntil(timeoutSeconds: 1) { pair.receive.currentState.phase == .broadcasting }
