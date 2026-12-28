@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 import com.cashu.me.bitchat.protocol.BitchatHex
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +41,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
@@ -66,6 +68,8 @@ class AndroidBleMeshTransport(
     private var scope: CoroutineScope? = null
     private var inboundFrames: Channel<InboundMeshFrame>? = null
     @Volatile private var listener: MeshTransportListener? = null
+    /** Set while [stop] waits for the last frames to go out. */
+    @Volatile private var stopJob: Job? = null
     @Volatile private var active = false
     @Volatile private var localPeerId: String = ""
 
@@ -125,6 +129,8 @@ class AndroidBleMeshTransport(
     }
 
     override fun start(localPeerId: String): Boolean = synchronized(lifecycleLock) {
+        // Started again while the last frames were still going out: finish that stop first.
+        if (stopJob != null) stopLocked()
         if (active) return true
         val adapter = bluetoothManager?.adapter
         if (adapter == null || !adapter.isEnabled) {
@@ -168,11 +174,43 @@ class AndroidBleMeshTransport(
         true
     }
 
+    /**
+     * Stops scanning and advertising now, and closes the links once the frames already queued on
+     * them have gone out. The last frames of a session say goodbye (LEAVE, a cancelled request, a
+     * stopped payment); closing the links under them would leave the other phone waiting.
+     */
     override fun stop() = synchronized(lifecycleLock) {
-        stopLocked()
+        val adapter = bluetoothManager?.adapter
+        val transportScope = scope
+        if (stopJob != null && adapter?.isEnabled == true) return
+        if (!active || transportScope == null || adapter?.isEnabled != true) {
+            stopLocked()
+            return
+        }
+        scanRetryJob?.cancel()
+        scanRetryJob = null
+        stopScanning(adapter)
+        stopAdvertising(adapter)
+        // A closed queue still hands out what it holds, then ends its worker.
+        val clients = clientLinksByAddress.values.onEach { it.sendQueue.close() }.mapNotNull { it.workerJob }
+        val servers = serverLinksByAddress.values.onEach { it.sendQueue.close() }.mapNotNull { it.workerJob }
+        lateinit var job: Job
+        job = transportScope.launch(start = CoroutineStart.LAZY) {
+            withTimeoutOrNull(STOP_FLUSH_TIMEOUT_MS) {
+                (clients + servers).joinAll()
+                delay(STOP_LINGER_MS)
+            }
+            synchronized(lifecycleLock) {
+                if (stopJob === job) stopLocked()
+            }
+        }
+        stopJob = job
+        job.start()
+        Unit
     }
 
     private fun stopLocked() {
+        stopJob = null
         if (!active && scope == null) return
         active = false
         val adapter = bluetoothManager?.adapter
@@ -237,34 +275,29 @@ class AndroidBleMeshTransport(
         Log.i(TAG, "Stopped bitchat BLE mesh transport")
     }
 
+    /**
+     * Sends on every link. A phone can be reachable over two, one opened from each side, and only
+     * one of them may still lead to its app: a phone that closed Nearby and opened it again leaves
+     * the link we opened to its old service standing. The router drops the second copy of a frame.
+     */
     override fun sendToAll(data: ByteArray, excludeLinkId: String?): Boolean {
         if (!active) return false
-        // Avoid sending duplicate copies to the same BLE MAC if both client & server links exist.
-        val sentAddresses = mutableSetOf<String>()
-        var queuedAny = false
-
-        clientLinksByAddress.values.forEach { link ->
-            if (link.linkId == excludeLinkId) {
-                sentAddresses += link.deviceAddress
-                return@forEach
-            }
-            if (sentAddresses.add(link.deviceAddress)) {
-                if (link.sendQueue.trySend(data).isSuccess) {
-                    queuedAny = true
-                }
-            }
+        // Never back to the phone a frame came from, whichever side opened the link.
+        val excludedAddress = when (val link = excludeLinkId?.let(linksById::get)) {
+            is ClientLink -> link.deviceAddress
+            is ServerLink -> link.device.address
+            else -> null
         }
-
+        var queuedAny = false
+        clientLinksByAddress.values.forEach { link ->
+            if (link.deviceAddress != excludedAddress && link.sendQueue.trySend(data).isSuccess) queuedAny = true
+        }
         serverLinksByAddress.values.forEach { link ->
-            if (!link.subscribed) return@forEach
-            if (link.linkId == excludeLinkId) {
-                sentAddresses += link.device.address
-                return@forEach
-            }
-            if (sentAddresses.add(link.device.address)) {
-                if (link.sendQueue.trySend(data).isSuccess) {
-                    queuedAny = true
-                }
+            if (link.subscribed &&
+                link.device.address != excludedAddress &&
+                link.sendQueue.trySend(data).isSuccess
+            ) {
+                queuedAny = true
             }
         }
         return queuedAny
@@ -355,6 +388,7 @@ class AndroidBleMeshTransport(
                     val address = device.address
                     when (newState) {
                         BluetoothProfile.STATE_CONNECTED -> {
+                            if (stopJob != null) return
                             val linkId = "srv:${UUID.randomUUID()}"
                             val queue = Channel<ByteArray>(CHANNEL_CAPACITY)
                             val link = ServerLink(
@@ -706,7 +740,7 @@ class AndroidBleMeshTransport(
         }
 
         val linkId: String = synchronized(lifecycleLock) {
-            if (!active) return
+            if (!active || stopJob != null) return
             val activeSnapshots = clientLinksByAddress.values.map { link ->
                 link.toSnapshot(scanRssiByAddress[link.deviceAddress])
             }
@@ -754,7 +788,7 @@ class AndroidBleMeshTransport(
 
         val closed = AtomicBoolean(false)
         val activated = AtomicBoolean(false)
-        val discoveryStarted = AtomicBoolean(false)
+        val discovery = GattDiscoveryGate()
         val attemptGatt = AtomicReference<BluetoothGatt?>(null)
         val setupTimeoutJob = AtomicReference<Job?>(null)
         val mtuFallbackJob = AtomicReference<Job?>(null)
@@ -806,8 +840,7 @@ class AndroidBleMeshTransport(
             Log.d(TAG, "Cleaned up GATT client $address ($linkId): $reason")
         }
 
-        fun triggerServiceDiscovery(gatt: BluetoothGatt) {
-            if (!discoveryStarted.compareAndSet(false, true)) return
+        fun startServiceDiscovery(gatt: BluetoothGatt) {
             mtuFallbackJob.getAndSet(null)?.cancel()
             if (!active || closed.get()) {
                 cleanupAttempt(gatt, isFailure = false, reason = "inactive before discoverServices")
@@ -824,7 +857,7 @@ class AndroidBleMeshTransport(
             mtuFallbackJob.getAndSet(null)?.cancel()
 
             val registered = synchronized(lifecycleLock) {
-                if (!active || closed.get() || pendingClientAttempts[address] != linkId) {
+                if (!active || stopJob != null || closed.get() || pendingClientAttempts[address] != linkId) {
                     false
                 } else {
                     pendingClientAttempts.remove(address, linkId)
@@ -865,14 +898,14 @@ class AndroidBleMeshTransport(
                             gatt.requestMtu(BitchatBleConstants.REQUESTED_MTU)
                         }.getOrDefault(false)
                         if (!requested) {
-                            triggerServiceDiscovery(gatt)
+                            if (discovery.onMtuUnavailable()) startServiceDiscovery(gatt)
                         } else {
                             mtuFallbackJob.getAndSet(
                                 scope?.launch {
                                     delay(MTU_FALLBACK_TIMEOUT_MS)
-                                    if (active && !closed.get()) {
+                                    if (active && !closed.get() && discovery.onMtuUnavailable()) {
                                         Log.d(TAG, "MTU timeout for $address ($linkId), falling back to discoverServices")
-                                        triggerServiceDiscovery(gatt)
+                                        startServiceDiscovery(gatt)
                                     }
                                 },
                             )?.cancel()
@@ -901,7 +934,7 @@ class AndroidBleMeshTransport(
                     pendingClientLinks[address]?.takeIf { it.linkId == linkId }?.negotiatedMtu = mtu
                 }
                 Log.d(TAG, "GATT MTU changed for $address: mtu=$mtu status=$status")
-                triggerServiceDiscovery(gatt)
+                if (discovery.onMtuAnswered()) startServiceDiscovery(gatt)
             }
 
             override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
@@ -913,6 +946,7 @@ class AndroidBleMeshTransport(
                     cleanupAttempt(gatt, isFailure = true, reason = "onServicesDiscovered status=$status")
                     return
                 }
+                discovery.onDiscovered()
                 val copies = gatt.services.filter { it.uuid == BitchatBleConstants.SERVICE_UUID }
                     .mapNotNull { it.getCharacteristic(BitchatBleConstants.CHARACTERISTIC_UUID) }
                 val live = clientLinksByAddress[address]?.takeIf { it.linkId == linkId }
@@ -927,6 +961,8 @@ class AndroidBleMeshTransport(
                     }
                     return
                 }
+                // The answer to a repeated discovery: this link's subscriptions are already going out.
+                if (pendingClientLinks[address]?.linkId == linkId) return
                 val char = copies.firstOrNull()
                 if (char == null) {
                     cleanupAttempt(gatt, isFailure = true, reason = "bitchat characteristic missing")
@@ -1178,6 +1214,10 @@ class AndroidBleMeshTransport(
         private const val SETUP_TIMEOUT_MS = 8_000L
         private const val MTU_FALLBACK_TIMEOUT_MS = 2_500L
         private const val EARLY_DISCONNECT_PENALTY_MS = 1_500L
+        /** Upper limit for sending what is queued when the transport stops. */
+        private const val STOP_FLUSH_TIMEOUT_MS = 800L
+        /** The stack reports a frame as written when it takes it, a little before it is on air. */
+        private const val STOP_LINGER_MS = 120L
         private val GATT_SERVICE_UUID = UUID.fromString("00001801-0000-1000-8000-00805f9b34fb")
         private val SERVICE_CHANGED_UUID = UUID.fromString("00002a05-0000-1000-8000-00805f9b34fb")
     }

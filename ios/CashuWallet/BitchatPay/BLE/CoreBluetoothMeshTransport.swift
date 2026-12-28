@@ -139,6 +139,9 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
     private static let maxInboundWriteBuffers = 16
     private static let maxInboundWriteBufferBytes = 65_536
     private static let connectTimeoutSeconds: TimeInterval = 8.0
+    /// Upper limit for sending what is queued when the transport stops.
+    private static let stopFlushTimeoutSeconds: TimeInterval = 0.8
+    private static let stopLingerSeconds: TimeInterval = 0.25
     private static let defaultSafeIOSFrameBytes = 182
     private static let maxSupportedFrameBytes = 509
 
@@ -200,6 +203,9 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
 
     private weak var listener: MeshTransportListener?
     private var isActive = false
+    /// Set while `stop` waits for the last frames to go out.
+    private var stopWork: DispatchWorkItem?
+    private var stopDeadline = DispatchTime.now()
     private var localPeerId: String = ""
 
     private var centralManager: CBCentralManager?
@@ -233,6 +239,8 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
         }
 
         onBleQueue {
+            // Started again while the last frames were still going out: finish that stop first.
+            if stopWork != nil { finishStopLocked() }
             if isActive { return }
             self.localPeerId = localPeerId
             self.isActive = true
@@ -255,43 +263,70 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
         return true
     }
 
+    /// Stops scanning and advertising now, and closes the links once the frames already queued on
+    /// them have gone out. The last frames of a session say goodbye (LEAVE, a cancelled request, a
+    /// stopped payment); closing the links under them would leave the other phone waiting.
     func stop() {
         onBleQueue {
             guard isActive || centralManager != nil || peripheralManager != nil else { return }
-            isActive = false
-
-            if let central = centralManager {
-                if central.state == .poweredOn {
-                    central.stopScan()
-                    for link in peripheralLinks.values {
-                        central.cancelPeripheralConnection(link.peripheral)
-                    }
-                }
-                central.delegate = nil
-            }
-            centralManager = nil
-
-            if let peripheral = peripheralManager {
-                if peripheral.state == .poweredOn {
-                    peripheral.stopAdvertising()
-                    peripheral.removeAllServices()
-                }
-                peripheral.delegate = nil
-            }
-            peripheralManager = nil
-            localCharacteristic = nil
-            serviceAdded = false
-
-            connectTimeouts.values.forEach { $0.cancel() }
-            connectTimeouts.removeAll()
-            peripheralLinks.removeAll()
-            connectingIds.removeAll()
-            connectFailures.removeAll()
-            subscribedCentrals.removeAll()
-            pendingNotificationsByCentral.removeAll()
-            inboundWriteBuffers.removeAll()
-            updateCachedMetricsLocked()
+            guard stopWork == nil else { return }
+            if let central = centralManager, central.state == .poweredOn { central.stopScan() }
+            if let peripheral = peripheralManager, peripheral.state == .poweredOn { peripheral.stopAdvertising() }
+            stopDeadline = .now() + Self.stopFlushTimeoutSeconds
+            continueStopLocked()
         }
+    }
+
+    /// Core Bluetooth doesn't say when a write or notification is on air, only when it can take
+    /// more: once nothing is queued here, the last ones get a moment before the links close.
+    private func continueStopLocked() {
+        let queued = peripheralLinks.values.contains { $0.isReady && !$0.pendingWrites.isEmpty }
+            || !pendingNotificationsByCentral.isEmpty
+        let isLast = !queued || DispatchTime.now() >= stopDeadline
+        // Holds the transport: its owner lets go of it right after stop().
+        let work = DispatchWorkItem { [self] in
+            if isLast { finishStopLocked() } else { continueStopLocked() }
+        }
+        stopWork = work
+        bleQueue.asyncAfter(deadline: .now() + (isLast ? Self.stopLingerSeconds : 0.05), execute: work)
+    }
+
+    private func finishStopLocked() {
+        stopWork?.cancel()
+        stopWork = nil
+        isActive = false
+
+        if let central = centralManager {
+            if central.state == .poweredOn {
+                central.stopScan()
+                for link in peripheralLinks.values {
+                    central.cancelPeripheralConnection(link.peripheral)
+                }
+            }
+            central.delegate = nil
+        }
+        centralManager = nil
+
+        if let peripheral = peripheralManager {
+            if peripheral.state == .poweredOn {
+                peripheral.stopAdvertising()
+                peripheral.removeAllServices()
+            }
+            peripheral.delegate = nil
+        }
+        peripheralManager = nil
+        localCharacteristic = nil
+        serviceAdded = false
+
+        connectTimeouts.values.forEach { $0.cancel() }
+        connectTimeouts.removeAll()
+        peripheralLinks.removeAll()
+        connectingIds.removeAll()
+        connectFailures.removeAll()
+        subscribedCentrals.removeAll()
+        pendingNotificationsByCentral.removeAll()
+        inboundWriteBuffers.removeAll()
+        updateCachedMetricsLocked()
     }
 
     @discardableResult
@@ -497,7 +532,7 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
     }
 
     private func startScanningLocked() {
-        guard isActive, let central = centralManager, central.state == .poweredOn else { return }
+        guard isActive, stopWork == nil, let central = centralManager, central.state == .poweredOn else { return }
         central.scanForPeripherals(
             withServices: [BitchatBleConstants.serviceUUID],
             options: [CBCentralManagerScanOptionAllowDuplicatesKey: true]
@@ -523,7 +558,7 @@ final class CoreBluetoothMeshTransport: NSObject, MeshTransport, @unchecked Send
     }
 
     private func startAdvertisingLocked() {
-        guard isActive, serviceAdded, let peripheral = peripheralManager, peripheral.state == .poweredOn else { return }
+        guard isActive, stopWork == nil, serviceAdded, let peripheral = peripheralManager, peripheral.state == .poweredOn else { return }
         if !peripheral.isAdvertising {
             peripheral.startAdvertising([
                 CBAdvertisementDataServiceUUIDsKey: [BitchatBleConstants.serviceUUID],
@@ -592,7 +627,7 @@ extension CoreBluetoothMeshTransport: CBCentralManagerDelegate {
         advertisementData: [String: Any],
         rssi RSSI: NSNumber
     ) {
-        guard isActive else { return }
+        guard isActive, stopWork == nil else { return }
         let uuid = peripheral.identifier.uuidString
         let rssiValue = RSSI.intValue != 127 ? RSSI.intValue : nil
 

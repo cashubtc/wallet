@@ -21,6 +21,8 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
     private static let defaultMaxVerifySessionAgeMs: Int64 = 15_000
     private static let defaultIdleUnselectedSessionMs: Int64 = 15_000
     private static let selectedSessionTtlMs: Int64 = 120_000
+    /// Three announcements missed, with room for a slow one.
+    private static let quietSenderLimitMs: Int64 = 15_000
 
     private struct ActiveRequest {
         let requestId: String
@@ -225,6 +227,7 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
                     self.pruneStaleSelectedSessions()
                     let shouldBroadcast = self.lock.withLock { self.armed && !self.processing }
                     if shouldBroadcast {
+                        self.releaseQuietSender()
                         self.router.broadcastAnnounce()
                         try? await Task.sleep(nanoseconds: 60_000_000)
                         if Task.isCancelled { break }
@@ -835,7 +838,21 @@ final class BitchatReceiveSession: MeshRouterCallbacks, @unchecked Sendable {
         }
     }
 
-    /// The payer said the emojis don't match (or left the check).
+    /// A payer's phone announces itself every `BitchatBleConstants.announceIntervalMs` while its
+    /// Nearby sheet is open. One that went silent (app closed, out of range) is no longer shown
+    /// as connected. Its SELECT is kept, so a payment it still sends in time is accepted.
+    private func releaseQuietSender() {
+        let connected = lock.withLock { () -> (peerId: String, lastSelectAtMs: Int64)? in
+            guard _state.phase == .connected, let peerId = _state.senderPeerId else { return nil }
+            return (peerId, selectedSessions[peerId.lowercased()]?.lastSelectAtMs ?? 0)
+        }
+        guard let connected else { return }
+        let lastHeardMs = max(router.peerInfo(connected.peerId)?.lastSeenMs ?? 0, connected.lastSelectAtMs)
+        guard clockMs() - lastHeardMs > Self.quietSenderLimitMs else { return }
+        returnToBroadcastingAfterCheck()
+    }
+
+    /// The payer said the emojis don't match, or left before paying.
     private func handlePeerStopped(peerId: String) {
         let shouldStop = lock.withLock { () -> Bool in
             guard !processing else { return false }
