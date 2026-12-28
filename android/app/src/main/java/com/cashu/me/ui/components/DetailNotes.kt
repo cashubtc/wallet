@@ -50,9 +50,9 @@ data class DetailNote(
 /**
  * The notes that follow a screen's detail rows: New mint, a failed payment, a
  * fee that changed. They sit under the rows' [DetailRowGroup] like a section
- * footer in Settings: just below the box, as wide as it, their text lined up
- * with the row text inside it, in the rows' type, with no glyph. A note under
- * a field or an amount keeps `InlineNotice`'s own look.
+ * footer in Settings: just below them, their text on the rows' edge and
+ * smaller than theirs, with no glyph. A note under a field or an amount keeps
+ * `InlineNotice`'s own look.
  *
  * Place it right after the group, with the same outer padding as it. With no
  * notes it draws nothing; the notes fade and grow in, and fade out with the
@@ -100,7 +100,7 @@ fun DetailNotes(
 }
 
 /**
- * One note in the detail rows' style, on its own: the rows' type, no glyph,
+ * One note about the detail rows, on its own: a size under theirs, no glyph,
  * the tier in the first line's ink. [DetailNotes] stacks these under the
  * rows; a note that leads the rows (a request's delivery notice) uses it
  * bare.
@@ -199,7 +199,7 @@ internal val NoteDismissSpec = spring(
     visibilityThreshold = IntSize.VisibilityThreshold,
 )
 
-/** Between the rows' box and the first note, as a Settings section footer sits under its list. */
+/** Between the rows and the first note, as a Settings section footer sits under its list. */
 internal val DetailNotesTopGap: Dp = 8.dp
 
 /** Space above the note at [index]: none for the first, then between notes. */

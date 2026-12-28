@@ -88,7 +88,9 @@ struct NearbyPayView: View {
     var body: some View {
         VStack(spacing: 0) {
             NearbyRecipientView(offer: offer)
-                .padding(.horizontal, 16)
+                // On the detail rows' edge, as Send's To line.
+                .paymentDetailColumn()
+                .padding(.horizontal)
 
             Group {
                 if let block {
@@ -208,6 +210,7 @@ struct NearbyPayView: View {
         )
         let shortfall = payingMint == nil
         let activeMint = payingMint ?? shownMint
+        let memo = offer.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
         return PayFlowScaffold {
             VStack(spacing: 8) {
@@ -241,17 +244,14 @@ struct NearbyPayView: View {
                 }
             }
         } details: {
-            if !shortfall {
+            // The amount and the mint it comes from are already set large
+            // above, so the memo is the only fact left for a row, as in Send's
+            // Cashu Request review.
+            if !shortfall, !memo.isEmpty {
                 DetailRowGroup {
-                    PaymentMetadataRow(label: NearbyCopy.amount, value: amountLabel)
-                    if let payingMint {
-                        PaymentMetadataRow(label: NearbyCopy.mint, value: payingMint.name)
-                    }
-                    if let memo = offer.description?.trimmingCharacters(in: .whitespacesAndNewlines), !memo.isEmpty {
-                        PaymentMetadataRow(label: NearbyCopy.memo, value: memo)
-                    }
+                    PaymentMetadataRow(label: NearbyCopy.memo, value: memo)
                 }
-                // The footer's inset, so the box lines up with Pay.
+                // The page's margin, as the footer's.
                 .padding(.horizontal)
             }
         } footer: {

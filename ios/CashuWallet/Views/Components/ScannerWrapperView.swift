@@ -730,7 +730,7 @@ struct CashuPaymentRequestPayView: View {
                     }
                     .padding(.horizontal)
                     // A fee that turns out to be zero closes its row, and the
-                    // notes under the box move with it.
+                    // notes under the rows move with it.
                     .animation(
                         reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow,
                         value: request.amount != nil && showsFeesRow

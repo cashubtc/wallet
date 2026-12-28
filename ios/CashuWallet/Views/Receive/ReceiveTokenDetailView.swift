@@ -236,8 +236,8 @@ struct ReceiveTokenDetailView: View {
     /// The confirm step, on the shared `PayFlowScaffold` so its details block
     /// sits at the SAME locked Y as the success screen (`PaymentStatusView`
     /// uses the same scaffold). Tapping Receive then morphs the hero
-    /// (amount → checkmark + title) in place, with no layout jump — and the
-    /// rows sit in the shared grouped box, matching every other detail surface.
+    /// (amount → checkmark + title) in place, with no layout jump, and the
+    /// rows are the shared detail rows, as on every other surface.
     private var confirmContent: some View {
         PayFlowScaffold {
             // One slot: the warning and the amount fade through each other in
@@ -277,8 +277,6 @@ struct ReceiveTokenDetailView: View {
         } details: {
             VStack(spacing: 0) {
                 DetailRowGroup {
-                    // Only a slot with a row in it is a subview here: an empty
-                    // one would still draw its hairline in the box.
                     if showsFeeSlot {
                         // Amount gives way to Fee in place, like the warning above it.
                         ZStack {

@@ -48,6 +48,7 @@ import com.cashu.me.ui.components.MintSelectorDirection
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.NumberPadFooter
 import com.cashu.me.ui.components.amountHeroHeight
+import com.cashu.me.ui.components.detailRowColumn
 import com.cashu.me.ui.components.entryNoteRoom
 import com.cashu.me.ui.components.fittingEntryScale
 import com.cashu.me.ui.components.leavingRoomAbove
@@ -88,7 +89,9 @@ internal fun ToRow(destination: String, modifier: Modifier = Modifier) {
 
 /**
  * [ToRow] with its own [recipient]: "To" in the link ink, then whoever is
- * paid. One TalkBack stop that reads [accessibilityDescription].
+ * paid. One TalkBack stop that reads [accessibilityDescription]. In a screen's
+ * 16dp margins its words start on the detail rows' edge, so every word on the
+ * page starts on one line.
  */
 @Composable
 internal fun ToRow(
@@ -99,7 +102,7 @@ internal fun ToRow(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .fillMaxWidth()
+            .detailRowColumn()
             .heightIn(min = 48.dp)
             // One "Recipient …" announcement (iOS parity), not "To" then the value.
             .clearAndSetSemantics { contentDescription = accessibilityDescription },

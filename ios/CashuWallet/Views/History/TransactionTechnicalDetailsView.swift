@@ -100,8 +100,6 @@ private struct TechnicalDetailsContent: View {
     private var sections: some View {
         ScrollView {
             VStack(spacing: 24) {
-                // One box per section, its header above it, as Settings
-                // groups its rows.
                 ForEach(details.sections) { section in
                     VStack(alignment: .leading, spacing: 0) {
                         sectionHeader(section.title)
@@ -109,8 +107,10 @@ private struct TechnicalDetailsContent: View {
                             ForEach(section.rows) { row in
                                 TechnicalDetailRow(row: row)
                             }
+                            // The receipt's block explorer row, so Details
+                            // reaches the same evidence.
                             if section.id == details.sections.last?.id, let explorerURL = details.explorerURL {
-                                explorerLinkRow(url: explorerURL)
+                                PaymentExplorerLink(label: "View in block explorer", url: explorerURL)
                             }
                         }
                     }
@@ -121,16 +121,9 @@ private struct TechnicalDetailsContent: View {
                         sectionHeader("Payment details")
                         DetailRowGroup {
                             ForEach(payments) { payment in
-                                Button { selectedPayment = payment.transaction } label: {
-                                    HStack {
-                                        Text("Payment \(payment.number)").foregroundStyle(.secondary)
-                                        Spacer()
-                                        Image(systemName: "chevron.right").foregroundStyle(.tertiary)
-                                    }
-                                    .paymentDetailRow(isInteractive: true)
-                                    .contentShape(Rectangle())
+                                PaymentDisclosureRow(label: "Payment \(payment.number)", hint: "") {
+                                    selectedPayment = payment.transaction
                                 }
-                                .buttonStyle(.detailRow)
                                 .accessibilityIdentifier("cashu.history.details.payment.\(payment.id)")
                             }
                         }
@@ -150,40 +143,19 @@ private struct TechnicalDetailsContent: View {
         .scrollBounceBehavior(.basedOnSize)
     }
 
-    /// A section's title over its box, lined up with the row text inside it.
+    /// A section's title over its rows, on their edge.
     private func sectionHeader(_ title: String) -> some View {
         SectionHeader(title: title)
-            .padding(.horizontal, PaymentDetailMetrics.horizontalPadding)
             .padding(.bottom, 8)
             .paymentDetailColumn()
             .accessibilityAddTraits(.isHeader)
     }
-
-    /// The receipt's block explorer row, so Details reaches the same evidence.
-    private func explorerLinkRow(url: URL) -> some View {
-        Link(destination: url) {
-            HStack {
-                Text("View in block explorer")
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Image(systemName: "arrow.up.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .paymentDetailRow(isInteractive: true)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.detailRow)
-        .simultaneousGesture(TapGesture().onEnded { HapticFeedback.selection() })
-        .accessibilityHint("Opens the block explorer in your browser")
-    }
 }
 
 /// A receipt row: label and value, tap-to-copy (the full value) when the value
-/// is a reference. Stacks label over value at accessibility sizes.
+/// is a reference.
 private struct TechnicalDetailRow: View {
     let row: TransactionTechnicalDetails.Row
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if row.isCopyable {
@@ -193,7 +165,7 @@ private struct TechnicalDetailRow: View {
                     confirmation: TransactionTechnicalDetails.copyConfirmation(for: row.label)
                 )
             } label: {
-                content(trailingCopyGlyph: true)
+                content
                     .paymentDetailRow(isInteractive: true)
                     .contentShape(Rectangle())
             }
@@ -202,7 +174,7 @@ private struct TechnicalDetailRow: View {
             .accessibilityValue(row.value)
             .accessibilityHint("Copies the full \(row.label.lowercased()) to clipboard")
         } else {
-            content(trailingCopyGlyph: false)
+            content
                 .paymentDetailRow()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.label)
@@ -210,31 +182,12 @@ private struct TechnicalDetailRow: View {
         }
     }
 
-    private func content(trailingCopyGlyph: Bool) -> some View {
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-            : AnyLayout(HStackLayout(spacing: 8))
-        return layout {
-            Text(row.label)
-                .foregroundStyle(.secondary)
-            if !stacked {
-                Spacer()
-            }
-            HStack(spacing: 8) {
-                Text(row.value)
-                    .fontWeight(.regular)
-                    .multilineTextAlignment(stacked ? .leading : .trailing)
-                    .lineLimit(row.label == "Mint" ? 2 : nil)
-                    .truncationMode(.middle)
-                    .fixedSize(horizontal: false, vertical: true)
-                if trailingCopyGlyph {
-                    Image(systemName: "doc.on.doc")
-                        .font(.footnote)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
+    private var content: some View {
+        PaymentDetailPair(label: row.label, symbol: row.isCopyable ? "doc.on.doc" : nil) {
+            Text(row.value)
+                .fontWeight(.regular)
+                .lineLimit(row.label == "Mint" ? 2 : nil)
+                .truncationMode(.middle)
         }
     }
 }

@@ -256,8 +256,8 @@ fun TransactionReceiptPage(
                 }
             }
 
-            // The receipt's rows in one box, in the sheet's 16dp margins, then
-            // the notes about them under it.
+            // The receipt's rows, in the screen's 16dp margins, then the notes
+            // about them.
             Column(modifier = Modifier.fillMaxWidth()) {
                 DetailRowGroup {
                     fields.forEach { field ->
@@ -465,12 +465,11 @@ private val FAILED_GLYPH_SIZE = 64.dp
 
 // A mint's name reads as prose however long it is.
 private val MintNameLabels = setOf("Mint", "From", "To")
-private val MonospacedLabels = setOf("Request", "Address", "Hash", "Payment Proof", "Transaction ID", "Quote ID", "Mint")
+private val MonospacedLabels = setOf("Request", "Address", "Hash", "Transaction ID", "Quote ID", "Mint")
 
 private fun copyConfirmationMessage(label: String): String = when (label) {
     "Address" -> "Copied Bitcoin address"
     "Transaction ID" -> "Copied transaction ID"
-    "Payment Proof" -> "Copied payment proof"
     else -> "Copied ${label.lowercase()}"
 }
 

@@ -64,6 +64,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -125,6 +126,8 @@ import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.PaymentDetailContent
+import com.cashu.me.ui.components.DetailBadge
+import com.cashu.me.ui.components.DetailBadges
 import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.QrCard
 import com.cashu.me.ui.components.SheetHeader
@@ -165,7 +168,9 @@ import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Models.TransactionKind
 import com.cashu.me.ui.components.paymentDetailWidth
+import com.cashu.me.ui.components.stackedGap
 import com.cashu.me.ui.components.DetailRowGroup
+import com.cashu.me.ui.components.DetailRowPressShape
 import com.cashu.me.ui.components.LocalInDetailRowGroup
 import com.cashu.me.ui.components.rememberCopyAction
 import com.cashu.me.ui.components.GhostButton
@@ -1740,72 +1745,90 @@ private fun DisplayFace(
             if (quote.paymentMethod == PaymentMethodKind.Bolt11 && settlementState == null && !isExpired) {
                 ExpiryCaption(expirySeconds = quote.expiryEpochSeconds, nowSeconds = nowSeconds)
             }
-            DetailRowGroup {
-                if (depositStatus != null) {
-                    // An address that expired with nothing sent has no amount to
-                    // show, so it keeps a Status row to say so.
-                    if (depositStatus == OnchainDepositStatus.Expired) {
-                        OnchainDepositStatusRow(
-                            status = depositStatus,
-                            useBitcoinSymbol = useBitcoinSymbol,
-                            onRetry = onRetryPendingMint,
+            // One child, so the badges keep the room to the rows they have on
+            // the Cashu Request page.
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // What a reusable invoice can still be given, as on the Cashu
+                // Request page: a badge until it is set, then a row.
+                val setAmount = onEditReusableAmount.takeIf { amountLabel == null }
+                val addDescription = onEditReusableDescription.takeIf { descriptionLabel.isNullOrBlank() }
+                if (isReusable && (setAmount != null || addDescription != null)) {
+                    DetailBadges {
+                        if (setAmount != null) {
+                            DetailBadge(SetAmountAction, setAmount, enabled = !creating)
+                        }
+                        if (addDescription != null) {
+                            DetailBadge(AddDescriptionAction, addDescription, enabled = !creating)
+                        }
+                    }
+                }
+                DetailRowGroup {
+                    if (depositStatus != null) {
+                        // An address that expired with nothing sent has no amount to
+                        // show, so it keeps a Status row to say so.
+                        if (depositStatus == OnchainDepositStatus.Expired) {
+                            OnchainDepositStatusRow(
+                                status = depositStatus,
+                                useBitcoinSymbol = useBitcoinSymbol,
+                                onRetry = onRetryPendingMint,
+                            )
+                        }
+                        // The address as text, in the standard 8…6 cut, so it can be
+                        // checked against the sender's screen; tapping copies it.
+                        InspectorRow(
+                            label = "Address",
+                            value = TransactionDisplay.middleTruncated(quote.request),
+                            valueMonospaced = true,
+                            enabled = !creating,
+                            onClick = {
+                                onCopy()
+                                confirmationToastController?.show("Copied Bitcoin address")
+                            },
+                            trailingIcon = Icons.Outlined.ContentCopy,
                         )
                     }
-                    // The address as text, in the standard 8…6 cut, so it can be
-                    // checked against the sender's screen; tapping copies it.
-                    InspectorRow(
-                        label = "Address",
-                        value = TransactionDisplay.middleTruncated(quote.request),
-                        valueMonospaced = true,
-                        enabled = !creating,
-                        onClick = {
-                            onCopy()
-                            confirmationToastController?.show("Copied Bitcoin address")
-                        },
-                        trailingIcon = Icons.Outlined.ContentCopy,
-                    )
-                }
-                if (mintName != null) {
-                    InspectorRow(label = "Mint", value = mintName)
-                }
-                // With nothing set, an editable Description or Amount is the
-                // action that sets it, as on the Cashu Request page.
-                if (isReusable && onEditReusableDescription != null) {
-                    InspectorRow(
-                        label = "Description",
-                        value = descriptionLabel ?: "None",
-                        editable = true,
-                        enabled = !creating,
-                        onClick = onEditReusableDescription,
-                        unsetAction = AddDescriptionAction.takeIf { descriptionLabel.isNullOrBlank() },
-                    )
-                } else if (!descriptionLabel.isNullOrBlank()) {
-                    DescriptionDetailRow(descriptionLabel)
-                }
-                if (isReusable) {
-                    InspectorRow(
-                        label = "Amount",
-                        value = amountLabel ?: "Any",
-                        valueMonospaced = amountLabel != null,
-                        editable = onEditReusableAmount != null,
-                        enabled = !creating,
-                        onClick = onEditReusableAmount,
-                        unsetAction = SetAmountAction.takeIf { amountLabel == null },
-                    )
-                    if (receivedAmountLabel != null) {
-                        InspectorRow(label = "Total received", value = receivedAmountLabel,
-                            valueMonospaced = true)
+                    if (mintName != null) {
+                        InspectorRow(label = "Mint", value = mintName)
                     }
-                }
-                if (onOpenExplorer != null) {
-                    ExplorerLinkRow(label = explorerLabel, onClick = onOpenExplorer)
-                }
-                if (onDetails != null) {
-                    com.cashu.me.ui.components.DisclosureRow(
-                        label = "Details",
-                        onClick = onDetails,
-                        modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
-                    )
+                    if (!descriptionLabel.isNullOrBlank()) {
+                        if (isReusable && onEditReusableDescription != null) {
+                            InspectorRow(
+                                label = "Description",
+                                value = descriptionLabel,
+                                editable = true,
+                                enabled = !creating,
+                                onClick = onEditReusableDescription,
+                            )
+                        } else {
+                            DescriptionDetailRow(descriptionLabel)
+                        }
+                    }
+                    if (isReusable) {
+                        if (setAmount == null) {
+                            InspectorRow(
+                                label = "Amount",
+                                value = amountLabel ?: AnyAmountLabel,
+                                valueMonospaced = amountLabel != null,
+                                editable = onEditReusableAmount != null,
+                                enabled = !creating,
+                                onClick = onEditReusableAmount,
+                            )
+                        }
+                        if (receivedAmountLabel != null) {
+                            InspectorRow(label = "Total received", value = receivedAmountLabel,
+                                valueMonospaced = true)
+                        }
+                    }
+                    if (onOpenExplorer != null) {
+                        ExplorerLinkRow(label = explorerLabel, onClick = onOpenExplorer)
+                    }
+                    if (onDetails != null) {
+                        com.cashu.me.ui.components.DisclosureRow(
+                            label = "Details",
+                            onClick = onDetails,
+                            modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
+                        )
+                    }
                 }
             }
         }
@@ -2009,9 +2032,10 @@ internal fun OnchainDepositStatusRow(
     val value = status.sheetValue { formatter.satsParts(it, useBitcoinSymbol) }
     val retry = onRetry.takeIf { status.needsAttention }
     val stacked = LocalDensity.current.fontScale > 1.3f
-    val rowStyle = MaterialTheme.typography.bodyMedium
-    // In a DetailRowGroup it takes the group's measures, as the shared rows do.
+    // In a DetailRowGroup it takes the group's type and measures, as the shared
+    // rows do.
     val grouped = LocalInDetailRowGroup.current
+    val rowStyle = if (grouped) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
     Column(
         modifier = Modifier
             .then(if (grouped) Modifier.fillMaxWidth() else Modifier.paymentDetailWidth())
@@ -2026,12 +2050,13 @@ internal fun OnchainDepositStatusRow(
                     onClick(label = "Retry now") { retry(); true }
                 }
             }
+            .then(if (grouped) Modifier.clip(DetailRowPressShape) else Modifier)
             .then(if (retry != null) Modifier.clickable(onClick = retry) else Modifier)
             .padding(
                 horizontal = CashuTheme.spacing.comfortable,
                 vertical = if (grouped) CashuTheme.spacing.default else CashuTheme.spacing.snug,
             ),
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(stackedGap(grouped), Alignment.CenterVertically),
     ) {
         val label: @Composable () -> Unit = {
             Text("Status", style = rowStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -2098,7 +2123,7 @@ private fun retryGlyphInline(): Map<String, InlineTextContent> {
     )
 }
 
-/** The reusable invoice's Description row, while it can be changed and none is set. */
+/** The badge for a reusable invoice that has no description and can be given one. */
 private const val AddDescriptionAction = "Add a description"
 
 /** Amount-only edit sheet for a reusable BOLT12 offer (iOS

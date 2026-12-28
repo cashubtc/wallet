@@ -88,7 +88,7 @@ class FunctionalWalletJourneyTest {
             .tapDescription("5")
             .tapTextWithinTag(UiTestTags.SendEcashScreen, "Send")
             .awaitText("Pending Ecash")
-        // The Mint row is the last in the box under the QR, below the fold on
+        // The Mint row is the last one under the QR, below the fold on
         // a small phone: bring it into view before asking for it on screen.
         compose.waitUntil(WalletJourneyRobot.DefaultTimeout) {
             compose.onAllNodes(hasText("Nutshell UI Test Mint"), useUnmergedTree = true)

@@ -80,9 +80,9 @@ struct ReceiveLightningView: View {
     /// The mint picked on this screen, for this receive only. Nil until the
     /// person picks one, so the screen opens on the default mint.
     @State private var pickedMintURL: String?
-    /// Reusable BOLT12 offer: drives the Amount-row pencil → amount picker sheet.
+    /// Reusable BOLT12 offer: the amount picker, from its badge or its Amount row.
     @State private var showReusableAmountPicker = false
-    /// Reusable BOLT12 offer: drives the Description-row pencil → editor sheet.
+    /// Reusable BOLT12 offer: the editor, from its badge or its Description row.
     @State private var showReusableDescriptionEditor = false
     /// Description the next reusable BOLT12 offer is minted with. Initialized
     /// once from the last presented amountless offer for this mint and unit, so
@@ -773,62 +773,57 @@ struct ReceiveLightningView: View {
                             ? ErrorSeverity.error.foreground : Color.primary.opacity(0.5))
                     }
 
-                    DetailRowGroup {
-                        if quote.paymentMethod == .onchain {
-                            // An address that expired with nothing paid has no
-                            // amount to show, so it says so in a Status row.
-                            if case .expired = depositStatus(for: quote) {
-                                OnchainDepositStatusRow(
-                                    status: .expired,
-                                    useBitcoinSymbol: settings.useBitcoinSymbol
-                                )
+                    VStack(spacing: 0) {
+                        reusableInvoiceBadges(for: quote)
+                        DetailRowGroup {
+                            if quote.paymentMethod == .onchain {
+                                // An address that expired with nothing paid has no
+                                // amount to show, so it says so in a Status row.
+                                if case .expired = depositStatus(for: quote) {
+                                    OnchainDepositStatusRow(
+                                        status: .expired,
+                                        useBitcoinSymbol: settings.useBitcoinSymbol
+                                    )
+                                }
+                                PaymentMetadataRow(label: "Address", value: PaymentRequestDecoder.middleTruncated(quote.request),
+                                                   symbol: "doc.on.doc", hint: "Copies the Bitcoin address") {
+                                    copyRequest(quote.request)
+                                }
+                                .disabled(isCreatingRequest)
+                                .opacity(isCreatingRequest ? 0.5 : 1)
                             }
-                            PaymentMetadataRow(label: "Address", value: PaymentRequestDecoder.middleTruncated(quote.request),
-                                               symbol: "doc.on.doc", hint: "Copies the Bitcoin address") {
-                                copyRequest(quote.request)
+                            PaymentMetadataRow(label: "Mint", value: mintDisplayValue(for: quote) ?? "Unknown mint")
+                            if quote.paymentMethod == .bolt12 && mintSupportsBolt12Description {
+                                if let description = reusableInvoiceDescription(for: quote) {
+                                    PaymentMetadataRow(label: "Description", value: description) {
+                                        showReusableDescriptionEditor = true
+                                    }
+                                    .disabled(isCreatingRequest)
+                                    .opacity(isCreatingRequest ? 0.5 : 1)
+                                }
+                            } else if let description = CashuRequestStore.shared.intent(forQuoteId: quote.id)?.displayDescription
+                                ?? MintQuoteDomain.normalizedOfferDescription(quote.description) {
+                                DescriptionDetailRow(description: description)
                             }
-                            .disabled(isCreatingRequest)
-                            .opacity(isCreatingRequest ? 0.5 : 1)
-                        }
-                        PaymentMetadataRow(label: "Mint", value: mintDisplayValue(for: quote) ?? "Unknown mint")
-                        if quote.paymentMethod == .bolt12 && mintSupportsBolt12Description {
-                            // With nothing written yet the row is the action itself.
-                            let written = CashuRequestStore.shared.intent(forQuoteId: quote.id)?.memo ?? quote.description
-                            let description = written?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                                ? written : nil
-                            PaymentMetadataRow(
-                                label: "Description",
-                                value: description ?? "",
-                                actionLabel: description == nil ? "Add a description" : nil,
-                                action: { showReusableDescriptionEditor = true }
-                            )
-                            .disabled(isCreatingRequest)
-                            .opacity(isCreatingRequest ? 0.5 : 1)
-                        } else if let description = CashuRequestStore.shared.intent(forQuoteId: quote.id)?.displayDescription
-                            ?? MintQuoteDomain.normalizedOfferDescription(quote.description) {
-                            DescriptionDetailRow(description: description)
-                        }
-                        if quote.paymentMethod == .bolt12 {
-                            // An offer for any amount: the row is the action itself.
-                            let fixedAmount = quote.isAmountless ? nil : quote.amount
-                            PaymentMetadataRow(
-                                label: "Amount",
-                                value: fixedAmount.map { formatQuoteAmount($0, unit: quote.unit) } ?? "",
-                                actionLabel: fixedAmount == nil ? "Set an amount" : nil,
-                                action: { showReusableAmountPicker = true }
-                            )
-                            .disabled(isCreatingRequest)
-                            .opacity(isCreatingRequest ? 0.5 : 1)
-                            if quote.amountIssued > 0 {
-                                PaymentMetadataRow(label: "Total received",
-                                          value: formatQuoteAmount(quote.amountIssued, unit: quote.unit))
+                            if quote.paymentMethod == .bolt12 {
+                                if !quote.isAmountless, let amount = quote.amount {
+                                    PaymentMetadataRow(label: "Amount", value: formatQuoteAmount(amount, unit: quote.unit)) {
+                                        showReusableAmountPicker = true
+                                    }
+                                    .disabled(isCreatingRequest)
+                                    .opacity(isCreatingRequest ? 0.5 : 1)
+                                }
+                                if quote.amountIssued > 0 {
+                                    PaymentMetadataRow(label: "Total received",
+                                              value: formatQuoteAmount(quote.amountIssued, unit: quote.unit))
+                                }
                             }
-                        }
-                        if let explorerURL = blockExplorerURL(for: quote) {
-                            PaymentExplorerLink(label: blockExplorerLabel(for: quote), url: explorerURL)
-                        }
-                        if CashuRequestStore.shared.intent(forQuoteId: quote.id) != nil || detailTransaction(for: quote) != nil {
-                            PaymentDetailsButton { showTechnicalDetails = true }
+                            if let explorerURL = blockExplorerURL(for: quote) {
+                                PaymentExplorerLink(label: blockExplorerLabel(for: quote), url: explorerURL)
+                            }
+                            if CashuRequestStore.shared.intent(forQuoteId: quote.id) != nil || detailTransaction(for: quote) != nil {
+                                PaymentDetailsButton { showTechnicalDetails = true }
+                            }
                         }
                     }
                 }
@@ -878,6 +873,33 @@ struct ReceiveLightningView: View {
                 )
             }
         }
+    }
+
+    /// What a reusable invoice can still be given, as on the Cashu Request
+    /// page: a badge until it is set, then a row.
+    @ViewBuilder
+    private func reusableInvoiceBadges(for quote: MintQuoteInfo) -> some View {
+        let isReusable = quote.paymentMethod == .bolt12
+        let addsAmount = isReusable && (quote.isAmountless || quote.amount == nil)
+        let addsDescription = isReusable && mintSupportsBolt12Description
+            && reusableInvoiceDescription(for: quote) == nil
+        if addsAmount || addsDescription {
+            DetailBadges {
+                if addsAmount {
+                    DetailBadge(CashuRequestInspectorCopy.setAmount) { showReusableAmountPicker = true }
+                }
+                if addsDescription {
+                    DetailBadge("Add a description") { showReusableDescriptionEditor = true }
+                }
+            }
+            .disabled(isCreatingRequest)
+        }
+    }
+
+    /// The description its owner wrote, or nil while there is none.
+    private func reusableInvoiceDescription(for quote: MintQuoteInfo) -> String? {
+        let written = CashuRequestStore.shared.intent(forQuoteId: quote.id)?.memo ?? quote.description
+        return written?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? written : nil
     }
 
     private func startDisplayingQuote(_ quote: MintQuoteInfo) {
@@ -1288,8 +1310,8 @@ struct ReceiveLightningView: View {
         CashuRequestStore.shared.markQuotePresented(quote.id)
     }
 
-    /// Re-mints the reusable BOLT12 offer at a new amount, driven by the Amount-row
-    /// pencil. nil / 0 → amountless (reuses the existing offer); a positive value →
+    /// Re-mints the reusable BOLT12 offer at a new amount, picked from its Amount
+    /// row. nil / 0 → amountless (reuses the existing offer); a positive value →
     /// a fresh fixed-amount offer. Setting an amount is how the user turns an "Any"
     /// reusable invoice into a fixed-amount one. The old QR stays on screen until
     /// the new offer is ready, so the keypad never flashes back in.

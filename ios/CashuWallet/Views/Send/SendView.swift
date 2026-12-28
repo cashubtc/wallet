@@ -707,8 +707,7 @@ struct SendView: View {
                         }
                     }
 
-                    // Detail rows in their grouped box — same pattern as the
-                    // Lightning Invoice screen.
+                    // Detail rows, same pattern as the Lightning Invoice screen.
                     DetailRowGroup {
                         // Sender's send fee — zero unless the send needed a
                         // change swap. The receiver's redeem fee is shown on
@@ -1465,6 +1464,9 @@ struct UnifiedSendView: View {
                 // reappearing lower down.)
                 if let locked, step == .amount || step == .confirm, statusPhase == nil, !isLoadingMeltQuote {
                     toRow(locked)
+                        // On the detail rows' edge, so every word on the page
+                        // starts on one line.
+                        .paymentDetailColumn()
                         .padding(.horizontal)
                         .padding(.top, 8)
                         // A plain fade, matching the status faces' own opacity
@@ -2871,7 +2873,7 @@ struct UnifiedSendView: View {
             }
             .padding(.horizontal)
             // A fee that turns out to be zero closes its row, and the notes
-            // under the box move with it.
+            // under the rows move with it.
             .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow, value: creqShowsFeesRow)
         } footer: {
             Button(action: payCreq) {

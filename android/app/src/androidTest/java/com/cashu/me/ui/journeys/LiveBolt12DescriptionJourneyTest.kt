@@ -72,7 +72,7 @@ class LiveBolt12DescriptionJourneyTest {
         openOffer()
         assertEquals("Clearing must survive reopening", cleared, copiedOffer())
 
-        // An amountless offer's Amount row is the action that sets one.
+        // An amountless offer has a badge that adds one.
         robot.tapText("Set an amount").tapDescription("2").tapDescription("1").tapText("Done")
         compose.waitUntil(30_000) { launched!!.container.cashuRequestStore.state.value.currentRequest?.amount == 21L }
         assertEquals(21_000uL, decodeInvoice(copiedOffer()).amountMsat)
@@ -93,7 +93,7 @@ class LiveBolt12DescriptionJourneyTest {
             .awaitText("Copy invoice", timeoutMillis = 30_000)
     }
 
-    /** The Description row: its label once one is set, else the action that adds one. */
+    /** The Description row's label once one is set, else the badge that adds one. */
     private fun descriptionRowText(): String =
         if (compose.onAllNodesWithText("Description", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
             "Description"

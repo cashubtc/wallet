@@ -253,8 +253,7 @@ private fun TechnicalDetailsSections(
     val context = LocalContext.current
     val copyAction = rememberCopyAction()
     sections.forEachIndexed { index, section ->
-        // Each section's rows in one box, in the sheet's 16dp margins,
-        // its header's words lined up with the row text in it.
+        // In the page's 16dp margins, each section's header on its rows' edge.
         Column(modifier = Modifier.detailGroupWidth()) {
             SectionHeader(
                 text = section.title,
@@ -307,5 +306,5 @@ private fun TechnicalDetailsSections(
     }
 }
 
-/** A section's header over its box: its words where the rows' words start. */
+/** A section's header over its rows: its words where theirs start. */
 private val SectionHeaderPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp)

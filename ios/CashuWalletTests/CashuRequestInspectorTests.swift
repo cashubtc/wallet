@@ -1,8 +1,8 @@
 import XCTest
 @testable import CashuWallet
 
-/// The Cashu Request page's grouped list: which rows show, in what order,
-/// which can be edited, and what the Nearby row says.
+/// The Cashu Request page's facts: which rows show, in what order, which can
+/// be edited, and what Nearby's line says.
 final class CashuRequestInspectorTests: XCTestCase {
     private let testnut = "https://testnut.cashu.space"
 
@@ -25,25 +25,45 @@ final class CashuRequestInspectorTests: XCTestCase {
         rows.first { $0.id == field }
     }
 
+    /// Testnut with more than one unit to ask for.
+    private var multiUnitMints: [MintInfo] {
+        [MintInfo(url: testnut, name: "Testnut", isActive: true, balance: 0,
+                  units: ["sat", "usd"], mintUnits: ["sat", "usd"])]
+    }
+
     // MARK: - Rows
 
-    func testAnyAmountRequestShowsAmountMintAndUnitInOrder() {
+    func testAnyAmountRequestShowsAmountThenMint() {
         let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]))
 
-        XCTAssertEqual(built.map(\.id), [.amount, .mint, .unit])
+        XCTAssertEqual(built.map(\.id), [.amount, .mint])
         XCTAssertEqual(row(.amount, in: built)?.value, "Any amount")
         XCTAssertEqual(row(.amount, in: built)?.amount, 0, "Any amount stays a money row so the digits roll in")
         XCTAssertEqual(row(.mint, in: built)?.value, "Testnut")
-        XCTAssertNil(row(.mint, in: built)?.actionLabel, "A chosen mint reads as its name")
-        XCTAssertEqual(row(.unit, in: built)?.value, "SAT")
-        XCTAssertNil(row(.unit, in: built)?.actionLabel)
     }
 
-    func testUnsetEditableAmountReadsAsItsAction() {
+    func testUnitShowsOnlyWhenThereIsOneToChoose() {
+        XCTAssertNil(row(.unit, in: rows(CashuRequest(encoded: "creqA", amount: 21, mints: [testnut]))),
+                     "The amount already reads in sats")
+        XCTAssertNil(row(.unit, in: rows(CashuRequest(encoded: "creqA"))), "No mint, no units to choose from")
+
+        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]), mints: multiUnitMints)
+        XCTAssertEqual(built.map(\.id), [.amount, .mint, .unit])
+        XCTAssertEqual(row(.unit, in: built)?.value, "SAT")
+    }
+
+    func testAUnitOtherThanSatIsAlwaysSaid() {
+        let built = rows(CashuRequest(encoded: "creqA", unit: "usd", mints: [testnut]))
+
+        XCTAssertEqual(row(.unit, in: built)?.value, "USD")
+        XCTAssertEqual(row(.unit, in: built)?.isEditable, false, "One unit leaves nothing to choose")
+    }
+
+    func testAnAmountThatCanStillBeAddedIsABadge() {
         let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]))
 
-        XCTAssertEqual(row(.amount, in: built)?.actionLabel, "Set an amount")
-        XCTAssertEqual(row(.amount, in: built)?.isEditable, true)
+        XCTAssertEqual(row(.amount, in: built)?.badge, "Set an amount")
+        XCTAssertEqual(built.filter { $0.badge != nil }.map(\.id), [.amount], "Everything else is a row")
     }
 
     func testFixedAmountIsFormattedAndCarriesItsValue() {
@@ -51,32 +71,33 @@ final class CashuRequestInspectorTests: XCTestCase {
 
         XCTAssertEqual(row(.amount, in: built)?.value, "21 sat")
         XCTAssertEqual(row(.amount, in: built)?.amount, 21)
-        XCTAssertNil(row(.amount, in: built)?.actionLabel, "A set amount reads as label and value")
+        XCTAssertNil(row(.amount, in: built)?.badge, "A set amount is a row")
     }
 
     func testZeroAmountReadsAsAnyAmount() {
         let built = rows(CashuRequest(encoded: "creqA", amount: 0, mints: [testnut]))
 
         XCTAssertEqual(row(.amount, in: built)?.value, "Any amount")
-        XCTAssertEqual(row(.amount, in: built)?.actionLabel, "Set an amount")
+        XCTAssertEqual(row(.amount, in: built)?.badge, "Set an amount")
     }
 
-    func testRequestWithoutMintReadsAnyMint() {
+    func testRequestWithoutMintReadsAnyMintAndCanChooseOne() {
         let built = rows(CashuRequest(encoded: "creqA"))
 
         XCTAssertEqual(row(.mint, in: built)?.value, "Any mint")
-        XCTAssertEqual(row(.mint, in: built)?.actionLabel, "Choose a mint")
+        XCTAssertEqual(row(.mint, in: built)?.isEditable, true)
+        XCTAssertNil(row(.mint, in: built)?.badge, "Any mint is an answer, not something missing")
     }
 
     func testReadOnlyRowsKeepAnyAmountAndAnyMintAsValues() {
         let arriving = rows(CashuRequest(encoded: "creqA"), transferActive: true)
         XCTAssertEqual(row(.amount, in: arriving)?.value, "Any amount")
         XCTAssertEqual(row(.mint, in: arriving)?.value, "Any mint")
-        XCTAssertTrue(arriving.allSatisfy { $0.actionLabel == nil }, "A row that can't be tapped is no action")
+        XCTAssertTrue(arriving.allSatisfy { $0.badge == nil }, "Nothing can be added while a payment arrives")
 
         let offer = rows(CashuRequest(encoded: "lno1", rail: .bolt12, quoteId: "q"))
         XCTAssertEqual(row(.amount, in: offer)?.value, "Any amount")
-        XCTAssertTrue(offer.allSatisfy { $0.actionLabel == nil })
+        XCTAssertTrue(offer.allSatisfy { $0.badge == nil })
     }
 
     func testUnknownMintFallsBackToItsHost() {
@@ -85,28 +106,20 @@ final class CashuRequestInspectorTests: XCTestCase {
         XCTAssertEqual(row(.mint, in: built)?.value, "mint.example.com")
     }
 
-    func testEcashRequestEditsAmountAndMintButNotASingleUnit() {
-        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]))
+    func testEcashRequestEditsAmountMintAndAUnitThatHasChoices() {
+        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]), mints: multiUnitMints)
 
-        XCTAssertEqual(row(.amount, in: built)?.isEditable, true)
-        XCTAssertEqual(row(.mint, in: built)?.isEditable, true)
-        XCTAssertEqual(row(.unit, in: built)?.isEditable, false, "One unit leaves nothing to choose")
+        XCTAssertTrue(built.allSatisfy(\.isEditable))
         XCTAssertEqual(row(.amount, in: built)?.accessibilityHint, "Edits the amount")
-        XCTAssertNil(row(.unit, in: built)?.accessibilityHint)
-    }
-
-    func testUnitIsEditableWhenTheMintHasSeveral() {
-        let mints = [MintInfo(url: testnut, name: "Testnut", isActive: true, balance: 0,
-                              units: ["sat", "usd"], mintUnits: ["sat", "usd"])]
-        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]), mints: mints)
-
-        XCTAssertEqual(row(.unit, in: built)?.isEditable, true)
+        XCTAssertEqual(row(.unit, in: built)?.accessibilityHint, "Edits the unit")
     }
 
     func testNothingIsEditableWhileANearbyPaymentArrives() {
-        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]), transferActive: true)
+        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]), mints: multiUnitMints, transferActive: true)
 
         XCTAssertTrue(built.allSatisfy { !$0.isEditable })
+        XCTAssertNil(row(.amount, in: built)?.accessibilityHint)
+        XCTAssertEqual(built.map(\.id), [.amount, .mint, .unit], "The rows hold still while it does")
     }
 
     func testOtherRailsShowTheSameFactsReadOnlyWithoutUnit() {
@@ -129,7 +142,7 @@ final class CashuRequestInspectorTests: XCTestCase {
         )
         let built = rows(request)
 
-        XCTAssertEqual(built.map(\.id), [.amount, .mint, .unit, .description, .totalReceived])
+        XCTAssertEqual(built.map(\.id), [.amount, .mint, .description, .totalReceived])
         XCTAssertEqual(row(.description, in: built)?.value, "Coffee tips")
         XCTAssertEqual(row(.description, in: built)?.isEditable, false)
         XCTAssertEqual(row(.totalReceived, in: built)?.value, "1234 sat")
@@ -144,7 +157,7 @@ final class CashuRequestInspectorTests: XCTestCase {
         XCTAssertNil(row(.totalReceived, in: built))
     }
 
-    // MARK: - Nearby row
+    // MARK: - Nearby's line
 
     private func nearby(
         _ phase: BitchatReceivePhase,
@@ -163,7 +176,7 @@ final class CashuRequestInspectorTests: XCTestCase {
         XCTAssertNil(nearby(.unavailable))
     }
 
-    func testVisibleRowBreathesAndCanBeEdited() throws {
+    func testVisibleLineBreathesAndItsNameCanBeEdited() throws {
         let model = try XCTUnwrap(nearby(.broadcasting))
 
         XCTAssertEqual(model.face, .visible)
@@ -191,7 +204,7 @@ final class CashuRequestInspectorTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(nearby(.connected)).overline, "Sender connected")
     }
 
-    func testArrivingPaymentKeepsTheVisibleRowBehindTheOverlay() throws {
+    func testArrivingPaymentKeepsTheVisibleLineBehindTheOverlay() throws {
         XCTAssertEqual(try XCTUnwrap(nearby(.receiving)).face, .visible)
     }
 

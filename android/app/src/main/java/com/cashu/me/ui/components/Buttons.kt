@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
+import com.cashu.me.ui.theme.scaledBy
 import androidx.compose.runtime.getValue
 
 // Full-width CTAs (incl. home Receive/Send). +10% over the original 58/16
@@ -59,6 +60,9 @@ import androidx.compose.runtime.getValue
 internal val ButtonMinHeight = 64.dp
 private val ButtonContentVertical = 18.dp
 private val ButtonProgressSize = 24.dp
+// The small capsule set in a page's content (iOS: 36pt tall, 18pt at the sides).
+private val SmallButtonMinHeight = 36.dp
+private val SmallButtonContentHorizontal = 18.dp
 // Chevron-scale glyph inside GhostButton labels.
 private val GhostButtonIconSize = 16.dp
 private const val PressedScale = 0.97f
@@ -301,38 +305,13 @@ fun SecondaryButton(
     enabled: Boolean = true,
     compact: Boolean = false,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val scaleState = rememberPressScale(interactionSource)
-    val target = if (compact) ButtonDefaults.filledTonalButtonColors(
-        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-    ) else ButtonDefaults.filledTonalButtonColors()
-    // Eased like PrimaryButton's: a commit held off while its quote is asked
-    // for again turns back on without a hard cut.
-    val container by animateColorAsState(
-        targetValue = if (enabled) target.containerColor else target.disabledContainerColor,
-        animationSpec = quietSpec(),
-        label = "secondary-button-container",
-    )
-    val content by animateColorAsState(
-        targetValue = if (enabled) target.contentColor else target.disabledContentColor,
-        animationSpec = quietSpec(),
-        label = "secondary-button-content",
-    )
-    FilledTonalButton(
+    SecondaryCapsule(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (compact) 56.dp else ButtonMinHeight)
-            .graphicsLayer {
-                val scale = scaleState.value
-                scaleX = scale
-                scaleY = scale
-            },
+            .heightIn(min = if (compact) 56.dp else ButtonMinHeight),
         enabled = enabled,
-        interactionSource = interactionSource,
-        colors = ButtonColors(container, content, container, content),
+        colors = if (compact) quietCapsuleColors() else ButtonDefaults.filledTonalButtonColors(),
         contentPadding = PaddingValues(
             horizontal = if (compact) CashuTheme.spacing.comfortable else CashuTheme.spacing.section,
             vertical = ButtonContentVertical,
@@ -345,6 +324,85 @@ fun SecondaryButton(
             textAlign = TextAlign.Center,
         )
     }
+}
+
+/**
+ * [SecondaryButton]'s compact capsule, small and as wide as its words: an
+ * action set in a page's content instead of in its row of buttons ("Set an
+ * amount" under a request's code). 36dp tall, still 48dp to a finger (iOS
+ * `flatSheetSecondaryButton(small: true)`).
+ */
+@Composable
+fun SmallSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    SecondaryCapsule(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = SmallButtonMinHeight),
+        enabled = enabled,
+        colors = quietCapsuleColors(),
+        contentPadding = PaddingValues(
+            horizontal = SmallButtonContentHorizontal,
+            vertical = CashuTheme.spacing.snug,
+        ),
+    ) {
+        Text(
+            text = text,
+            // The compact label at iOS's 15pt subheadline.
+            style = CashuTheme.type.compactButtonLabel.scaledBy(15f / 17f),
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** The quiet capsule's fill and ink: 11% ink, as iOS `flatSheetSecondaryButton`, on any ground. */
+@Composable
+private fun quietCapsuleColors(): ButtonColors = ButtonDefaults.filledTonalButtonColors(
+    containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.11f),
+    contentColor = MaterialTheme.colorScheme.onSurface,
+    disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
+)
+
+/** The capsule behind the secondary buttons: the press scale, and the eased change of [enabled]. */
+@Composable
+private fun SecondaryCapsule(
+    onClick: () -> Unit,
+    modifier: Modifier,
+    enabled: Boolean,
+    colors: ButtonColors,
+    contentPadding: PaddingValues,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val scaleState = rememberPressScale(interactionSource)
+    // Eased like PrimaryButton's: a commit held off while its quote is asked
+    // for again turns back on without a hard cut.
+    val containerInk by animateColorAsState(
+        targetValue = if (enabled) colors.containerColor else colors.disabledContainerColor,
+        animationSpec = quietSpec(),
+        label = "secondary-button-container",
+    )
+    val contentInk by animateColorAsState(
+        targetValue = if (enabled) colors.contentColor else colors.disabledContentColor,
+        animationSpec = quietSpec(),
+        label = "secondary-button-content",
+    )
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = modifier.graphicsLayer {
+            val scale = scaleState.value
+            scaleX = scale
+            scaleY = scale
+        },
+        enabled = enabled,
+        interactionSource = interactionSource,
+        colors = ButtonColors(containerInk, contentInk, containerInk, contentInk),
+        contentPadding = contentPadding,
+        content = content,
+    )
 }
 
 /** Choose by placement so individual screens never supply their own button font. */

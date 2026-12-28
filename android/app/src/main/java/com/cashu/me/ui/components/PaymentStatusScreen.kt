@@ -70,7 +70,6 @@ import com.cashu.me.ui.theme.rememberReducedMotion
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -209,10 +208,11 @@ private fun statusGlyph(
  * Every face is the same stack at the same place on the screen
  * ([PayFlowTopSpacer]): the icon, the title, one slot of fixed height for the
  * amount or the [detail] line, then the [rows] (InspectorRow metadata, the
- * iOS payment detail rows) in one [DetailRowGroup]: emit each row on its own. The amount ([successAmount]) and the rows are up
- * from the first processing frame, so a payment landing changes only the icon
- * and the title; see [statusSlotShowsAmount] for when the slot holds the
- * amount. Two text styles: the title, and body for the line and every row.
+ * iOS payment detail rows) in one [DetailRowGroup]. The amount
+ * ([successAmount]) and the rows are up from the first processing frame, so a
+ * payment landing changes only the icon and the title; see
+ * [statusSlotShowsAmount] for when the slot holds the amount. Two text styles:
+ * the title, and body for the line and every row.
  * Set [rowsContinueFromReview] when the review before this face showed the
  * same rows in the same place, so the face fades in without settling.
  */
@@ -570,23 +570,21 @@ fun PaymentStatusScreen(
                 // Up from the first processing frame, so nothing below the
                 // title moves when the payment lands.
                 if (rows != null) {
-                    CompositionLocalProvider(LocalStatusDetailRows provides true) {
-                        DetailRowGroup(
-                            modifier = Modifier
-                                .padding(horizontal = CashuTheme.spacing.comfortable)
-                                .padding(top = CashuTheme.spacing.snug)
-                                .graphicsLayer {
-                                    // Beat 3 of a celebration mount: the receipt
-                                    // settles in last, opacity + a 6dp rise only,
-                                    // never blur: these rows are money values.
-                                    if (mountedCelebrating) {
-                                        alpha = terminalAlpha
-                                        translationY = 6.dp.toPx() * (1f - terminalAlpha)
-                                    }
-                                },
-                            content = rows,
-                        )
-                    }
+                    DetailRowGroup(
+                        modifier = Modifier
+                            .padding(horizontal = CashuTheme.spacing.comfortable)
+                            .padding(top = CashuTheme.spacing.snug)
+                            .graphicsLayer {
+                                // Beat 3 of a celebration mount: the receipt
+                                // settles in last, opacity + a 6dp rise only,
+                                // never blur: these rows are money values.
+                                if (mountedCelebrating) {
+                                    alpha = terminalAlpha
+                                    translationY = 6.dp.toPx() * (1f - terminalAlpha)
+                                }
+                            },
+                        content = rows,
+                    )
                 }
             }
 

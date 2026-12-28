@@ -73,18 +73,14 @@ class TransactionDisplayTest {
         assertEquals("lnbc1test", TransactionDisplay.qrContent(transaction))
 
         // Detail canon: monochrome Status row first, Date second, Fee when > 0.
-        // Payment proof is retained as a useful receipt detail.
         val fields = TransactionDisplay.detailFields(transaction)
         assertEquals("Status", fields.first().label)
         assertEquals("Date", fields[1].label)
         assertTrue(fields.any { it.label == "Fee" && it.value == "2 sat" })
-        assertTrue(
-            fields.any {
-                it.label == "Payment Proof" &&
-                    it.value == "01234567…abcdef" &&
-                    it.copyValue == paymentProof
-            },
-        )
+        // The proof is for tracing a payment, so it is on Details, not here.
+        assertTrue(fields.none { it.label == "Payment Proof" || it.copyValue == paymentProof })
+        val details = TransactionTechnicalDetails.sections(transaction).flatMap { it.rows }
+        assertEquals(paymentProof, details.single { it.label == "Payment Proof" }.fullValue)
     }
 
     @Test

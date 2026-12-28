@@ -129,7 +129,7 @@ fun BitchatReceiveLifecycle(
     }
 }
 
-/** What Nearby's row on a Cashu Request does when pressed, in each of its looks. */
+/** What Nearby's line on a Cashu Request does when pressed, in each of its looks. */
 @Immutable
 internal class NearbyReceiveActions(
     val onEditName: () -> Unit = {},

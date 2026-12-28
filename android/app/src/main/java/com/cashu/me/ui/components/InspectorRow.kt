@@ -21,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -31,22 +30,24 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import com.cashu.me.ui.testing.UiTestTags
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberReducedMotion
@@ -57,7 +58,6 @@ import androidx.compose.runtime.setValue
 // Inspector leading icon stays at 18dp (a touch smaller than the 20dp body icon size)
 // so the inspector reads as denser metadata, not list-row chrome.
 private val InspectorLeadingIconSize = 18.dp
-private val InspectorEditHintSize = 16.dp
 
 /**
  * A payment row on its own shares an inset column; compact History receipts
@@ -67,17 +67,6 @@ internal val PaymentDetailMaxWidth = 320.dp
 
 enum class InspectorRowStyle { Payment, History, Standard }
 
-/**
- * True under the status screen's rows (PaymentStatusScreen provides it), and
- * under a review whose rows the status screen takes over in place (Transfer).
- * Payment rows there use the body style of the status screen's message, so
- * the face keeps to two text styles (iOS `PaymentDetailLayout.status`).
- */
-internal val LocalStatusDetailRows = staticCompositionLocalOf { false }
-
-// A bodyLarge line and this padding make a 44dp row, as iOS's status rows.
-private val StatusRowVerticalPadding = 10.dp
-
 internal fun Modifier.paymentDetailWidth(): Modifier = fillMaxWidth()
     .wrapContentWidth(Alignment.CenterHorizontally)
     .widthIn(max = PaymentDetailMaxWidth)
@@ -85,24 +74,19 @@ internal fun Modifier.paymentDetailWidth(): Modifier = fillMaxWidth()
 
 /**
  * Two-column metadata row used inside Cashu Request / Transaction Detail inspector
- * groups. Optional leading icon, optional pencil affordance for editable rows
- * (which trigger a sub-sheet on tap), optional quiet trailing affordance for
- * other tappable rows (e.g. tap-to-copy: ContentCopy → green Check).
+ * groups. Optional leading icon, a chevron on editable rows (which open a
+ * sub-sheet on tap), optional quiet trailing affordance for other tappable rows
+ * (e.g. tap-to-copy: ContentCopy → green Check).
  *
- * In a [DetailRowGroup] it fills the box's width with the group's measures
- * (16dp in from the sides, 12dp above and below, at least 48dp tall), whatever
- * its [style]; on its own it keeps its style's.
+ * In a [DetailRowGroup] it fills the group's width in the group's type and
+ * measures (`bodyLarge`, 16dp in from the sides, 12dp above and below, at least
+ * 48dp tall), whatever its [style]; on its own it keeps its style's.
  *
  * @param loading skeleton fill-in (iOS `.redacted(.placeholder)` on confirm fee
  *   rows): while true a quiet placeholder bar holds the value slot, then the
  *   real value crossfades in place when it lands.
  * @param secondaryValue optional caption beneath the value (iOS mint detail's
  *   fiat conversion under the sat balance), always quiet onSurfaceVariant.
- * @param unsetAction what an [editable] row says while its value is not set
- *   ("Set an amount"): that one action at the label's place, in the primary
- *   ink, with no value, and the pencil. TalkBack hears a button by that name.
- *   Pass it only while nothing is set. A row that is not [editable] has no
- *   action to offer, so it ignores this and shows its [label] and [value].
  * @param rollsDigits the value is money that can change while the row is on
  *   screen, so its digits roll (iOS `rollsDigits(of:)`). Stacked under its
  *   label the value may wrap, and then it changes in place.
@@ -130,47 +114,19 @@ fun InspectorRow(
     // whole (an amount) opts in to stacking the label above the value when
     // the two do not fit side by side, as the other styles always do.
     canStack: Boolean = style != InspectorRowStyle.Standard,
-    unsetAction: String? = null,
     rollsDigits: Boolean = false,
 ) {
-    val statusRow = style == InspectorRowStyle.Payment && LocalStatusDetailRows.current
-    val rowStyle = if (style == InspectorRowStyle.Standard || statusRow) {
+    val grouped = LocalInDetailRowGroup.current
+    val rowStyle = if (style == InspectorRowStyle.Standard || grouped) {
         MaterialTheme.typography.bodyLarge
     } else {
         MaterialTheme.typography.bodyMedium
     }
     val columnModifier = when {
-        LocalInDetailRowGroup.current -> modifier.fillMaxWidth()
+        grouped -> modifier.fillMaxWidth()
         style == InspectorRowStyle.Payment -> modifier.paymentDetailWidth()
         style == InspectorRowStyle.History -> modifier.fillMaxWidth().heightIn(min = 48.dp)
         else -> modifier.fillMaxWidth()
-    }
-    // Nothing set yet: the row is the action that sets it. One line whatever
-    // the text size, since there is no value to put under it.
-    val action = unsetAction?.takeIf { editable }
-    if (action != null) {
-        InspectorRowContent(
-            label = action,
-            value = "",
-            rowStyle = rowStyle,
-            style = style,
-            stacked = false,
-            leadingIcon = leadingIcon,
-            editable = true,
-            enabled = enabled,
-            onClick = onClick,
-            onClickLabel = onClickLabel,
-            trailingIcon = null,
-            trailingIconTint = null,
-            valueMonospaced = false,
-            valueColor = null,
-            secondaryValue = null,
-            loading = false,
-            isAction = true,
-            statusRow = statusRow,
-            modifier = columnModifier,
-        )
-        return
     }
     // Standard rows keep to one line at ordinary text sizes, so they bypass
     // BoxWithConstraints subcomposition and TextMeasurer text measurement on
@@ -184,7 +140,6 @@ fun InspectorRow(
             value = value,
             rowStyle = rowStyle,
             style = style,
-            statusRow = statusRow,
             stacked = false,
             leadingIcon = leadingIcon,
             editable = editable,
@@ -204,10 +159,14 @@ fun InspectorRow(
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BoxWithConstraints(modifier = columnModifier) {
-        val gapCount = 1 + (if (leadingIcon != null) 1 else 0) + (if (editable || trailingIcon != null) 1 else 0)
-        val decorationWidth = CashuTheme.spacing.default * gapCount +
-            (if (leadingIcon != null) InspectorLeadingIconSize else 0.dp) +
-            (if (editable || trailingIcon != null) InspectorEditHintSize else 0.dp)
+        val gap = CashuTheme.spacing.default
+        val decorationWidth = (if (grouped) CashuTheme.spacing.comfortable else gap) +
+            (if (leadingIcon != null) InspectorLeadingIconSize + gap else 0.dp) +
+            when {
+                editable -> trailingGlyphGap(grouped) + DetailRowChevronWidth
+                trailingIcon != null -> trailingGlyphGap(grouped) + trailingIconSize(grouped)
+                else -> 0.dp
+            }
         val availableWidth = with(density) {
             (maxWidth - CashuTheme.spacing.comfortable * 2 - decorationWidth).roundToPx()
         }
@@ -224,7 +183,6 @@ fun InspectorRow(
             value = value,
             rowStyle = rowStyle,
             style = style,
-            statusRow = statusRow,
             stacked = stacked,
             leadingIcon = leadingIcon,
             editable = editable,
@@ -249,7 +207,6 @@ private fun InspectorRowContent(
     value: String,
     rowStyle: TextStyle,
     style: InspectorRowStyle,
-    statusRow: Boolean,
     stacked: Boolean,
     leadingIcon: ImageVector?,
     editable: Boolean,
@@ -263,22 +220,20 @@ private fun InspectorRowContent(
     secondaryValue: String?,
     loading: Boolean,
     modifier: Modifier = Modifier,
-    // The row is one action with no value (InspectorRow's unsetAction).
-    isAction: Boolean = false,
     rollsDigits: Boolean = false,
 ) {
     val grouped = LocalInDetailRowGroup.current
     val paymentDetails = style == InspectorRowStyle.Payment
-    // In a group the row fills the box's width and is never shorter than its
+    // In a group the row fills its width and is never shorter than its
     // neighbours; its words sit in the middle of it.
     val sized = if (grouped) modifier.fillMaxWidth().heightIn(min = DetailRowMinHeight) else modifier
     val rowMod = if (onClick != null) {
         sized
             .heightIn(min = 48.dp)
+            .then(if (grouped) Modifier.clip(DetailRowPressShape) else Modifier)
             .clickable(
                 enabled = enabled,
                 onClickLabel = onClickLabel,
-                role = if (isAction) Role.Button else null,
                 onClick = onClick,
             )
             .alpha(if (enabled) 1f else 0.5f)
@@ -288,13 +243,9 @@ private fun InspectorRowContent(
     Column(
         modifier = rowMod.padding(
             horizontal = CashuTheme.spacing.comfortable,
-            vertical = when {
-                statusRow -> StatusRowVerticalPadding
-                paymentDetails && !grouped -> CashuTheme.spacing.snug
-                else -> CashuTheme.spacing.default
-            },
+            vertical = if (paymentDetails && !grouped) CashuTheme.spacing.snug else CashuTheme.spacing.default,
         ),
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(stackedGap(grouped), Alignment.CenterVertically),
     ) {
         val leadingIconView: @Composable () -> Unit = {
             if (leadingIcon != null) {
@@ -306,121 +257,142 @@ private fun InspectorRowContent(
                 )
             }
         }
-        if (isAction) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-            ) {
-                leadingIconView()
-                Text(
-                    text = label,
-                    style = rowStyle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f),
-                )
-                // The action's name is all TalkBack needs; "Edit" would repeat it.
-                Icon(
-                    imageVector = Icons.Outlined.Edit,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(InspectorEditHintSize),
-                )
-            }
-            return@Column
-        }
-        if (stacked) {
-            // The icon stays with its label on the top line, and the value below
-            // starts at the row's edge, as the mint page's Connection row does.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-            ) {
-                leadingIconView()
-                Text(label, style = rowStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-        ) {
-            if (!stacked) {
-                leadingIconView()
-            }
-            if (!stacked) {
-                Text(
-                    text = label,
-                    style = rowStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            // Values align to the trailing edge in columns, or to the label
-            // above when a row stacks for long values or accessibility text.
-            Box(modifier = Modifier.weight(1f), contentAlignment = if (stacked) Alignment.CenterStart else Alignment.CenterEnd) {
-                SkeletonValue(loading = loading) {
-                    Column(horizontalAlignment = if (stacked) Alignment.Start else Alignment.End) {
-                        // Stacked, a long value wraps: a mint's host at its dots and
-                        // hyphens, not mid-word.
-                        val drawnValue = if (stacked) withHostBreaks(value) else value
-                        if (rollsDigits && !stacked && !rememberReducedMotion()) {
-                            RollingAmountText(
-                                text = AnnotatedString(value),
-                                style = (if (valueMonospaced) rowStyle.withMonoDigits() else rowStyle).copy(
-                                    color = valueColor ?: MaterialTheme.colorScheme.onSurface,
-                                    textAlign = TextAlign.End,
-                                ),
-                                modifier = Modifier,
-                                maxLines = 1,
-                                overflow = TextOverflow.MiddleEllipsis,
-                                autoSize = null,
-                            )
-                        } else Text(
-                            text = drawnValue,
-                            modifier = if (stacked) Modifier.fillMaxWidth().plainTextSemantics(value, drawnValue) else Modifier,
-                            style = if (valueMonospaced) {
-                                rowStyle.withMonoDigits()
-                            } else rowStyle,
-                            color = valueColor ?: MaterialTheme.colorScheme.onSurface,
-                            maxLines = if (stacked) Int.MAX_VALUE else if (style == InspectorRowStyle.Standard) 1 else 2,
-                            overflow = if (stacked) TextOverflow.Clip else TextOverflow.MiddleEllipsis,
-                            textAlign = if (stacked) TextAlign.Start else TextAlign.End,
-                        )
-                        if (secondaryValue != null) {
-                            Text(
-                                text = secondaryValue,
-                                modifier = if (stacked) Modifier.fillMaxWidth() else Modifier,
-                                style = if (valueMonospaced) {
-                                    MaterialTheme.typography.bodyMedium.withMonoDigits()
-                                } else MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = if (stacked) Int.MAX_VALUE else 1,
-                                overflow = if (stacked) TextOverflow.Clip else TextOverflow.MiddleEllipsis,
-                                textAlign = if (stacked) TextAlign.Start else TextAlign.End,
-                            )
-                        }
-                    }
-                }
-            }
+        // What the tap does, at the row's end.
+        val glyphView: @Composable () -> Unit = {
             if (editable) {
-                Icon(
-                    imageVector = Icons.Outlined.Edit,
+                DetailRowChevron(
                     contentDescription = "Edit $label",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(InspectorEditHintSize),
+                    modifier = Modifier.padding(start = trailingGlyphGap(grouped)),
                 )
             } else if (trailingIcon != null) {
                 Icon(
                     imageVector = trailingIcon,
                     contentDescription = null,
                     tint = trailingIconTint ?: MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(InspectorEditHintSize),
+                    modifier = Modifier.padding(start = trailingGlyphGap(grouped)).size(trailingIconSize(grouped)),
                 )
             }
+        }
+        // Stacked, a detail row keeps its glyph on the label's line, so the
+        // value under it has the whole width (iOS `PaymentDetailPair`).
+        val glyphOnLabelLine = stacked && grouped
+        if (stacked) {
+            // The icon stays with its label on the top line, and the value below
+            // starts at the row's edge, as the mint page's Connection row does.
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+                ) {
+                    leadingIconView()
+                    Text(label, style = rowStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (glyphOnLabelLine) glyphView()
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+            ) {
+                if (!stacked) {
+                    leadingIconView()
+                    Text(
+                        text = label,
+                        style = rowStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // Values align to the trailing edge in columns, or to the label
+                // above when a row stacks for long values or accessibility text.
+                Box(modifier = Modifier.weight(1f), contentAlignment = if (stacked) Alignment.CenterStart else Alignment.CenterEnd) {
+                    SkeletonValue(loading = loading) {
+                        Column(horizontalAlignment = if (stacked) Alignment.Start else Alignment.End) {
+                            // Stacked, a long value wraps: a mint's host at its dots and
+                            // hyphens, not mid-word.
+                            val drawnValue = if (stacked) withHostBreaks(value) else value
+                            if (rollsDigits && !stacked && !rememberReducedMotion()) {
+                                RollingAmountText(
+                                    text = AnnotatedString(value),
+                                    style = (if (valueMonospaced) rowStyle.withMonoDigits() else rowStyle).copy(
+                                        color = valueColor ?: MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.End,
+                                    ),
+                                    modifier = Modifier,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.MiddleEllipsis,
+                                    autoSize = null,
+                                )
+                            } else Text(
+                                text = drawnValue,
+                                modifier = if (stacked) Modifier.fillMaxWidth().plainTextSemantics(value, drawnValue) else Modifier,
+                                style = if (valueMonospaced) {
+                                    rowStyle.withMonoDigits()
+                                } else rowStyle,
+                                color = valueColor ?: MaterialTheme.colorScheme.onSurface,
+                                maxLines = if (stacked) Int.MAX_VALUE else if (style == InspectorRowStyle.Standard) 1 else 2,
+                                overflow = if (stacked) TextOverflow.Clip else TextOverflow.MiddleEllipsis,
+                                textAlign = if (stacked) TextAlign.Start else TextAlign.End,
+                            )
+                            if (secondaryValue != null) {
+                                Text(
+                                    text = secondaryValue,
+                                    modifier = if (stacked) Modifier.fillMaxWidth() else Modifier,
+                                    style = if (valueMonospaced) {
+                                        MaterialTheme.typography.bodyMedium.withMonoDigits()
+                                    } else MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = if (stacked) Int.MAX_VALUE else 1,
+                                    overflow = if (stacked) TextOverflow.Clip else TextOverflow.MiddleEllipsis,
+                                    textAlign = if (stacked) TextAlign.Start else TextAlign.End,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            if (!glyphOnLabelLine) glyphView()
         }
     }
 }
 
+/** Between a label and the value that went under it. */
+internal fun stackedGap(grouped: Boolean): Dp = if (grouped) 4.dp else 8.dp
+
+/** A trailing glyph's room from the value: closer in a group, whose type is larger. */
+private fun trailingGlyphGap(grouped: Boolean): Dp = if (grouped) 8.dp else 12.dp
+
+/** A copy, check or caution glyph beside the value, sized to the type. */
+private fun trailingIconSize(grouped: Boolean): Dp = if (grouped) 18.dp else 16.dp
+
+// Material draws its chevron in the middle of a 24dp box, about 7dp wide with
+// its point 8dp short of the end. A detail row gives it only the width of its
+// ink, so its point ends where a value's last letter does.
+private val ChevronBoxSize = 24.dp
+private val ChevronInkStart = 8.59.dp
+private val DetailRowChevronWidth = 7.41.dp
+
+/**
+ * The chevron at the end of a detail row that opens something, to read or to
+ * change (iOS `DetailRowGlyph`).
+ */
+@Composable
+internal fun DetailRowChevron(contentDescription: String?, modifier: Modifier = Modifier) {
+    Icon(
+        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+        contentDescription = contentDescription,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.layout { measurable, _ ->
+            val box = ChevronBoxSize.roundToPx()
+            val chevron = measurable.measure(Constraints.fixed(box, box))
+            layout(DetailRowChevronWidth.roundToPx(), box) {
+                chevron.placeRelative(-ChevronInkStart.roundToPx(), 0)
+            }
+        },
+    )
+}
 
 /**
  * Prose belongs to the inspector, with a native reader for longer descriptions.
@@ -447,7 +419,7 @@ fun DescriptionDetailRow(
         horizontal = CashuTheme.spacing.comfortable,
         vertical = if (style == InspectorRowStyle.Payment && !grouped) CashuTheme.spacing.snug else CashuTheme.spacing.default,
     )
-    val rowStyle = MaterialTheme.typography.bodyMedium
+    val rowStyle = if (grouped) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     // On a receipt page "Read more" pushes the reader as a page of its own.
@@ -482,10 +454,10 @@ fun DescriptionDetailRow(
             }
         } else Column(
             modifier = Modifier.fillMaxWidth().then(padding),
-            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(stackedGap(grouped), Alignment.CenterVertically),
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                Text(label, modifier = Modifier.weight(1f), style = rowStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (overflowing) {
                     GhostButton(
@@ -500,7 +472,7 @@ fun DescriptionDetailRow(
             SelectionContainer {
                 Text(
                     text = description,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = rowStyle,
                     maxLines = previewLines,
                     overflow = TextOverflow.Ellipsis,
                     onTextLayout = { overflowing = it.hasVisualOverflow },
@@ -574,8 +546,8 @@ internal fun descriptionPreviewLines(): Int {
  * A row that opens something else ("Details ›", "Payment 1 ›"). It has no value
  * to stack under its label, so unlike [InspectorRow] it stays on one line at
  * every font scale — the chevron never drops onto a line of its own (iOS keeps
- * these on one line at accessibility sizes too). Styled like a History row,
- * which are a [DetailRowGroup]'s measures too.
+ * these on one line at accessibility sizes too). It belongs in a
+ * [DetailRowGroup] and has its type and measures.
  */
 @Composable
 fun DisclosureRow(
@@ -586,7 +558,8 @@ fun DisclosureRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = DetailRowMinHeight)
+            .clip(DetailRowPressShape)
             .clickable(onClick = onClick)
             .padding(horizontal = CashuTheme.spacing.comfortable, vertical = CashuTheme.spacing.default),
         verticalAlignment = Alignment.CenterVertically,
@@ -594,15 +567,10 @@ fun DisclosureRow(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        Icon(
-            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(InspectorEditHintSize),
-        )
+        DetailRowChevron(contentDescription = null)
     }
 }

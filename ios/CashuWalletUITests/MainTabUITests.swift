@@ -292,8 +292,32 @@ final class ActivityDetailUITests: XCTestCase {
         app.staticTexts["Sat mint"].tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "cashu.history.payment-code").firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(total.exists)
-        let unit = app.descendants(matching: .any).matching(identifier: "Unit").firstMatch
-        XCTAssertEqual(unit.value as? String, "SAT")
+        // Back in sats at a mint with nothing else to offer, the row has gone.
+        XCTAssertFalse(app.descendants(matching: .any).matching(identifier: "Unit").firstMatch.exists)
+    }
+
+    /// The line under the QR that shows your Nearby name also edits it, until a
+    /// payer connects: then the name holds still.
+    func testNearbyNameIsEditedFromItsLine() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "cashu-request-any-nearby", "CI_INTEGRATION_TEST": "1"]
+        app.launch()
+        defer { app.terminate() }
+        let line = app.buttons["bitchatEditName"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertEqual(line.label, "Visible nearby as Bright Falcon")
+        line.tap()
+        XCTAssertTrue(app.navigationBars["Nearby name"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launchEnvironment["SHOW_COMPONENT_CATALOG"] = "cashu-request-amount-connected"
+        app.launch()
+        let connected = app.descendants(matching: .any)["bitchatReceiveIndicator"].firstMatch
+        XCTAssertTrue(connected.waitForExistence(timeout: 10))
+        XCTAssertEqual(connected.label, "Quiet Otter connected")
+        XCTAssertFalse(line.exists)
     }
 
     func testLargeTextRequestActionsRemainReadable() {
@@ -537,7 +561,7 @@ final class ActivityDetailUITests: XCTestCase {
             row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             let isRequest = id == "reusable-invoice" || id.hasPrefix("cashu-request")
             if isRequest {
-                // Requests list their facts as grouped rows and end with Request details.
+                // Requests list their facts as detail rows and end with Details.
                 XCTAssertTrue(app.buttons["cashu.history.details"].waitForExistence(timeout: 5))
                 XCTAssertFalse(app.staticTexts["Created"].exists)
             } else {
@@ -546,7 +570,7 @@ final class ActivityDetailUITests: XCTestCase {
             if !isRequest { XCTAssertTrue(app.staticTexts["Date"].exists) }
             if id.hasPrefix("cashu-request") {
                 XCTAssertTrue(app.buttons["New Request"].isHittable)
-                // The fixtures ask for any amount, so the row reads as its action.
+                // The fixtures ask for any amount, so a badge offers to add one.
                 XCTAssertTrue(app.buttons["Set an amount"].isHittable)
                 XCTAssertFalse(app.staticTexts["Any amount"].exists)
             }

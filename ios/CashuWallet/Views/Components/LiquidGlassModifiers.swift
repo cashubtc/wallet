@@ -124,8 +124,12 @@ extension View {
 
     /// A quiet, filled action for the secondary slot beside a sheet's single
     /// primary CTA (for example, Add Mint's Paste action).
-    func flatSheetSecondaryButton() -> some View {
-        self.buttonStyle(FlatSheetSecondaryButtonStyle())
+    ///
+    /// Pass `small: true` for the same capsule as wide as its words: an action
+    /// set in a page's content instead of in its row of buttons ("Set an
+    /// amount" under a request's code). Android `SmallSecondaryButton`.
+    func flatSheetSecondaryButton(small: Bool = false) -> some View {
+        self.buttonStyle(FlatSheetSecondaryButtonStyle(small: small))
     }
 
     /// Canonical borderless text-link button for tertiary actions
@@ -1170,14 +1174,17 @@ struct FullWidthCapsuleButtonStyle: ButtonStyle {
 /// intentionally opaque and quiet: sheets use it for a reversible helper
 /// action, never to compete with the committing action alongside it.
 struct FlatSheetSecondaryButtonStyle: ButtonStyle {
+    /// As wide as its words and 36 pt tall, still 44 pt to a finger.
+    var small = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.body.weight(.semibold))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 18)
+            .font((small ? Font.subheadline : .body).weight(.semibold))
+            .frame(maxWidth: small ? nil : .infinity)
+            .padding(.horizontal, small ? 18 : 0)
+            .padding(.vertical, small ? 8 : 18)
             .foregroundStyle(
                 isEnabled ? Color.primary : Color.primary.opacity(DisabledControlOpacity.content)
             )
@@ -1185,6 +1192,7 @@ struct FlatSheetSecondaryButtonStyle: ButtonStyle {
                 Color.primary.opacity(isEnabled ? 0.11 : DisabledControlOpacity.secondaryFill),
                 in: Capsule()
             )
+            .frame(minHeight: small ? 44 : nil)
             .contentShape(Capsule())
             .scaleEffect(isEnabled && !reduceMotion && configuration.isPressed ? 0.97 : 1)
             .opacity(isEnabled && configuration.isPressed ? 0.85 : 1)

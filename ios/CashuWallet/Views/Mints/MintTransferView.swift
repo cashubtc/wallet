@@ -703,12 +703,12 @@ struct MintTransferView: View {
     /// The rows the status face carries over unchanged while the transfer
     /// runs (`statusRows`): same order, same words, same block.
     private func reviewRows(_ plan: MintTransferPlan, isRequoting: Bool) -> some View {
-        // PaymentStatusView's details box.
+        // PaymentStatusView's details.
         DetailRowGroup {
             mintRow(label: "From", mintURL: plan.sourceMintURL)
             mintRow(label: "To", mintURL: plan.destinationMintURL)
-            PaymentDetailTextRow(label: "Network fee", value: formatSats(plan.feeUpperBound), isPending: isRequoting, layout: .status)
-            PaymentDetailTextRow(label: "Total", value: formatSats(plan.total), isPending: isRequoting, layout: .status)
+            PaymentDetailTextRow(label: "Network fee", value: formatSats(plan.feeUpperBound), isPending: isRequoting)
+            PaymentDetailTextRow(label: "Total", value: formatSats(plan.total), isPending: isRequoting)
         }
         // The new quote's values replace the old in place.
         .contentTransition(.opacity)
@@ -721,8 +721,7 @@ struct MintTransferView: View {
                 .fontWeight(.regular)
                 .truncationMode(.middle)
         }
-        // The status screen's rows, which take these over in place.
-        .paymentDetailRow(layout: .status)
+        .paymentDetailRow()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(label): \(name)")
     }

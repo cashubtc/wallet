@@ -261,7 +261,7 @@ struct PaymentStatusView: View {
                         detailRow(row)
                     }
                 }
-                // The footer's inset, so the box lines up with Done.
+                // The page's margin, as the footer's.
                 .padding(.horizontal)
                 // Beat 3: the receipt settles in last. Opacity + a 6pt rise —
                 // never blur; these rows are money values.
@@ -471,7 +471,7 @@ struct PaymentStatusView: View {
 
     private func detailRow(_ row: DetailRow) -> some View {
         standardDetailRow(row)
-            .paymentDetailRow(layout: .status)
+            .paymentDetailRow()
             .accessibilityElement(children: .combine)
     }
 

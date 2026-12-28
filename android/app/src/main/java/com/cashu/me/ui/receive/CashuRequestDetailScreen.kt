@@ -76,7 +76,6 @@ import com.cashu.me.ui.components.UnitPickerSheet
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.receive.nfc.NfcReceiveLifecycle
-import com.cashu.me.ui.receive.nfc.TapReceiveLook
 import com.cashu.me.ui.receive.nfc.openNfcSettings
 import com.cashu.me.ui.receive.nfc.rememberTapReceiveLook
 import com.cashu.me.ui.receive.nfc.NfcReceiveOverlay
@@ -158,7 +157,7 @@ fun CashuRequestDetailScreen(
     val bitchatTransferActive = keepBitchatSessionMounted && bitchatState.phase.isBitchatTransferActive()
     val transferActive = nfcTransferActive || bitchatTransferActive
 
-    // What Nearby and the Tap pill show. Each keeps its look across the
+    // What Nearby and Tap show. Each keeps its look across the
     // gap between two sessions, so an edit or a trip to Settings doesn't
     // close and reopen it.
     val tapLook = rememberTapReceiveLook(
@@ -397,7 +396,7 @@ fun CashuRequestDetailScreen(
                         val requestMint = activeMintUrl?.let { url -> walletState.mints.firstOrNull { it.url == url } }
                         val requestEditable = request.isEcashRequest && !transferActive
                         val amountEditable = requestEditable
-                        val unitEditable = requestEditable && requestMint?.supportsMultipleMintUnits == true
+                        val hasUnitChoice = requestMint?.supportsMultipleMintUnits == true
                         val deliveryNotice = requestReadiness.deliveryNoticeOrNull()
                             ?.takeIf { request.isEcashRequest && request.receivedPayments.isEmpty() }
                         CashuRequestDetailBody(
@@ -405,11 +404,6 @@ fun CashuRequestDetailScreen(
                                 encoded = request.encoded,
                                 shareSubject = request.displayTitle,
                                 tap = tapLook,
-                                tapAction = when {
-                                    tapLook == TapReceiveLook.NeedsAmount && amountEditable -> TapAction.AddAmount
-                                    tapLook == TapReceiveLook.NfcOff -> TapAction.OpenNfcSettings
-                                    else -> TapAction.None
-                                },
                                 nearby = nearbyLook,
                                 nearbyState = bitchatState,
                                 deliveryNoticeTitle = deliveryNotice?.title,
@@ -420,8 +414,13 @@ fun CashuRequestDetailScreen(
                                     requestMint?.name ?: runCatching { URI(url).host }.getOrNull() ?: url
                                 },
                                 mintEditable = requestEditable,
-                                unit = request.unit.uppercase().takeIf { request.isEcashRequest },
-                                unitEditable = unitEditable,
+                                // The amount already reads in its unit, so the
+                                // row is there for the choice. A request in
+                                // anything but sat keeps it, so the unit is
+                                // never left unsaid.
+                                unit = request.unit.uppercase()
+                                    .takeIf { request.isEcashRequest && (hasUnitChoice || !isSatRequest) },
+                                unitEditable = requestEditable && hasUnitChoice,
                                 description = request.displayDescription,
                                 totalReceived = request.totalReceived.takeIf { it > 0L }?.let(::formatRequestAmount),
                                 regenerateError = regenerateError,

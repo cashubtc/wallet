@@ -72,7 +72,7 @@ class HistoryDescriptionTest {
             assertEquals(hash, receipt.descriptionHash)
             assertEquals(receipt.memo, receipt.displayDescription)
             val fields = TransactionDisplay.detailFields(receipt)
-            assertEquals(listOf("Status", "Date", "Mint", "Hash", "Payment Proof"), fields.map { it.label })
+            assertEquals(listOf("Status", "Date", "Mint", "Hash"), fields.map { it.label })
             assertEquals(TransactionDetailField("Hash", "01234567…abcdef", hash), fields.single { it.label == "Hash" })
             assertEquals(hash.uppercase(), receipt.copy(memo = " \nHash:\n${hash.uppercase()} \n").descriptionHash)
         }
