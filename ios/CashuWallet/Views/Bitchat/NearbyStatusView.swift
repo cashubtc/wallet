@@ -15,19 +15,9 @@ struct NearbyStatusView: View {
             amt > 0 ? NearbyPresentation.formatAmount(amt, unit: state.paidUnit, useBitcoinSymbol: useBitcoinSymbol) : nil
         }
         let mintName = state.paidMintUrl.map { MintInfo.displayName(for: $0, in: mints) }
-
-        var rows: [PaymentStatusView.DetailRow] = []
-        if state.phase == .success {
-            if let amountLabel {
-                rows.append(.init(label: NearbyCopy.amount, isAmount: true, value: amountLabel))
-            }
-            if let receiver {
-                rows.append(.init(label: NearbyCopy.to, value: receiver.displayName))
-            }
-            if let mintName {
-                rows.append(.init(label: NearbyCopy.mint, value: mintName))
-            }
-        }
+        let facts = state.phase == .success
+            ? PaymentStatusView.Facts(amount: amountLabel, to: receiver?.displayName, from: mintName)
+            : .none
 
         let phase: PaymentStatusView.Phase = {
             switch state.phase {
@@ -45,7 +35,7 @@ struct NearbyStatusView: View {
         }()
 
         return PaymentStatusView(
-            details: rows,
+            facts: facts,
             phase: phase,
             processingTitle: NearbyCopy.processing,
             successTitle: NearbyCopy.paymentSent,

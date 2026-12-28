@@ -19,7 +19,7 @@ internal val SendStatus.awaitedMeltQuoteId: String?
     get() = when (this) {
         is SendStatus.Sent -> meltQuoteId.takeIf { result?.settlement == MeltSettlement.Pending }
         is SendStatus.Failed -> meltQuoteId.takeIf { message.awaitsMintConfirmation }
-        is SendStatus.Sending -> null
+        is SendStatus.Quoting, is SendStatus.Sending -> null
     }
 
 /**
@@ -30,6 +30,7 @@ internal val SendStatus.awaitedMeltQuoteId: String?
  */
 internal fun SendStatus.resolvedBy(transactions: List<WalletTransaction>): SendStatus? {
     val quoteId = awaitedMeltQuoteId ?: return null
+    val details = details ?: return null
     val transaction = transactions.firstOrNull {
         it.type == TransactionType.Outgoing && it.quoteId == quoteId && it.transfer == null
     } ?: return null

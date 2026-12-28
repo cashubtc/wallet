@@ -7,7 +7,7 @@ import androidx.compose.ui.platform.testTag
 import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
-import com.cashu.me.ui.components.InspectorRow
+import com.cashu.me.ui.components.PaymentStatusFacts
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 
@@ -41,7 +41,11 @@ internal fun BitchatStatusFace(
         detail = BitchatPresentation.statusDetail(state),
         settlementPending = settlementPending,
         caution = BitchatPresentation.failedBeforeOffer(state),
-        successAmount = amountLabel,
+        facts = if (state.phase == BitchatSendPhase.Success) {
+            PaymentStatusFacts(amount = amountLabel, to = receiver?.displayName, from = mintName)
+        } else {
+            PaymentStatusFacts.None
+        },
         doneLabel = if (failed && !terminalFailure) BitchatCopy.TryAgain else BitchatCopy.Done,
         onDone = when {
             state.phase == BitchatSendPhase.Success || terminalFailure -> actions.onClose
@@ -50,16 +54,5 @@ internal fun BitchatStatusFace(
         },
         failureAlternativeLabel = BitchatCopy.Done,
         onFailureAlternative = actions.onClose.takeIf { failed && !terminalFailure },
-        rows = if (state.phase == BitchatSendPhase.Success) {
-            {
-                if (settlementPending) {
-                    amountLabel?.let { InspectorRow(label = BitchatCopy.Amount, value = it, valueMonospaced = true) }
-                }
-                receiver?.let { InspectorRow(label = BitchatCopy.To, value = it.displayName) }
-                mintName?.let { InspectorRow(label = BitchatCopy.Mint, value = it) }
-            }
-        } else {
-            null
-        },
     )
 }

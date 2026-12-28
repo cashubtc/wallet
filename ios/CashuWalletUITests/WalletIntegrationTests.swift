@@ -371,8 +371,11 @@ final class LiveMintTransferUITests: LivePaymentUITestBase {
 
         let commit = app.buttons["mints-transfer-commit"]
         XCTAssertTrue(commit.waitForExistence(timeout: 30), "Both mints must quote before the transfer can be reviewed")
-        XCTAssertTrue(app.staticTexts["Network fee"].exists)
-        XCTAssertTrue(app.staticTexts["Total"].exists)
+        // What it costs, in one line above the button. The reserve is a bound,
+        // so it is said even when it is zero.
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@", "network fee", "in total"
+        )).firstMatch.exists)
         let review = XCTAttachment(screenshot: app.screenshot())
         review.name = "transfer-review"
         review.lifetime = .keepAlways

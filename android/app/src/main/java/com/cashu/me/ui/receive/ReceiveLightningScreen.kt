@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Repeat
@@ -83,6 +84,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.Core.normalizedOfferDescription
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayPrimary
@@ -110,31 +112,38 @@ import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountText
 import com.cashu.me.ui.components.CashuTextField
-import com.cashu.me.ui.components.ExplorerLinkRow
+import com.cashu.me.ui.components.DetailChip
+import com.cashu.me.ui.components.DetailChips
+import com.cashu.me.ui.components.DetailLine
+import com.cashu.me.ui.components.DetailLines
+import com.cashu.me.ui.components.DetailQuote
+import com.cashu.me.ui.components.DetailsChip
+import com.cashu.me.ui.components.ExplorerChip
 import com.cashu.me.ui.components.FlowSheetTitle
 import com.cashu.me.ui.components.IconSwap
 import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.MintSelectorDirection
 import com.cashu.me.ui.components.AmountEntryMintSelector
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.NumberPadFooter
+import com.cashu.me.ui.components.PaymentStatusFacts
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.PaymentDetailContent
-import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.QrCard
+import com.cashu.me.ui.components.QuietReveal
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.ActivityDetailTopBar
 import com.cashu.me.ui.components.LocalActivityDetailPage
 import com.cashu.me.ui.components.TwoFaceScreen
+import com.cashu.me.ui.components.detailQuoteLine
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.UnitPickerSheet
 import com.cashu.me.ui.components.neutralActionButtonColors
-import com.cashu.me.ui.components.openInBrowser
+import com.cashu.me.ui.components.rememberLastNonNull
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.CapsuleShape
@@ -146,8 +155,6 @@ import androidx.compose.runtime.SideEffect
 import com.cashu.me.ui.components.OnchainDepositProgress
 import com.cashu.me.ui.components.onchainDepositSpoken
 import com.cashu.me.ui.theme.rememberReducedMotion
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -160,13 +167,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.style.TextOverflow
 import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Models.TransactionKind
-import com.cashu.me.ui.components.paymentDetailWidth
-import com.cashu.me.ui.components.DetailRowGroup
-import com.cashu.me.ui.components.LocalInDetailRowGroup
 import com.cashu.me.ui.components.rememberCopyAction
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.KeyboardBottomSheet
@@ -359,7 +362,7 @@ fun ReceiveLightningScreen(
     val supportedMethods = activeMint?.supportedMintMethods?.ifEmpty { listOf(PaymentMethodKind.Bolt11) }
         ?: listOf(PaymentMethodKind.Bolt11)
     // Fail closed: only mints that advertised NUT-04 bolt12 description=true
-    // get a Description row / description minting.
+    // get a description chip / description minting.
     val mintSupportsBolt12Description = activeMint?.supportsBolt12MintDescription == true
 
     // Mint unit: NUT-04 mintable units only; on-chain always mints sat.
@@ -1142,9 +1145,9 @@ fun ReceiveLightningScreen(
                                                 ).formatted()
                                             }
                                         },
-                                        mintName = walletState.mints.firstOrNull {
-                                            it.url == settledQuote.mintUrl
-                                        }?.name ?: settledQuote.mintUrl,
+                                        mintName = settledQuote.mintUrl?.let {
+                                            mintDisplayName(it, walletState.mints)
+                                        },
                                         method = paymentMethod,
                                     )
                                 }
@@ -1255,7 +1258,7 @@ fun ReceiveLightningScreen(
                     DisplayFace(
                         quote = liveQuote,
                         creating = creating,
-                        // On-chain carries its amount inside the Status row.
+                        // On-chain shows its amount in the QR's place.
                         amountLabel = amountLabel.takeUnless {
                             (liveQuote.paymentMethod == PaymentMethodKind.Bolt12 && liveQuote.isAmountless) ||
                                 isOnchain
@@ -1307,7 +1310,7 @@ fun ReceiveLightningScreen(
                         } else {
                             null
                         },
-                        onOpenExplorer = explorerUrl?.let { url -> { context.openInBrowser(url) } },
+                        explorerUrl = explorerUrl,
                         onDetails = when {
                             asPage && detailRequest != null && onOpenRequestDetails != null ->
                                 { -> onOpenRequestDetails(detailRequest) }
@@ -1595,7 +1598,7 @@ private val PaymentMethodKind.copyActionTitle: String
     }
 
 @Composable
-private fun DisplayFace(
+internal fun DisplayFace(
     quote: MintQuoteInfo,
     creating: Boolean,
     amountLabel: String?,
@@ -1618,7 +1621,7 @@ private fun DisplayFace(
     onRetryPendingMint: () -> Unit,
     onEditReusableAmount: (() -> Unit)?,
     onEditReusableDescription: (() -> Unit)?,
-    onOpenExplorer: (() -> Unit)?,
+    explorerUrl: String?,
     onDetails: (() -> Unit)?,
 ) {
     val confirmationToastController = LocalConfirmationToastController.current
@@ -1640,7 +1643,7 @@ private fun DisplayFace(
     val reduceMotion = rememberReducedMotion()
     val depositAmountFormatter = remember { AmountFormatter() }
     // As a page the content takes the room above the buttons, so Copy sits at
-    // the bottom of the screen rather than under the last row.
+    // the bottom of the screen rather than under the last chip.
     val asPage = LocalActivityDetailPage.current
     Column(modifier = Modifier.fillMaxWidth()) {
         PaymentDetailContent(
@@ -1705,109 +1708,50 @@ private fun DisplayFace(
                     useBitcoinSymbol = useBitcoinSymbol,
                 )
             }
-            // On-chain keeps nothing above its rows: progress lives with the
+            // On-chain keeps nothing above its lines: progress lives with the
             // amount in the QR's place, so no line appears or disappears here.
-            if (depositStatus == null) {
-                if (settlementState != null && settlementState != MintQuoteSettlementState.Waiting) {
-                    MintQuoteSettlementStatus(
-                        state = settlementState,
-                        onRetry = onRetryPendingMint,
-                    )
-                } else if (isExpired) {
-                    // iOS: a red cross and red words, the same clock's two states.
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.tight),
-                        modifier = Modifier.semantics(mergeDescendants = true) {
-                            liveRegion = LiveRegionMode.Polite
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Cancel,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(CashuTheme.spacing.comfortable),
-                        )
-                        Text(
-                            text = "Expired",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
+            // An address that expired with nothing sent has no amount to show,
+            // so it says so itself.
+            when {
+                depositStatus != null -> if (depositStatus == OnchainDepositStatus.Expired) ExpiredCaption()
+                settlementState != null && settlementState != MintQuoteSettlementState.Waiting ->
+                    MintQuoteSettlementStatus(state = settlementState, onRetry = onRetryPendingMint)
+                isExpired -> ExpiredCaption()
             }
             errorText?.let { InlineNotice(text = it, severity = NoticeSeverity.Error) }
             if (quote.paymentMethod == PaymentMethodKind.Bolt11 && settlementState == null && !isExpired) {
                 ExpiryCaption(expirySeconds = quote.expiryEpochSeconds, nowSeconds = nowSeconds)
             }
-            DetailRowGroup {
-                if (depositStatus != null) {
-                    // An address that expired with nothing sent has no amount to
-                    // show, so it keeps a Status row to say so.
-                    if (depositStatus == OnchainDepositStatus.Expired) {
-                        OnchainDepositStatusRow(
-                            status = depositStatus,
-                            useBitcoinSymbol = useBitcoinSymbol,
-                            onRetry = onRetryPendingMint,
+            RequestFacts(
+                // The code's own words, to check a pasted address against.
+                address = quote.request.takeIf { depositStatus != null },
+                mintName = mintName,
+                description = descriptionLabel?.takeIf { it.isNotBlank() },
+                received = receivedAmountLabel?.takeIf { isReusable }?.let { "$it received" },
+                chips = {
+                    if (isReusable && onEditReusableAmount != null) {
+                        // The amount itself shows large above.
+                        DetailChip(
+                            title = if (amountLabel == null) "Set an amount" else "Change amount",
+                            onClick = onEditReusableAmount,
+                            trailingIcon = Icons.Outlined.Edit,
+                            enabled = !creating,
                         )
                     }
-                    // The address as text, in the standard 8…6 cut, so it can be
-                    // checked against the sender's screen; tapping copies it.
-                    InspectorRow(
-                        label = "Address",
-                        value = TransactionDisplay.middleTruncated(quote.request),
-                        valueMonospaced = true,
-                        enabled = !creating,
-                        onClick = {
-                            onCopy()
-                            confirmationToastController?.show("Copied Bitcoin address")
-                        },
-                        trailingIcon = Icons.Outlined.ContentCopy,
-                    )
-                }
-                if (mintName != null) {
-                    InspectorRow(label = "Mint", value = mintName)
-                }
-                // With nothing set, an editable Description or Amount is the
-                // action that sets it, as on the Cashu Request page.
-                if (isReusable && onEditReusableDescription != null) {
-                    InspectorRow(
-                        label = "Description",
-                        value = descriptionLabel ?: "None",
-                        editable = true,
-                        enabled = !creating,
-                        onClick = onEditReusableDescription,
-                        unsetAction = AddDescriptionAction.takeIf { descriptionLabel.isNullOrBlank() },
-                    )
-                } else if (!descriptionLabel.isNullOrBlank()) {
-                    DescriptionDetailRow(descriptionLabel)
-                }
-                if (isReusable) {
-                    InspectorRow(
-                        label = "Amount",
-                        value = amountLabel ?: "Any",
-                        valueMonospaced = amountLabel != null,
-                        editable = onEditReusableAmount != null,
-                        enabled = !creating,
-                        onClick = onEditReusableAmount,
-                        unsetAction = SetAmountAction.takeIf { amountLabel == null },
-                    )
-                    if (receivedAmountLabel != null) {
-                        InspectorRow(label = "Total received", value = receivedAmountLabel,
-                            valueMonospaced = true)
+                    if (isReusable && onEditReusableDescription != null) {
+                        DetailChip(
+                            title = if (descriptionLabel.isNullOrBlank()) "Add a description" else "Edit description",
+                            onClick = onEditReusableDescription,
+                            trailingIcon = Icons.Outlined.Edit,
+                            enabled = !creating,
+                        )
                     }
-                }
-                if (onOpenExplorer != null) {
-                    ExplorerLinkRow(label = explorerLabel, onClick = onOpenExplorer)
-                }
-                if (onDetails != null) {
-                    com.cashu.me.ui.components.DisclosureRow(
-                        label = "Details",
-                        onClick = onDetails,
-                        modifier = Modifier.testTag(UiTestTags.HistoryTransactionDetails),
-                    )
-                }
-            }
+                    if (explorerUrl != null) ExplorerChip(explorerUrl, spokenTitle = explorerLabel)
+                    if (onDetails != null) DetailsChip(onClick = onDetails)
+                },
+                // The sheet fits its content, so the chips keep off the button.
+                modifier = if (asPage) Modifier else Modifier.padding(bottom = CashuTheme.spacing.snug),
+            )
         }
         Column(
             modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
@@ -1842,6 +1786,60 @@ private fun DisplayFace(
         }
         if (asPage) Spacer(Modifier.height(CashuTheme.spacing.comfortable))
         Spacer(Modifier.navigationBarsPadding())
+    }
+}
+
+/**
+ * Where the money goes and what it is for, in lines; what can be changed or
+ * opened sits on [chips] under them. iOS: `ReceiveLightningView.requestFacts`.
+ */
+@Composable
+private fun RequestFacts(
+    address: String?,
+    mintName: String?,
+    description: String?,
+    received: String?,
+    chips: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shownDescription = rememberLastNonNull(description).orEmpty()
+    val shownReceived = rememberLastNonNull(received).orEmpty()
+    Column(modifier = modifier.fillMaxWidth()) {
+        DetailLines {
+            address?.let {
+                val short = TransactionDisplay.middleTruncated(it)
+                DetailLine(short, spoken = "Address, $short")
+            }
+            mintName?.let { DetailLine("To $it") }
+            QuietReveal(visible = description != null, modifier = Modifier.detailQuoteLine()) {
+                DetailQuote(shownDescription)
+            }
+            QuietReveal(visible = received != null) { DetailLine(shownReceived) }
+        }
+        // With the touch room over the chips this is 20 dp to their faces.
+        DetailChips(topGap = CashuTheme.spacing.comfortable, content = chips)
+    }
+}
+
+/** iOS: a red cross and red words, the same clock's two states. */
+@Composable
+private fun ExpiredCaption() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.tight),
+        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Cancel,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(CashuTheme.spacing.comfortable),
+        )
+        Text(
+            text = "Expired",
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.error,
+        )
     }
 }
 
@@ -1944,9 +1942,9 @@ private fun MintQuoteSettlementStatus(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            // Repeated failures: the status line itself retries, with the same
-            // trailing glyph the on-chain Status row uses (iOS parity). The tap
-            // area is a full 48dp tall, not just the line of text.
+            // Repeated failures: the status line itself retries, and its
+            // trailing glyph says so (iOS parity). The tap area is a full 48dp
+            // tall, not just the line of text.
             // Leaving under "Adding to wallet…", it takes no second tap: the
             // retry it would start again is the one already running.
             MintQuoteSettlementState.NeedsAttention -> Box(
@@ -1991,87 +1989,6 @@ private fun MintQuoteSettlementStatus(
     }
 }
 
-/**
- * The on-chain sheet's Status row: always mounted, one line, and only its
- * value changes — so a deposit's progress never moves the rows below it or
- * resizes the QR. Each change is announced once (iOS `OnchainDepositStatusRow`
- * parity; DESIGN.md → On-chain receive status).
- */
-@Composable
-internal fun OnchainDepositStatusRow(
-    status: OnchainDepositStatus,
-    useBitcoinSymbol: Boolean,
-    // Offered only once retries need attention: the row gains a trailing
-    // retry glyph and becomes the button, like the Address row's copy glyph.
-    onRetry: (() -> Unit)? = null,
-) {
-    val formatter = remember { AmountFormatter() }
-    val value = status.sheetValue { formatter.satsParts(it, useBitcoinSymbol) }
-    val retry = onRetry.takeIf { status.needsAttention }
-    val stacked = LocalDensity.current.fontScale > 1.3f
-    val rowStyle = MaterialTheme.typography.bodyMedium
-    // In a DetailRowGroup it takes the group's measures, as the shared rows do.
-    val grouped = LocalInDetailRowGroup.current
-    Column(
-        modifier = Modifier
-            .then(if (grouped) Modifier.fillMaxWidth() else Modifier.paymentDetailWidth())
-            .testTag(UiTestTags.ReceiveOnchainStatus)
-            // Always the interactive height, so becoming a button never moves a row.
-            .heightIn(min = 48.dp)
-            .clearAndSetSemantics {
-                contentDescription = "Status, ${value.spoken}"
-                liveRegion = LiveRegionMode.Polite
-                if (retry != null) {
-                    role = Role.Button
-                    onClick(label = "Retry now") { retry(); true }
-                }
-            }
-            .then(if (retry != null) Modifier.clickable(onClick = retry) else Modifier)
-            .padding(
-                horizontal = CashuTheme.spacing.comfortable,
-                vertical = if (grouped) CashuTheme.spacing.default else CashuTheme.spacing.snug,
-            ),
-        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterVertically),
-    ) {
-        val label: @Composable () -> Unit = {
-            Text("Status", style = rowStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        val statusValue: @Composable (Modifier) -> Unit = { modifier ->
-            Crossfade(
-                targetState = withRetryGlyph(value.text, retry = retry != null),
-                animationSpec = tween(200),
-                label = "onchain-status",
-                modifier = modifier,
-            ) {
-                Text(
-                    text = it,
-                    inlineContent = retryGlyphInline(),
-                    style = rowStyle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = if (stacked) Int.MAX_VALUE else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = if (stacked) TextAlign.Start else TextAlign.End,
-                )
-            }
-        }
-        if (stacked) {
-            label()
-            statusValue(Modifier.fillMaxWidth())
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
-            ) {
-                label()
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    statusValue(Modifier)
-                }
-            }
-        }
-    }
-}
-
 private const val RetryGlyphId = "retry"
 
 /**
@@ -2097,9 +2014,6 @@ private fun retryGlyphInline(): Map<String, InlineTextContent> {
         },
     )
 }
-
-/** The reusable invoice's Description row, while it can be changed and none is set. */
-private const val AddDescriptionAction = "Add a description"
 
 /** Amount-only edit sheet for a reusable BOLT12 offer (iOS
  *  `CashuRequestAmountPickerSheet` parity). Empty pad → "Any". */
@@ -2362,8 +2276,8 @@ private fun ExpiryCaption(expirySeconds: Long?, nowSeconds: Long) {
     }
 }
 
-/** Success-row data lifted out of the paid quote so the terminal renders even
- *  after the sheet body crossfades away. */
+/** What the paid quote's receipt says, lifted out of the quote so the terminal
+ *  renders even after the sheet body crossfades away. */
 private data class ReceiveSuccessInfo(
     val amountLabel: String?,
     val mintName: String?,
@@ -2382,17 +2296,9 @@ private fun ReceiveSuccessTerminal(
     PaymentStatusScreen(
         phase = PaymentStatusPhase.Success,
         title = "Payment received",
+        facts = PaymentStatusFacts(amount = info.amountLabel, to = info.mintName),
         onDone = onDone,
         modifier = modifier,
-        successAmount = info.amountLabel,
-        rows = {
-            if (info.method != PaymentMethodKind.Bolt11 && info.mintName != null) {
-                InspectorRow(
-                    label = "Mint",
-                    value = info.mintName,
-                )
-            }
-        },
     )
 }
 

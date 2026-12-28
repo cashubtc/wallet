@@ -94,7 +94,7 @@ struct TransactionTechnicalDetails: Equatable {
             ]
             if let request = (mintQuote?.request ?? meltQuote?.request ?? transaction.invoice)
                 .flatMap({ $0.isEmpty ? nil : $0 }) {
-                rows.append(Self.reference("Request", request))
+                rows.append(Self.reference(Self.requestLabel(transaction.kind), request))
             }
             if let mintQuote {
                 rows += Self.mintQuoteRows(mintQuote, unit: unit, useBitcoinSymbol: useBitcoinSymbol)
@@ -157,11 +157,12 @@ struct TransactionTechnicalDetails: Equatable {
         for (index, mint) in request.mints.enumerated() {
             rows.append(Row(label: request.mints.count == 1 ? "Mint" : "Mint \(index + 1)", value: mint, fullValue: mint, isCopyable: true))
         }
-        if request.quoteId == nil { rows.append(Self.reference("Request", request.encoded)) }
+        let requestLabel = request.rail == .onchain ? "Address" : "Request"
+        if request.quoteId == nil { rows.append(Self.reference(requestLabel, request.encoded)) }
         var sections = [Section(title: "Request", rows: rows)]
         if let quoteID = request.quoteId {
             var quoteRows = [Self.reference("Quote ID", quoteID), Self.plain("Type", "Mint quote"),
-                             Self.reference("Request", mintQuote?.request ?? request.encoded)]
+                             Self.reference(requestLabel, mintQuote?.request ?? request.encoded)]
             if let mintQuote { quoteRows += Self.mintQuoteRows(mintQuote, unit: request.unit, useBitcoinSymbol: useBitcoinSymbol) }
             sections.append(Section(title: "Quote", rows: quoteRows))
         }
@@ -189,6 +190,8 @@ struct TransactionTechnicalDetails: Equatable {
     static func copyConfirmation(for label: String) -> String {
         switch label {
         case "ID": return "Copied ID"
+        case "Address": return "Copied Bitcoin address"
+        case "Hash": return "Copied description hash"
         case "Mint": return "Copied mint URL"
         case "Payment Proof": return "Copied payment proof"
         default: return "Copied \(label.prefix(1).lowercased())\(label.dropFirst())"
@@ -221,10 +224,24 @@ struct TransactionTechnicalDetails: Equatable {
             // A URL stays legible; the row wraps instead of cutting it 8…6.
             rows.append(Row(label: "Mint", value: mintUrl, fullValue: mintUrl, isCopyable: true))
         }
+        // Older rows have no quote to carry what was paid. Ecash's token is
+        // money, so it never shows here.
+        if transaction.quoteId == nil, transaction.kind != .ecash,
+           let request = transaction.invoice, !request.isEmpty {
+            rows.append(reference(requestLabel(transaction.kind), request))
+        }
+        if let hash = transaction.descriptionHash {
+            rows.append(reference("Hash", hash))
+        }
         if let sagaId = transaction.sagaId, !sagaId.isEmpty {
             rows.append(reference("Saga ID", sagaId))
         }
         return rows
+    }
+
+    /// What was paid: an address reads as one, anything else is a request.
+    private static func requestLabel(_ kind: WalletTransaction.TransactionKind) -> String {
+        kind == .onchain ? "Address" : "Request"
     }
 
     static func methodLabel(_ transaction: WalletTransaction, quoteMethod: PaymentMethodKind? = nil) -> String {

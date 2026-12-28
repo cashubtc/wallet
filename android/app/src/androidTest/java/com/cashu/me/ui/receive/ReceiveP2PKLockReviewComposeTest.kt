@@ -1,14 +1,14 @@
 package com.cashu.me.ui.receive
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Models.TokenInfo
 import com.cashu.me.ui.setCashuContent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -20,7 +20,7 @@ class ReceiveP2PKLockReviewComposeTest {
     val compose = createComposeRule()
 
     @Test
-    fun heldKeyShowsRecipientAndClaimableStatus() {
+    fun aLockToAHeldKeySaysItIsYours() {
         val state = p2pkLockState(P2PK_TOKEN) { targets ->
             targets == listOf(P2PK_TARGET)
         }
@@ -29,41 +29,25 @@ class ReceiveP2PKLockReviewComposeTest {
         assertTrue(locked.claimable)
         setLockContent(locked)
 
-        compose.onNodeWithText("Locked to").assertIsDisplayed()
-        compose.onNodeWithText(P2PK_TARGET_LABEL).assertIsDisplayed()
-        compose.onNodeWithText("Status").assertIsDisplayed()
-        compose.onNodeWithText("Claimable, your key").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Locked to your key").assertIsDisplayed()
+        assertNull(locked.presentation()?.note)
     }
 
     @Test
-    fun unheldKeyShowsSameRecipientAndUnclaimableStatus() {
+    fun aLockToAnotherKeyNamesItAndSaysWhyItCannotBeClaimed() {
         val state = p2pkLockState(P2PK_TOKEN) { false }
         val locked = state as P2PKLockState.Locked
         assertEquals(listOf(P2PK_TARGET), locked.targets)
         assertFalse(locked.claimable)
         setLockContent(locked)
 
-        compose.onNodeWithText("Locked to").assertIsDisplayed()
-        compose.onNodeWithText(P2PK_TARGET_LABEL).assertIsDisplayed()
-        compose.onNodeWithText("Status").assertIsDisplayed()
-        compose.onNodeWithText("Unclaimable, key unavailable").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Locked to $P2PK_TARGET_LABEL").assertIsDisplayed()
+        assertNotNull(locked.presentation()?.note)
     }
 
     private fun setLockContent(lock: P2PKLockState.Locked) {
         compose.setCashuContent {
-            TokenInspectorRows(
-                info = TokenInfo(
-                    amount = 1,
-                    mint = "https://mint.example",
-                    unit = "sat",
-                    memo = null,
-                    proofCount = 1,
-                ),
-                fee = 0,
-                p2pkLock = lock,
-                formatter = AmountFormatter(),
-                useBitcoinSymbol = false,
-            )
+            TokenReviewLines(mintName = "mint.example", memo = null, p2pkLock = lock)
         }
     }
 

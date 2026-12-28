@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * Notes after a screen's detail rows ([DetailNotes]): no glyph, so the words
+ * Notes after what a screen says ([DetailNotes]): no glyph, so the words
  * carry the tier, and TalkBack hears it first (iOS `DetailNotesTests`).
  */
 class DetailNotesTest {
@@ -29,7 +29,7 @@ class DetailNotesTest {
     }
 
     @Test
-    fun `information and success wear the rows' own ink`() {
+    fun `information and success wear the plain ink`() {
         for (severity in listOf(NoticeSeverity.Info, NoticeSeverity.Success)) {
             assertEquals(DetailNoteInk.Primary, detailNoteTitleInk(severity))
             assertEquals(DetailNoteInk.Secondary, detailNoteTextInk(severity, hasTitle = true))
@@ -55,8 +55,8 @@ class DetailNotesTest {
     }
 
     @Test
-    fun `the notes sit under the rows' box like a section footer`() {
-        assertEquals(8.dp, DetailNotesTopGap)
+    fun `the notes stand a paragraph apart from the lines, and from each other`() {
+        assertEquals(16.dp, DetailNotesTopGap)
         assertEquals(0.dp, detailNoteGap(0))
         assertEquals(12.dp, detailNoteGap(1))
         assertEquals(12.dp, detailNoteGap(2))

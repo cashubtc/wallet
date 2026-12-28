@@ -85,14 +85,13 @@ struct NearbyCatalogView: View {
                         ),
                         fallbackName: "Bright Falcon"
                     )!
-                    VStack(spacing: 12) {
-                        NearbyReceiveRadar(model: model, permissionDenied: false, onPermissionAction: {})
-                        if !model.isSetup {
-                            DetailRowGroup {
-                                NearbyReceiveRow(model: model, onWillEditName: {}, onRename: { _ in })
-                            }
-                        }
-                    }
+                    NearbyReceiveRadar(
+                        model: model,
+                        permissionDenied: false,
+                        onPermissionAction: {},
+                        onWillEditName: {},
+                        onRename: { _ in }
+                    )
                 }
                 .padding(16)
             }

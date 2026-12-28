@@ -45,8 +45,7 @@ class ReceiveActualFeeComposeTest {
         }
 
         compose.onNodeWithContentDescription("Amount: 93 sat", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Fee").assertIsDisplayed()
-        compose.onNodeWithText("7 sat").assertIsDisplayed()
-        compose.onNodeWithText("3 sat").assertDoesNotExist()
+        compose.onNodeWithText("To mint.example.com, 7 sat fee").assertIsDisplayed()
+        compose.onNodeWithText("3 sat", substring = true).assertDoesNotExist()
     }
 }

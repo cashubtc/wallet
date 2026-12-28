@@ -1,8 +1,14 @@
 package com.cashu.me.ui.send
 
 import android.content.ClipboardManager
+import com.cashu.me.ui.components.DetailFee
+import com.cashu.me.ui.components.DetailLine
+import com.cashu.me.ui.components.DetailLines
+import com.cashu.me.ui.components.DetailNote
+import com.cashu.me.ui.components.DetailNotes
+import com.cashu.me.ui.components.PaymentStatusFacts
+import com.cashu.me.ui.components.detailNote
 import com.cashu.me.ui.components.inertWhileLeaving
-import com.cashu.me.ui.components.PendingTokenClaimNotice
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -88,6 +94,7 @@ import com.cashu.me.Core.Wallet.isInsufficientBalance
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.WalletManager
+import com.cashu.me.Core.formatMintUnitAmount
 import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.Core.runPendingTokenClaimCheck
 import com.cashu.me.Models.SendTokenResult
@@ -526,7 +533,9 @@ fun SendEcashScreen(
                     result = current.result,
                     mintUrl = current.mintUrl,
                     mintName = com.cashu.me.Core.mintDisplayName(current.mintUrl, walletState.mints),
-                    unit = current.unit,
+                    fee = current.result.fee.takeIf { it > 0 }?.let {
+                        formatter.formatMintUnitAmount(it, current.unit, settings.useBitcoinSymbol)
+                    },
                     pollingEnabled = settings.checkSentTokens,
                     amountPresentation = paymentConfirmationAmountPresentation(
                         amount = current.amount,
@@ -538,17 +547,6 @@ fun SendEcashScreen(
                         useBitcoinSymbol = settings.useBitcoinSymbol,
                         formatter = formatter,
                     ),
-                    fiatLabel = if (current.unit.equals("sat", ignoreCase = true) &&
-                        settings.showFiatBalance && priceState.btcPrice > 0
-                    ) {
-                        formatter.formatFiat(
-                            current.amount,
-                            priceState.btcPrice,
-                            priceState.currencyCode,
-                        )
-                    } else {
-                        null
-                    },
                     onDone = onClose,
                 )
 
@@ -975,12 +973,18 @@ private fun GeneratedFace(
     result: SendTokenResult,
     mintUrl: String,
     mintName: String,
-    unit: String,
+    // The sender's own, null unless the send needed a change swap. What the
+    // receiver pays to redeem the token is shown on their side.
+    fee: String?,
     pollingEnabled: Boolean,
     amountPresentation: PaymentConfirmationAmountPresentation,
-    fiatLabel: String?,
     onDone: () -> Unit,
 ) {
+    val facts = PaymentStatusFacts(
+        amount = amountPresentation.primary,
+        from = mintName,
+        fee = fee?.let { DetailFee.Amount(it, isNetwork = false) },
+    )
     val copyAction = rememberCopyAction()
     val scope = rememberCoroutineScope()
     var claimState: ClaimState by remember(result.token) { mutableStateOf(ClaimState.Pending) }
@@ -1016,38 +1020,19 @@ private fun GeneratedFace(
     }
 
     // Claimed resolves to the shared full-screen terminal (iOS parity), with
-    // the same Amount/Fee/Mint facts shown while the token is pending. The QR
-    // face fades into it instead of hard-cutting.
+    // the same facts shown while the token is pending. The QR face fades into
+    // it instead of hard-cutting.
     AnimatedContent(
         targetState = claimState == ClaimState.Claimed,
         transitionSpec = { statusSwap() },
         label = "send-ecash-claimed-terminal",
     ) { claimed ->
         if (claimed) {
-            val receipt = buildSendEcashReceiptDetails(
-                amountLabel = amountPresentation.primary,
-                fee = result.fee,
-                unit = unit,
-                mintUrl = mintUrl,
-            )
-            com.cashu.me.ui.components.PaymentStatusScreen(
-                phase = com.cashu.me.ui.components.PaymentStatusPhase.Success,
+            PaymentStatusScreen(
+                phase = PaymentStatusPhase.Success,
                 title = "Claimed",
-                successAmount = amountPresentation.primary,
+                facts = facts,
                 onDone = onDone,
-                rows = {
-                    receipt.fee?.let { feeLabel ->
-                        com.cashu.me.ui.components.InspectorRow(
-                            label = "Fee",
-                            value = feeLabel,
-                            valueMonospaced = true,
-                        )
-                    }
-                    com.cashu.me.ui.components.InspectorRow(
-                        label = "Mint",
-                        value = mintName,
-                    )
-                },
             )
         } else {
 
@@ -1055,76 +1040,16 @@ private fun GeneratedFace(
     // button outside it) and TransactionDetailScreen's Copy action. Fading
     // out under Claimed, its QR, Copy and Check Status take no taps.
     Column(modifier = Modifier.fillMaxSize().then(inertWhileLeaving())) {
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(
-                    horizontal = CashuTheme.spacing.comfortable,
-                    vertical = CashuTheme.spacing.comfortable,
-                ),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.loose),
-        ) {
-            QrCard(
-                content = result.token,
-                shareSubject = "Cashu token",
-                confirmationMessage = "Copied ecash token",
-            )
-            // The amount and its status line share one slot so "Checking…" can
-            // grow in and shrink away (with its own gap) when polling starts or
-            // gives up; removing it outright hopped the rows below up a line.
-            // Only for the automatic check: a manual check already shows its
-            // spinner in the Check Status button, and a second line here pushed
-            // the rows down, then gave way to the result notice, so they moved
-            // twice.
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                PaymentConfirmationAmount(presentation = amountPresentation, generatedReceipt = true)
-                AnimatedVisibility(
-                    visible = pollingEnabled && claimState == ClaimState.Checking,
-                    // The notes' reveal: it opens on the effects fade and
-                    // closes faster than it came, as a note after rows does.
-                    enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
-                        expandVertically(NoteRevealSpec),
-                    exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                        shrinkVertically(NoteDismissSpec),
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Spacer(Modifier.height(CashuTheme.spacing.loose))
-                        ClaimStatusRow(claimState = ClaimState.Checking)
-                    }
-                }
-            }
-            if (!pollingEnabled) {
-                PendingTokenClaimNotice(manualCheckResult)
-            }
-            // Detail rows: Fee -> Unit -> Fiat (sat-only) -> Mint (iOS order).
-            com.cashu.me.ui.components.DetailRowGroup {
-                formatSendEcashFee(result.fee, unit)?.let { feeLabel ->
-                    com.cashu.me.ui.components.InspectorRow(
-                        label = "Fee",
-                        value = feeLabel,
-                        valueMonospaced = true,
-                    )
-                }
-                com.cashu.me.ui.components.InspectorRow(
-                    label = "Unit",
-                    value = unit.uppercase(),
-                )
-                if (fiatLabel != null) {
-                    com.cashu.me.ui.components.InspectorRow(
-                        label = "Fiat",
-                        value = fiatLabel,
-                        valueMonospaced = true,
-                    )
-                }
-                com.cashu.me.ui.components.InspectorRow(
-                    label = "Mint",
-                    value = mintName,
-                )
-            }
-        }
+        SentTokenBody(
+            token = result.token,
+            amount = amountPresentation,
+            facts = facts,
+            // A manual check already shows its spinner in the Check Status
+            // button, and its answer comes as a note.
+            checking = pollingEnabled && claimState == ClaimState.Checking,
+            note = manualCheckResult.detailNote().takeIf { !pollingEnabled },
+            modifier = Modifier.weight(1f),
+        )
         Column(
             modifier = Modifier.padding(
                 start = CashuTheme.spacing.comfortable,
@@ -1178,6 +1103,56 @@ private fun GeneratedFace(
         }
         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
     }
+        }
+    }
+}
+
+/** The token's code, what it is worth, and where the check for a claim stands. */
+@Composable
+internal fun SentTokenBody(
+    token: String,
+    amount: PaymentConfirmationAmountPresentation,
+    facts: PaymentStatusFacts,
+    checking: Boolean,
+    note: DetailNote?,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(CashuTheme.spacing.comfortable),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.loose),
+    ) {
+        QrCard(
+            content = token,
+            shareSubject = "Cashu token",
+            confirmationMessage = "Copied ecash token",
+        )
+        // The amount, its lines and the check's status share one slot, so
+        // "Checking…" can grow in and shrink away with its own gap when
+        // polling starts or gives up.
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            PaymentConfirmationAmount(presentation = amount, generatedReceipt = true)
+            DetailLines(topGap = CashuTheme.spacing.snug) {
+                facts.lines(amountIsShown = true, failed = false).forEach { DetailLine(it) }
+            }
+            AnimatedVisibility(
+                visible = checking,
+                // The notes' reveal: it opens on the effects fade and
+                // closes faster than it came, as a note does.
+                enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()) +
+                    expandVertically(NoteRevealSpec),
+                exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                    shrinkVertically(NoteDismissSpec),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(CashuTheme.spacing.loose))
+                    ClaimStatusRow(claimState = ClaimState.Checking)
+                }
+            }
+            DetailNotes(listOfNotNull(note))
         }
     }
 }

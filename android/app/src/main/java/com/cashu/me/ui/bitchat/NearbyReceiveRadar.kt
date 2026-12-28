@@ -1,46 +1,37 @@
 package com.cashu.me.ui.bitchat
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import com.cashu.me.ui.components.morphBlur
+import androidx.compose.ui.unit.em
+import com.cashu.me.ui.components.ReachLine
+import com.cashu.me.ui.components.appendAction
 import com.cashu.me.ui.theme.CashuMotion
-import com.cashu.me.ui.theme.CashuTheme
-import com.cashu.me.ui.theme.fadeThrough
-import com.cashu.me.ui.theme.quietSizeSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
 import kotlin.math.cos
 import kotlin.math.pow
@@ -86,10 +77,13 @@ internal enum class NearbyRingsFace { Off, Visible, Connected }
  * its full size. Visible, a ring leaves you every 1.3 s; once a payer connects
  * they show as a dot on the outer ring, as the pay radar shows them, and their
  * name takes the line. While Bluetooth needs permission or is off (or
- * Location, on older Android) the rings are dim and still, and the rings and
- * the line are one button that fixes it ("Nearby is off. Allow Bluetooth").
- * The face changes in place, so the page never jumps. iOS draws the same
- * (`NearbyReceiveRadar`).
+ * Location, on older Android) the rings are dim and still.
+ *
+ * The rings and the line are one button wherever there is something to do:
+ * visible, it edits your name ("Visible nearby as Bright Falcon" and a
+ * pencil), and off, it fixes what is missing ("Nearby is off. Allow
+ * Bluetooth"). Once a payer has connected there is neither. The face changes
+ * in place, so the page never jumps. iOS draws the same (`NearbyReceiveRadar`).
  */
 @Composable
 internal fun NearbyReceiveRadar(
@@ -110,74 +104,64 @@ internal fun NearbyReceiveRadar(
         NearbyReceiveLook.LocationOff -> BitchatCopy.TurnOnLocationValue
         else -> BitchatCopy.AllowBluetoothValue
     }
-    val actionHint = when (look) {
-        NearbyReceiveLook.BluetoothOff -> BitchatCopy.TurnOnBluetooth
-        NearbyReceiveLook.LocationOff -> BitchatCopy.TurnOnLocation
+    val onClick: (() -> Unit)? = when (face) {
+        NearbyRingsFace.Off -> when (look) {
+            NearbyReceiveLook.NeedsPermission -> actions.onEnableBluetooth
+            else -> actions.onOpenBluetoothSettings
+        }
+        NearbyRingsFace.Visible -> actions.onEditName
+        NearbyRingsFace.Connected -> null
+    }
+    val onClickLabel = when {
+        !off -> BitchatCopy.EditNearbyName
+        look == NearbyReceiveLook.BluetoothOff -> BitchatCopy.TurnOnBluetooth
+        look == NearbyReceiveLook.LocationOff -> BitchatCopy.TurnOnLocation
         else -> BitchatCopy.AllowBluetooth
     }
-    val onFix = when (look) {
-        NearbyReceiveLook.NeedsPermission -> actions.onEnableBluetooth
-        else -> actions.onOpenBluetoothSettings
+    val tag = when (face) {
+        NearbyRingsFace.Off -> "bitchatNearbySetup"
+        NearbyRingsFace.Visible -> "bitchatEditName"
+        NearbyRingsFace.Connected -> "bitchatReceiveIndicator"
     }
     val ink = MaterialTheme.colorScheme.onSurface
     val line: AnnotatedString = when {
         off -> buildAnnotatedString {
             append(BitchatCopy.NearbyOff)
             append(" ")
-            withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)) {
-                append(actionLabel)
-            }
+            appendAction(actionLabel, ink)
         }
         connectedLine != null -> AnnotatedString(connectedLine)
         else -> buildAnnotatedString {
             append(BitchatCopy.VisibleNearbyAs)
             append(" ")
             withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) { append(name) }
+            // Part of the words, so it stays by the name when a long one wraps.
+            append('\u00A0')
+            appendInlineContent(PencilGlyph, alternateText = " ")
         }
     }
-    val lineStyle = MaterialTheme.typography.bodyMedium
-    // The rings are the line's height, growing with the text.
-    val ringsSize = with(LocalDensity.current) { lineStyle.lineHeight.toDp() }
-    val lineText: @Composable () -> Unit = {
-        AnimatedContent(
-            targetState = line,
-            // The old words are gone before the new ones can be read over them.
-            transitionSpec = { fadeThrough() using SizeTransform(clip = false) { _, _ -> quietSizeSpec() } },
-            label = "nearby-radar-line",
-        ) { text ->
-            Text(
-                text = text,
-                style = lineStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                // The app's text swaps blur as they go and come, so the two lines read as one.
-                modifier = morphBlur(exitSpec = tween(CashuMotion.SharedAxisOutMs)).then(
-                    if (connectedLine != null) Modifier.testTag("bitchatReceiveConnected") else Modifier,
-                ),
-            )
-        }
-    }
-    val holder = modifier
-        .fillMaxWidth()
-        .then(
-                if (off) {
-                    Modifier
-                        .clickable(onClickLabel = actionHint, role = Role.Button, onClick = onFix)
-                        .testTag("bitchatNearbySetup")
-                } else {
-                    Modifier
-                        .testTag("bitchatReceiveIndicator")
-                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-                },
-            )
-    Row(
-        modifier = holder.padding(bottom = CashuTheme.spacing.micro),
-        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        NearbyReceiveRings(face = face, modifier = Modifier.size(ringsSize))
-        lineText()
-    }
+    ReachLine(
+        line = line,
+        tag = tag,
+        modifier = modifier,
+        lineModifier = if (connectedLine != null) Modifier.testTag("bitchatReceiveConnected") else Modifier,
+        inlineContent = NearbyLineGlyphs,
+        onClickLabel = onClickLabel,
+        onClick = onClick,
+    ) { rings -> NearbyReceiveRings(face = face, modifier = rings) }
 }
+
+private const val PencilGlyph = "pencil"
+
+private val NearbyLineGlyphs = mapOf(
+    PencilGlyph to InlineTextContent(Placeholder(1.15.em, 1.15.em, PlaceholderVerticalAlign.TextCenter)) {
+        Icon(
+            imageVector = Icons.Outlined.Edit,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    },
+)
 
 /**
  * The receive side's radar: the pay radar's two hairline rings, small, with

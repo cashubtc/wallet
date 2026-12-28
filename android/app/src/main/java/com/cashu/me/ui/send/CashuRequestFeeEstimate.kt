@@ -1,5 +1,7 @@
 package com.cashu.me.ui.send
 
+import androidx.compose.runtime.Immutable
+import com.cashu.me.ui.components.DetailWords
 import kotlinx.coroutines.CancellationException
 
 internal data class CashuRequestFeeEstimateKey(
@@ -33,60 +35,44 @@ internal sealed interface CashuRequestFeeEstimate {
     ) : CashuRequestFeeEstimate
 }
 
-internal data class CashuRequestFeePresentation(
-    val value: String,
-    val loading: Boolean = false,
-    val valueMonospaced: Boolean = false,
-)
-
-internal fun CashuRequestFeeEstimate.presentation(
-    formatAmount: (Long) -> String,
-): CashuRequestFeePresentation =
-    when (this) {
-        is CashuRequestFeeEstimate.Loading -> CashuRequestFeePresentation(
-            value = "",
-            loading = true,
-            valueMonospaced = true,
-        )
-        is CashuRequestFeeEstimate.NoFee -> CashuRequestFeePresentation(value = "No fee")
-        is CashuRequestFeeEstimate.Amount -> CashuRequestFeePresentation(
-            value = formatAmount(sats),
-            valueMonospaced = true,
-        )
-        CashuRequestFeeEstimate.Unrequested,
-        is CashuRequestFeeEstimate.Unavailable -> CashuRequestFeePresentation(value = "Unavailable")
+/**
+ * The estimate as the fee a payment carries. A route that funds or adds a mint
+ * first pays a Lightning fee that is only known once the money has moved, so it
+ * says there will be one. Null while there is nothing to price.
+ */
+internal fun CashuRequestFeeEstimate.paymentFee(usesNetworkRoute: Boolean): SendPaymentFee? = when {
+    usesNetworkRoute -> SendPaymentFee.ToFollow
+    else -> when (this) {
+        CashuRequestFeeEstimate.Unrequested -> null
+        is CashuRequestFeeEstimate.Loading -> SendPaymentFee.Checking
+        is CashuRequestFeeEstimate.NoFee -> SendPaymentFee.Sats(0L, isNetwork = false)
+        is CashuRequestFeeEstimate.Amount -> SendPaymentFee.Sats(sats, isNetwork = false)
+        is CashuRequestFeeEstimate.Unavailable -> SendPaymentFee.Unavailable
     }
+}
 
 /**
- * Compact amount-entry presentation. Before an amount exists the row reserves
- * its slot with a dash; an acquire-and-pay route reports the honest network-fee
- * category because its Lightning reserve is not known until the quote exists.
+ * What a payment will cost, for the line right above the button that makes it
+ * ([com.cashu.me.ui.components.DetailCostLine]). No [text] when it costs
+ * nothing more than its amount, or when there is no amount yet.
  */
-internal fun CashuRequestFeeEstimate.amountEntryPresentation(
-    usesNetworkRoute: Boolean,
-    formatAmount: (Long) -> String,
-): CashuRequestFeePresentation =
-    when {
-        usesNetworkRoute -> CashuRequestFeePresentation(value = "Network fee")
-        this is CashuRequestFeeEstimate.Unrequested -> CashuRequestFeePresentation(value = "—")
-        else -> presentation(formatAmount)
-    }
+@Immutable
+internal data class PaymentCost(val text: String?, val isPending: Boolean = false)
 
-/**
- * The review's Fee row, or null for no row. A route that funds or adds a mint
- * first pays a Lightning fee whose reserve is only known once the transfer is
- * quoted, so it names that fee as iOS's review does, never "Unavailable".
- * While the estimate loads the row holds its skeleton, so an unknown fee never
- * reads as no fee. Only a fee known to be zero has no row: it closes once the
- * estimate says so.
- */
-internal fun CashuRequestFeeEstimate.reviewPresentation(
+/** The cost of paying [amountSats] to a Cashu Request, with a total once the fee is an amount. */
+internal fun CashuRequestFeeEstimate.cost(
     usesNetworkRoute: Boolean,
-    formatAmount: (Long) -> String,
-): CashuRequestFeePresentation? = when {
-    usesNetworkRoute -> CashuRequestFeePresentation(value = "Network fee")
-    this is CashuRequestFeeEstimate.NoFee -> null
-    else -> presentation(formatAmount)
+    amountSats: Long,
+    format: (Long) -> String,
+): PaymentCost {
+    val fee = paymentFee(usesNetworkRoute)
+    val total = (fee as? SendPaymentFee.Sats)?.let {
+        runCatching { Math.addExact(amountSats, it.amount) }.getOrNull()
+    }
+    return PaymentCost(
+        text = DetailWords.cost(fee?.words(format), total = total?.let(format)),
+        isPending = fee == SendPaymentFee.Checking,
+    )
 }
 
 internal suspend fun resolveCashuRequestFeeEstimate(

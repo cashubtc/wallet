@@ -306,7 +306,7 @@ object PaymentRequestDecoder {
      * with Lightning addresses whole (iOS parity). BOLT11, BOLT12 and bech32
      * addresses are case-insensitive and QR codes carry them uppercase, so they
      * show lowercase; case-sensitive formats (base58 addresses, Cashu requests)
-     * keep their case.
+     * keep their case. A `bitcoin:` link reads as the address it carries.
      */
     fun displayRequest(raw: String, result: PaymentRequestDecodeResult): String {
         val trimmed = raw.trim()
@@ -315,8 +315,9 @@ object PaymentRequestDecoder {
             is PaymentRequestDecodeResult.Bolt11,
             is PaymentRequestDecodeResult.Bolt12 -> middleTruncated(trimmed.lowercase())
             is PaymentRequestDecodeResult.Onchain -> {
-                val lowered = trimmed.lowercase()
-                middleTruncated(if (listOf("bc1", "tb1", "bcrt1").any { lowered.startsWith(it) }) lowered else trimmed)
+                val address = result.address.trim()
+                val lowered = address.lowercase()
+                middleTruncated(if (listOf("bc1", "tb1", "bcrt1").any { lowered.startsWith(it) }) lowered else address)
             }
             is PaymentRequestDecodeResult.CashuPaymentRequest,
             PaymentRequestDecodeResult.Unrecognized -> middleTruncated(trimmed)

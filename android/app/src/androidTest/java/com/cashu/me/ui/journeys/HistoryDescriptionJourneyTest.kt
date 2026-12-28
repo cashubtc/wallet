@@ -71,17 +71,19 @@ class HistoryDescriptionJourneyTest {
         preview.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         assertTrue("The visible preview must fit without scrolling",
             preview.fetchSemanticsNode().boundsInRoot.height >= layouts.single().size.height - 1)
-        val mintBounds = compose.onNodeWithText("Mint", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        val descriptionBounds = compose.onNodeWithText("Description", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        assertTrue("Description belongs immediately below Mint in the inspector",
+        val mintBounds = compose.onNodeWithText("to Nutshell UI Test Mint", substring = true, ignoreCase = true, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val descriptionBounds = preview.fetchSemanticsNode().boundsInRoot
+        assertTrue("The description follows the line that names the mint",
             descriptionBounds.top > mintBounds.bottom && descriptionBounds.top - mintBounds.bottom < 160)
         robot.tapText("Read more")
         compose.onAllNodesWithText(description, useUnmergedTree = true).onLast().assertIsDisplayed()
         // The reader is a page over the request; Back returns to it.
         robot.pressSystemBack()
-        robot.awaitText("Description").pressSystemBack()
+        robot.awaitTag("payment-description-preview").pressSystemBack()
             .tapText("Lightning paid")
-        compose.onNodeWithText("Outgoing coffee receipt", useUnmergedTree = true).assertIsDisplayed()
-        robot.awaitText("Description")
+        // Quoted on the receipt, and named for TalkBack.
+        robot.awaitTextScrolledTo("“Outgoing coffee receipt”")
+            .awaitDescription("Description: Outgoing coffee receipt")
     }
 }

@@ -241,7 +241,7 @@ struct UnifiedReceiveView: View {
         case .requestFailure(let message):
             NavigationStack {
                 PaymentStatusView(
-                    details: [],
+                    facts: .none,
                     phase: .failure(message: message),
                     failureTitle: "Couldn't Create Request",
                     onDone: { self.route = nil },

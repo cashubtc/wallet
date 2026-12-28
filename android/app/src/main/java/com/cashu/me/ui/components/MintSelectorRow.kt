@@ -278,6 +278,7 @@ private fun MintBalance(balanceText: String, modifier: Modifier = Modifier) {
 fun AmountEntryMintSelector(
     direction: MintSelectorDirection,
     mint: MintInfo,
+    modifier: Modifier = Modifier,
     balanceText: String? = null,
     onPickMint: (() -> Unit)? = null,
     onUseMax: (() -> Unit)? = null,
@@ -285,7 +286,7 @@ fun AmountEntryMintSelector(
     isFindingMax: Boolean = false,
 ) {
     val description = "${direction.label} ${mint.name}"
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             modifier = Modifier
                 .heightIn(min = MinimumTouchTarget)
@@ -308,7 +309,8 @@ fun AmountEntryMintSelector(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.weight(1f, fill = false),
+                // A name on two lines keeps some room around it too.
+                modifier = Modifier.weight(1f, fill = false).padding(vertical = CashuTheme.spacing.snug),
             )
             if (onPickMint != null) {
                 Icon(

@@ -2,7 +2,6 @@ package com.cashu.me.ui.history
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -10,7 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ArrowOutward
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
@@ -21,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.launch
@@ -34,18 +32,14 @@ import com.cashu.me.Core.WalletManager
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.components.ActivityDetailPage
 import com.cashu.me.ui.components.CashuModalBottomSheet
+import com.cashu.me.ui.components.DetailFactRow
+import com.cashu.me.ui.components.DetailOpenRow
+import com.cashu.me.ui.components.DetailRowSection
 import com.cashu.me.ui.components.scrollEndDivider
-import com.cashu.me.ui.components.DetailRowGroup
-import com.cashu.me.ui.components.DisclosureRow
-import com.cashu.me.ui.components.ExplorerLinkRow
-import com.cashu.me.ui.components.InspectorRow
-import com.cashu.me.ui.components.InspectorRowStyle
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
-import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.SheetHeader
-import com.cashu.me.ui.components.detailGroupWidth
-import com.cashu.me.ui.components.openInBrowser
+import com.cashu.me.ui.components.openExternal
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.components.rememberCopyAction
@@ -169,13 +163,15 @@ private fun TechnicalDetailsSheet(
                 .testTag(testTag)
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = CashuTheme.spacing.comfortable)
                 .padding(bottom = CashuTheme.spacing.section),
             verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
         ) {
-            SheetHeader(title = "Details")
+            SheetHeader(title = "Details", modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable))
             TechnicalDetailsSections(sections, explorerUrl, payments, onOpenPayment = { selectedPayment = it })
-            Column(verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default)) {
+            Column(
+                modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
+                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+            ) {
                 CopyAllButton(sections)
                 PrimaryButton(
                     "Done",
@@ -200,7 +196,7 @@ private fun TechnicalDetailsSheet(
  * under them. Back closes it, so the sheet's Done is not repeated here.
  */
 @Composable
-private fun TechnicalDetailsPage(
+internal fun TechnicalDetailsPage(
     sections: List<TechnicalDetailSection>,
     explorerUrl: String?,
     onBack: () -> Unit,
@@ -221,7 +217,6 @@ private fun TechnicalDetailsPage(
                 .padding(padding)
                 .scrollEndDivider(scroll, CashuTheme.colors.canvasDivider)
                 .verticalScroll(scroll)
-                .padding(horizontal = CashuTheme.spacing.comfortable)
                 .padding(top = CashuTheme.spacing.snug, bottom = CashuTheme.spacing.section),
             verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.section),
         ) {
@@ -243,8 +238,9 @@ private fun CopyAllButton(sections: List<TechnicalDetailSection>) {
     )
 }
 
+/** The rows bring the page's side margin, so nothing around them adds one. */
 @Composable
-private fun TechnicalDetailsSections(
+internal fun TechnicalDetailsSections(
     sections: List<TechnicalDetailSection>,
     explorerUrl: String?,
     payments: List<Pair<Int, WalletTransaction>>,
@@ -253,59 +249,43 @@ private fun TechnicalDetailsSections(
     val context = LocalContext.current
     val copyAction = rememberCopyAction()
     sections.forEachIndexed { index, section ->
-        // Each section's rows in one box, in the sheet's 16dp margins,
-        // its header's words lined up with the row text in it.
-        Column(modifier = Modifier.detailGroupWidth()) {
-            SectionHeader(
-                text = section.title,
-                contentPadding = SectionHeaderPadding,
-            )
-            DetailRowGroup {
-                section.rows.forEach { row ->
-                    InspectorRow(
-                        style = InspectorRowStyle.History,
-                        label = row.label,
-                        value = row.value,
-                        valueMonospaced = row.copyable && row.label != "Mint",
-                        onClick = if (row.copyable) {
-                            {
-                                copyAction.copy(
-                                    row.fullValue,
-                                    TransactionTechnicalDetails.copyConfirmation(row.label),
-                                    label = row.label,
-                                )
-                            }
-                        } else null,
-                        trailingIcon = if (row.copyable) Icons.Outlined.ContentCopy else null,
-                    )
-                }
-                if (index == sections.lastIndex && explorerUrl != null) {
-                    ExplorerLinkRow(
-                        onClick = { context.openInBrowser(explorerUrl) },
-                        style = InspectorRowStyle.History,
-                    )
-                }
+        DetailRowSection(title = section.title) {
+            section.rows.forEach { row ->
+                DetailFactRow(
+                    label = row.label,
+                    value = row.value,
+                    maxLines = if (row.label == "Mint") 2 else Int.MAX_VALUE,
+                    onClick = if (row.copyable) {
+                        {
+                            copyAction.copy(
+                                row.fullValue,
+                                TransactionTechnicalDetails.copyConfirmation(row.label),
+                                label = row.label,
+                            )
+                        }
+                    } else null,
+                )
+            }
+            // The receipt's explorer page, so Details reaches the same evidence.
+            if (index == sections.lastIndex && explorerUrl != null) {
+                DetailOpenRow(
+                    label = "View in block explorer",
+                    onClick = { context.openExternal(explorerUrl) },
+                    trailingIcon = Icons.Outlined.ArrowOutward,
+                    onClickLabel = "Open the block explorer in your browser",
+                )
             }
         }
     }
     if (payments.isNotEmpty()) {
-        Column(modifier = Modifier.detailGroupWidth()) {
-            SectionHeader(
-                text = "Payment details",
-                contentPadding = SectionHeaderPadding,
-            )
-            DetailRowGroup {
-                payments.forEach { (number, payment) ->
-                    DisclosureRow(
-                        label = "Payment $number",
-                        onClick = { onOpenPayment(payment) },
-                        modifier = Modifier.testTag("cashu.history.details.payment.${payment.id}"),
-                    )
-                }
+        DetailRowSection(title = "Payment details") {
+            payments.forEach { (number, payment) ->
+                DetailOpenRow(
+                    label = "Payment $number",
+                    onClick = { onOpenPayment(payment) },
+                    modifier = Modifier.testTag("cashu.history.details.payment.${payment.id}"),
+                )
             }
         }
     }
 }
-
-/** A section's header over its box: its words where the rows' words start. */
-private val SectionHeaderPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 8.dp)

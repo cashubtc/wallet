@@ -6,9 +6,6 @@ struct MintDetailView: View {
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The NUT code column grows with the text, so "NUT-04" never wraps.
-    @ScaledMetric(relativeTo: .caption) private var nutCodeWidth: CGFloat = 60
 
     let mint: MintInfo
 
@@ -22,14 +19,7 @@ struct MintDetailView: View {
     @State private var refreshID = UUID()
 
     @State private var showRemoveConfirmation = false
-    @State private var nutsExpanded = false
-    @State private var aboutExpanded = false
-    /// Whether the long description runs past its three lines, measured
-    /// rather than guessed from its length: a short text over several lines,
-    /// or any text at a large size, is cut too.
-    @State private var aboutIsClamped = false
-    @State private var aboutClampedHeight: CGFloat = 0
-    @State private var aboutFullHeight: CGFloat = 0
+    @State private var showTechnicalDetails = false
     @State private var showNavTitle = false
     @State private var isSettingDefault = false
     @State private var isRemovingMint = false
@@ -42,15 +32,15 @@ struct MintDetailView: View {
     private var cdkInfo: Cdk.MintInfo? { infoLoader.info }
     private var isLoading: Bool { infoLoader.isLoading }
     private var showsConnectionRecovery: Bool { infoLoader.errorMessage != nil }
-    /// Nothing saved and the first fetch still running: the sections every
-    /// mint has (Capabilities, and Software under Details) hold their usual
-    /// size, unseen, so the buttons below don't drop when the answer lands.
-    /// Contact can't: how many rows it has isn't known until then.
+    /// Nothing saved and the first fetch still running: the line every mint
+    /// has (its software) holds its place, unseen, so the buttons below don't
+    /// drop when the answer lands. Contacts can't: how many there are isn't
+    /// known until then.
     private var showsPlaceholders: Bool {
-        cdkInfo == nil && (infoLoader.connection == .checking || infoLoader.connection == .notChecked)
+        cdkInfo == nil && isCheckingConnection
     }
 
-    /// The mint's non-sat units (sat is shown by `balanceRow`).
+    /// The mint's non-sat units (sat is the balance shown large).
     private var nonSatUnits: [String] {
         Set(liveMint.units + storedUnits).filter { $0.lowercased() != "sat" }.sorted()
     }
@@ -70,24 +60,16 @@ struct MintDetailView: View {
                     .padding(.top, 8)
                     .padding(.bottom, 24)
 
-                // Identity stats — available immediately from local mint data.
-                VStack(spacing: 0) {
-                    balanceRow
-                    // Per-unit balances for a multi-unit mint (e.g. a minted €5).
-                    ForEach(nonSatUnits, id: \.self) { unit in
-                        unitBalanceRow(unit)
-                    }
-                    connectionRow
-                }
-                .padding(.bottom, 24)
+                // Available immediately from local mint data.
+                balance
+                    .padding(.bottom, 24)
 
                 // Saved metadata remains visible during initial loading and retries.
-                aboutSection
+                about
+                chips
+                    .padding(.top, DetailLineMetrics.chipsGap)
+                    .padding(.bottom, 24)
                 motdSection
-                capabilitiesSection
-                paymentMethodsSection
-                contactSection
-                detailsSection
 
                 footerNote
 
@@ -116,6 +98,14 @@ struct MintDetailView: View {
                 }
                 .accessibilityLabel("Share mint")
             }
+        }
+        .navigationDestination(isPresented: $showTechnicalDetails) {
+            MintTechnicalDetailsView(
+                mint: liveMint,
+                info: cdkInfo,
+                receiveMethods: receiveMethods,
+                sendMethods: sendMethods
+            )
         }
         .task(id: refreshID) { await loadMintInfo() }
         .task { await loadUnitBalances() }
@@ -210,102 +200,59 @@ struct MintDetailView: View {
         .accessibilityLabel("Copy mint URL")
     }
 
-    // MARK: - Identity stats
+    // MARK: - Balance
 
-    /// Label and amount share a line while both fit whole; otherwise the
-    /// amount drops under the label, as the Connection row does. An amount is
-    /// never split across lines.
-    private var balanceRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline) {
-                Label("Balance", systemImage: "bitcoinsign")
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-                Spacer(minLength: 12)
-                balanceAmounts(alignment: .trailing, fitted: false)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Balance", systemImage: "bitcoinsign")
-                    .foregroundStyle(.secondary)
-                balanceAmounts(alignment: .leading, fitted: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.body)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 14)
-    }
-
-    /// `fitted`: on a line of its own an amount that still outruns the width
-    /// scales down rather than being cut, as a stacked History row's does.
-    private func balanceAmounts(alignment: HorizontalAlignment, fitted: Bool) -> some View {
-        VStack(alignment: alignment, spacing: 2) {
-            Text(AmountFormatter.sats(liveMint.balance, useBitcoinSymbol: settings.useBitcoinSymbol))
-                .monospacedDigit()
-                .modifier(WholeAmountLine(fitted: fitted))
+    /// The mint's balance as the page's one figure, with its fiat worth, then
+    /// any money held here in another unit.
+    private var balance: some View {
+        VStack(spacing: AmountPairMetrics.spacing) {
+            AmountLockup(
+                parts: AmountFormatter.satsParts(liveMint.balance, useBitcoinSymbol: settings.useBitcoinSymbol),
+                role: .amountCompact,
+                value: Double(liveMint.balance),
+                accessibilityPrefix: "Balance"
+            )
             if showFiat, let fiatBalance = priceService.formatSatsAsFiat(liveMint.balance) {
-                Text(fiatBalance)
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .modifier(WholeAmountLine(fitted: fitted))
+                otherBalance(fiatBalance)
+            }
+            ForEach(nonSatUnits.filter { (unitBalances[$0] ?? 0) > 0 }, id: \.self) { unit in
+                otherBalance("and " + CurrencyAmount(
+                    value: unitBalances[unit] ?? 0,
+                    currency: CurrencyRegistry.currency(forMintUnit: unit)
+                ).formatted())
             }
         }
     }
 
-    /// One extra unit's balance, laid out like the main Balance row: beside
-    /// its label while both fit whole, under it otherwise, so neither the
-    /// label nor the amount is ever broken mid-word.
-    private func unitBalanceRow(_ unit: String) -> some View {
-        let label = "Balance (\(unit.uppercased()))"
-        let amount = unitBalances[unit].map {
-            CurrencyAmount(value: $0, currency: CurrencyRegistry.currency(forMintUnit: unit)).formatted()
-        } ?? "…"
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline) {
-                Label(label, systemImage: "banknote")
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-                Spacer(minLength: 12)
-                Text(amount)
-                    .monospacedDigit()
-                    .modifier(WholeAmountLine(fitted: false))
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                Label(label, systemImage: "banknote")
-                    .foregroundStyle(.secondary)
-                Text(amount)
-                    .monospacedDigit()
-                    .modifier(WholeAmountLine(fitted: true))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.body)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 14)
+    private func otherBalance(_ text: String) -> some View {
+        Text(text)
+            .cashuText(.bodyEmphasis)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .modifier(WholeAmountLine(fitted: true))
     }
 
-    private var connectionRow: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    Label("Connection", systemImage: "network")
-                        .foregroundStyle(.secondary)
-                        .fixedSize()
-                    Spacer(minLength: 12)
-                    connectionStatus.fixedSize()
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Connection", systemImage: "network")
-                        .foregroundStyle(.secondary)
-                    connectionStatus
-                }
+    // MARK: - About
+
+    /// The mint in its own words, then whether it answers, how money gets in
+    /// and out, and what it runs.
+    private var about: some View {
+        DetailLines {
+            if let description {
+                DetailQuote(description.short, more: description.more)
             }
-            .font(.body)
-            .accessibilityElement(children: .combine)
+            DetailLine(
+                DetailWords.mint(connectionWords, receives: receiveMethods, pays: sendMethods),
+                isPending: isCheckingConnection
+            )
+            if let version = cdkInfo?.version {
+                DetailLine("Runs \(version.name) \(version.version).")
+            } else if showsPlaceholders {
+                DetailLine(" ")
+                    .hidden()
+                    .accessibilityHidden(true)
+            }
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 14)
         .onChange(of: infoLoader.connection) { _, connection in
             if connection == .offline {
                 AccessibilityNotification.Announcement(
@@ -317,26 +264,63 @@ struct MintDetailView: View {
         }
     }
 
-    @ViewBuilder
-    private var connectionStatus: some View {
+    /// The mint's short description, and the long one to read on when it has
+    /// both.
+    private var description: (short: String, more: String?)? {
+        let texts = [cdkInfo?.description ?? liveMint.description, cdkInfo?.descriptionLong]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard let first = texts.first else { return nil }
+        return (first, texts.count > 1 && texts[1] != first ? texts[1] : nil)
+    }
+
+    /// The page asks as soon as it opens, so "not checked" is only ever its
+    /// first frame.
+    private var isCheckingConnection: Bool {
+        infoLoader.connection == .checking || infoLoader.connection == .notChecked
+    }
+
+    /// About as long as each other, so the line keeps its height, and the page
+    /// below it holds still, when the answer lands and when Retry is tapped.
+    private var connectionWords: String {
         switch infoLoader.connection {
-        case .notChecked:
-            Text("Not checked").foregroundStyle(.secondary)
-        case .checking:
-            if showsConnectionRecovery {
-                Text("Refreshing").foregroundStyle(.secondary)
-            } else {
-                HStack(spacing: 8) {
-                    ProgressView().accessibilityHidden(true)
-                    Text("Checking…").foregroundStyle(.secondary)
-                }
-            }
-        case .online:
-            Text("Online").foregroundStyle(.primary)
-        case .offline:
-            Text("Unreachable").foregroundStyle(.secondary)
+        case .notChecked, .checking: "Checking…"
+        case .online: "Online."
+        case .offline: "Offline."
         }
     }
+
+    // MARK: - Chips
+
+    /// The ways to reach whoever runs the mint, its terms, and what only
+    /// support or a developer needs.
+    private var chips: some View {
+        DetailChips {
+            ForEach(Array((cdkInfo?.contact ?? []).enumerated()), id: \.offset) { _, contact in
+                contactChip(method: contact.method, info: contact.info)
+            }
+            if let tosUrl = cdkInfo?.tosUrl.flatMap({ URL(string: $0) }) {
+                DetailLinkChip(title: "Terms of Service", url: tosUrl)
+            }
+            DetailChip(title: "Technical details", symbol: "chevron.right") { showTechnicalDetails = true }
+        }
+    }
+
+    /// Opens what the phone can open (mail, a site, a profile); anything else,
+    /// such as a Nostr key, is copied.
+    @ViewBuilder
+    private func contactChip(method: String, info: String) -> some View {
+        let label = "\(method.capitalized), \(info)"
+        if let url = contactURL(method: method, info: info) {
+            DetailLinkChip(title: info, symbol: contactIcon(method), label: label, url: url)
+        } else {
+            DetailChip(title: info, symbol: "doc.on.doc", spokenTitle: label, hint: "Copies it to clipboard") {
+                Clipboard.copy(info, confirmation: "Copied contact")
+            }
+        }
+    }
+
+    // MARK: - Connection recovery
 
     /// "Couldn't refresh" and Retry. It sits under the action buttons, so
     /// arriving after a failed fetch it moves nothing on the page.
@@ -395,329 +379,23 @@ struct MintDetailView: View {
         }
     }
 
-    // MARK: - About / Message
+    // MARK: - Message
 
-    @ViewBuilder
-    private var aboutSection: some View {
-        let shortDesc = cdkInfo?.description ?? liveMint.description
-        let longDesc = cdkInfo?.descriptionLong
-        if (shortDesc?.isEmpty == false) || (longDesc?.isEmpty == false) {
-            section("About") {
-                VStack(alignment: .leading, spacing: 8) {
-                    if let shortDesc, !shortDesc.isEmpty {
-                        Text(shortDesc)
-                            .font(.body)
-                    }
-                    if let longDesc, !longDesc.isEmpty {
-                        Text(longDesc)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(aboutExpanded ? nil : 3)
-                            .background(alignment: .topLeading) {
-                                aboutClampProbe(longDesc)
-                            }
-                        if aboutIsClamped || aboutExpanded {
-                            Button(aboutExpanded ? "Show less" : "Read more") {
-                                withAnimation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade) {
-                                    aboutExpanded.toggle()
-                                }
-                            }
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
-            }
-        }
-    }
-
-    /// Lays the long description out at three lines and in full, unseen, at
-    /// the width it is given, and records whether the three lines cut it.
-    private func aboutClampProbe(_ text: String) -> some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .topLeading) {
-                Text(text).font(.body).lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { clamped in
-                        aboutClampedHeight = clamped
-                    }
-                Text(text).font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { full in
-                        aboutFullHeight = full
-                    }
-            }
-            .frame(width: proxy.size.width, alignment: .topLeading)
-        }
-        .hidden()
-        .accessibilityHidden(true)
-        .onChange(of: aboutFullHeight - aboutClampedHeight, initial: true) { _, overflow in
-            aboutIsClamped = overflow > 1
-        }
-    }
-
+    /// The mint's notice to its users: prose, so it reads as a paragraph.
     @ViewBuilder
     private var motdSection: some View {
         if let motd = cdkInfo?.motd, !motd.isEmpty {
-            section("Message from the mint") {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeader(title: "Message from the mint")
+                    .accessibilityAddTraits(.isHeader)
                 Text(motd)
                     .font(.body)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
             }
+            .padding(.horizontal, 4)
+            .padding(.bottom, 24)
         }
-    }
-
-    // MARK: - Capabilities
-
-    @ViewBuilder
-    private var capabilitiesSection: some View {
-        if let nuts = cdkInfo?.nuts {
-            section("Capabilities") {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(capabilityLines(nuts)) { capability in
-                        HStack(spacing: 12) {
-                            Image(systemName: capability.icon)
-                                .font(.body)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 24)
-                            Text(capability.text)
-                                .font(.body)
-                            Spacer()
-                        }
-                        .padding(.vertical, 10)
-                        .padding(.horizontal, 4)
-                    }
-
-                    nutDisclosure(nuts)
-                        .padding(.top, 4)
-                }
-            }
-        } else if showsPlaceholders {
-            section("Capabilities") {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 12) {
-                        Image(systemName: "lock.fill")
-                            .font(.body)
-                            .frame(width: 24)
-                        Text("Locked ecash (P2PK, HTLC)")
-                            .font(.body)
-                        Spacer()
-                    }
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, 4)
-
-                    HStack {
-                        Text("Technical details").font(.body)
-                        Spacer()
-                        Image(systemName: "chevron.right").font(.body)
-                    }
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 6)
-                    .padding(.top, 4)
-                }
-                .foregroundStyle(.secondary)
-            }
-            // Space held, nothing drawn: the section keeps its size and
-            // fills in when the answer lands.
-            .hidden()
-            .accessibilityHidden(true)
-        }
-    }
-
-    private func nutDisclosure(_ nuts: Cdk.Nuts) -> some View {
-        DisclosureGroup(
-            isExpanded: $nutsExpanded.animation(
-                reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade
-            )
-        ) {
-            VStack(spacing: 0) {
-                nutRow("NUT-04", "Mint", true)
-                nutRow("NUT-05", "Melt", true)
-                nutRow("NUT-07", "Token state check", nuts.nut07Supported)
-                nutRow("NUT-08", "Lightning fee return", nuts.nut08Supported)
-                nutRow("NUT-09", "Restore from seed", nuts.nut09Supported)
-                nutRow("NUT-10", "Spending conditions", nuts.nut10Supported)
-                nutRow("NUT-11", "P2PK locking", nuts.nut11Supported)
-                nutRow("NUT-12", "DLEQ proofs", nuts.nut12Supported)
-                nutRow("NUT-14", "HTLCs", nuts.nut14Supported)
-                nutRow("NUT-20", "WebSocket updates", nuts.nut20Supported)
-            }
-            .padding(.top, 4)
-        } label: {
-            Text("Technical details")
-                .font(.body)
-                .foregroundStyle(.secondary)
-        }
-        .tint(.secondary)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 6)
-    }
-
-    private func nutRow(_ code: String, _ label: String, _ supported: Bool) -> some View {
-        HStack(spacing: 10) {
-            Text(code)
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .frame(minWidth: nutCodeWidth, alignment: .leading)
-                .fixedSize()
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(supported ? .primary : .secondary)
-            Spacer()
-            Image(systemName: supported ? "checkmark" : "minus")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 7)
-    }
-
-    // MARK: - Payment methods
-
-    @ViewBuilder
-    private var paymentMethodsSection: some View {
-        if !receiveMethods.isEmpty || !sendMethods.isEmpty {
-            section("Payment methods") {
-                VStack(spacing: 0) {
-                    if !receiveMethods.isEmpty {
-                        paymentDirectionRow(icon: "arrow.down", label: "Receive", methods: receiveMethods)
-                    }
-                    if !sendMethods.isEmpty {
-                        paymentDirectionRow(icon: "arrow.up", label: "Send", methods: sendMethods)
-                    }
-                }
-            }
-        }
-    }
-
-    private func paymentDirectionRow(icon: String, label: String, methods: [PaymentMethodKind]) -> some View {
-        labelledValueRow(label: label, icon: icon) {
-            Text(methods.map(\.displayName).joined(separator: ", "))
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 14)
-    }
-
-    // MARK: - Contact
-
-    @ViewBuilder
-    private var contactSection: some View {
-        if let contacts = cdkInfo?.contact, !contacts.isEmpty {
-            section("Contact") {
-                VStack(spacing: 0) {
-                    ForEach(Array(contacts.enumerated()), id: \.offset) { index, contact in
-                        if let url = contactURL(method: contact.method, info: contact.info) {
-                            Link(destination: url) {
-                                contactRow(method: contact.method, info: contact.info, tappable: true)
-                            }
-                            .buttonStyle(.plain)
-                        } else {
-                            contactRow(method: contact.method, info: contact.info, tappable: false)
-                                .textSelection(.enabled)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func contactRow(method: String, info: String, tappable: Bool) -> some View {
-        labelledValueRow(label: method.capitalized, icon: contactIcon(method)) {
-            Text(info)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .foregroundStyle(tappable ? Color.accentColor : .primary)
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 14)
-        .contentShape(Rectangle())
-    }
-
-    // MARK: - Details (software / units / ToS)
-
-    @ViewBuilder
-    private var detailsSection: some View {
-        let version = cdkInfo?.version
-        let showUnits = !liveMint.units.isEmpty
-        let tosUrl = cdkInfo?.tosUrl.flatMap { URL(string: $0) }
-        if version != nil || showUnits || tosUrl != nil || showsPlaceholders {
-            section("Details") {
-                VStack(spacing: 0) {
-                    if let version {
-                        detailRow(icon: "shippingbox", label: "Software",
-                                  value: "\(version.name) \(version.version)")
-                    } else if showsPlaceholders {
-                        detailRow(icon: "shippingbox", label: "Software", value: "nutshell 0.00.0")
-                            .hidden()
-                            .accessibilityHidden(true)
-                    }
-                    if showUnits {
-                        detailRow(icon: "ruler",
-                                  label: liveMint.units.count > 1 ? "Units" : "Unit",
-                                  value: liveMint.units.joined(separator: ", ").uppercased())
-                    }
-                    if let tosUrl {
-                        Link(destination: tosUrl) {
-                            HStack {
-                                Label("Terms of Service", systemImage: "doc.text")
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Image(systemName: "arrow.up.right")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .font(.body)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 14)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-
-    private func detailRow(icon: String, label: String, value: String) -> some View {
-        labelledValueRow(label: label, icon: icon) {
-            Text(value)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-        }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 14)
-    }
-
-    /// A label and its value on one line while the value fits whole beside
-    /// the label; otherwise the value takes its own line under the label, as
-    /// the Connection and Balance rows do. At the largest text sizes the two
-    /// used to squeeze each other until neither could be read.
-    private func labelledValueRow<Value: View>(
-        label: String,
-        icon: String,
-        @ViewBuilder value: () -> Value
-    ) -> some View {
-        let value = value()
-        return ViewThatFits(in: .horizontal) {
-            HStack {
-                Label(label, systemImage: icon)
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-                Spacer(minLength: 12)
-                value.fixedSize()
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                Label(label, systemImage: icon)
-                    .foregroundStyle(.secondary)
-                value
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.body)
     }
 
     // MARK: - Footer + actions
@@ -726,7 +404,8 @@ struct MintDetailView: View {
         Text("Information reported by the mint.")
             .font(.caption)
             .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 4)
             .padding(.top, 4)
             .padding(.bottom, 20)
@@ -788,44 +467,7 @@ struct MintDetailView: View {
         }
     }
 
-    // MARK: - Section container
-
-    @ViewBuilder
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .cashuText(.overline)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
-                .padding(.bottom, 8)
-            content()
-        }
-        .padding(.bottom, 24)
-    }
-
-    // MARK: - Capability mapping
-
-    private struct Capability: Identifiable {
-        let icon: String
-        let text: String
-        var id: String { text }
-    }
-
-    private func capabilityLines(_ nuts: Cdk.Nuts) -> [Capability] {
-        var lines: [Capability] = []
-
-        // Rails (Lightning / On-chain) live once, in the Payment methods section;
-        // this section carries only the locking capability + Technical details.
-        var locks: [String] = []
-        if nuts.nut11Supported { locks.append("P2PK") }
-        if nuts.nut14Supported { locks.append("HTLC") }
-        if !locks.isEmpty {
-            lines.append(Capability(icon: "lock.fill", text: "Locked ecash (\(locks.joined(separator: ", ")))"))
-        }
-
-        return lines
-    }
+    // MARK: - Contacts
 
     private func contactIcon(_ method: String) -> String {
         switch method.lowercased() {

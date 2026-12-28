@@ -23,8 +23,8 @@ import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.Core.compatibleMintsForCashuPaymentRequest
 import com.cashu.me.Core.selectMintForCashuPaymentRequest
 import com.cashu.me.ui.components.AmountEntryMintSelector
-import com.cashu.me.ui.components.DetailRowGroup
-import com.cashu.me.ui.components.InspectorRow
+import com.cashu.me.ui.components.DetailLines
+import com.cashu.me.ui.components.DetailQuote
 import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.MintSelectorDirection
 import com.cashu.me.ui.components.SecondaryButton
@@ -32,6 +32,7 @@ import com.cashu.me.ui.components.TwoFaceScreen
 import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.send.AmountFace
 import com.cashu.me.ui.send.ConfirmCautionFace
+import com.cashu.me.ui.send.PayReviewAmountInset
 import com.cashu.me.ui.send.PayReviewScaffold
 import com.cashu.me.ui.send.PaymentConfirmationAmount
 import com.cashu.me.ui.send.UnifiedSendAmountEntry
@@ -54,10 +55,11 @@ private const val BackPreviewAlpha = 0.9f
 
 /**
  * Paying the receiver the Bluetooth session reached, on Send's own faces:
- * the pinned To row, then Send's amount keypad when the request leaves the
- * amount open, then Send's review with the Pay button pinned. A receiver
- * that was not remembered has already been checked with the emojis and
- * remembered by now, so the review has nothing more to ask.
+ * Send's amount keypad under a pinned To row when the request leaves the
+ * amount open, then Send's review, with the receiver at its top and the Pay
+ * button pinned. A receiver that was not remembered has already been checked
+ * with the emojis and remembered by now, so the review has nothing more to
+ * ask.
  */
 @Composable
 internal fun BitchatPayFace(
@@ -88,7 +90,6 @@ internal fun BitchatPayFace(
     val pickMint = { mintPickerOpen = true }.takeIf { compatible.size > 1 && !submitting }
 
     Column(modifier = modifier.fillMaxSize()) {
-        NearbyRecipient(offer = offer, modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable))
         TwoFaceScreen(
             targetState = if (block != null) null else draft.step,
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -101,8 +102,15 @@ internal fun BitchatPayFace(
                 alpha = 1f - (1f - BackPreviewAlpha) * progress
             }
             Column(modifier = lean.fillMaxSize()) {
+                // The keypad goes under Send's To row, which leaves it the most room.
+                if (step == NearbyPayStep.Amount) {
+                    NearbyRecipient(
+                        offer = offer,
+                        modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
+                    )
+                }
                 when (step) {
-                    null -> PayBlockedFace(block ?: NearbyPayBlock.NoAcceptedMint)
+                    null -> PayBlockedFace(offer, block ?: NearbyPayBlock.NoAcceptedMint)
                     NearbyPayStep.Amount -> AmountFace(
                         amount = draft.amountRaw,
                         onAmountChange = { onDraftChange(draft.copy(amountRaw = it)) },
@@ -124,7 +132,6 @@ internal fun BitchatPayFace(
                         fiatCurrencyCode = context.currencyCode,
                         useBitcoinSymbol = context.useBitcoinSymbol,
                         formatter = context.formatter,
-                        cashuRequestFeePresentation = null,
                         onContinue = { onDraftChange(draft.copy(step = NearbyPayStep.Confirm)) },
                     )
                     NearbyPayStep.Confirm -> ConfirmStep(
@@ -175,8 +182,11 @@ private fun ConfirmStep(
     val formatter = context.formatter
     val amountLabel = BitchatPresentation.formatAmount(amountSats, offer.unit, formatter, context.useBitcoinSymbol)
     val shortfall = payingMint == null
+    val sideMargin = Modifier.padding(horizontal = CashuTheme.spacing.comfortable)
     PayReviewScaffold(
-        hero = {
+        topAccessory = { NearbyRecipientHero(offer = offer) },
+        content = {
+            Spacer(Modifier.height(PayReviewAmountInset))
             if (shortfall) {
                 // Send's balance caution: nothing is spent, so the orange glyph.
                 ConfirmCautionFace(
@@ -195,6 +205,7 @@ private fun ConfirmStep(
                     currencyCode = context.currencyCode,
                     useBitcoinSymbol = context.useBitcoinSymbol,
                     formatter = formatter,
+                    modifier = sideMargin,
                 )
             }
             val mint = payingMint ?: shownMint
@@ -203,20 +214,14 @@ private fun ConfirmStep(
                 AmountEntryMintSelector(
                     direction = MintSelectorDirection.Source,
                     mint = mint,
+                    modifier = sideMargin,
                     onPickMint = onPickMint,
                     enabled = !submitting,
                 )
             }
-        },
-        details = {
-            if (!shortfall) {
-                DetailRowGroup(modifier = Modifier.padding(top = CashuTheme.spacing.snug)) {
-                    InspectorRow(label = BitchatCopy.Amount, value = amountLabel, valueMonospaced = true)
-                    payingMint?.let { InspectorRow(label = BitchatCopy.Mint, value = it.name) }
-                    offer.description?.takeIf { it.isNotBlank() }?.let {
-                        InspectorRow(label = BitchatCopy.Memo, value = it)
-                    }
-                }
+            val memo = offer.description?.trim().orEmpty()
+            if (!shortfall && memo.isNotEmpty()) {
+                DetailLines { DetailQuote(memo, label = BitchatCopy.Memo) }
             }
         },
         footer = {
@@ -242,12 +247,17 @@ private fun ConfirmStep(
     )
 }
 
-/** A receiver this wallet can't pay: Send's caution face where the amount would be. */
+/**
+ * The review of a request this wallet can't pay: who asks, and why not where
+ * the amount would be.
+ */
 @Composable
-private fun PayBlockedFace(block: NearbyPayBlock) {
+private fun PayBlockedFace(offer: NearbyPaymentRequest, block: NearbyPayBlock) {
     val unsupportedUnit = stringResource(R.string.send_cashu_request_unsupported_unit)
     PayReviewScaffold(
-        hero = {
+        topAccessory = { NearbyRecipientHero(offer = offer) },
+        content = {
+            Spacer(Modifier.height(PayReviewAmountInset))
             when (block) {
                 NearbyPayBlock.UnsupportedUnit -> ConfirmCautionFace(message = BitchatCopy.CantPay, detail = unsupportedUnit)
                 NearbyPayBlock.NoAcceptedMint -> ConfirmCautionFace(

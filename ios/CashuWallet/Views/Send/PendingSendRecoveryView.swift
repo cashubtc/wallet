@@ -259,7 +259,7 @@ struct PendingSendRecoveryView: View {
         }
     }
 
-    /// A failed check or reclaim, after the rows it is about.
+    /// A failed check or reclaim, after the lines it is about.
     private var noticeLine: some View {
         DetailNotes {
             if let notice {
@@ -270,30 +270,26 @@ struct PendingSendRecoveryView: View {
     }
 
     private func tokenFacts(_ send: PendingSend) -> some View {
-        VStack(spacing: Self.blockSpacing) {
+        VStack(spacing: 16) {
             amount(send)
 
-            if send.token == nil {
-                Text("This token can't be shown, but you can still check its status or reclaim it.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 16)
-            }
-
             VStack(spacing: 0) {
-                DetailRowGroup {
-                    PaymentDetailTextRow(label: "Mint", value: mintName)
+                DetailLines {
+                    DetailLine("From \(mintName)")
+                    if send.token == nil {
+                        DetailLine("This token can't be shown, but you can still check its status or reclaim it.")
+                    }
+                }
+
+                DetailChips {
                     if let token = send.token {
-                        // The receipts' way with an opaque value: the fixed short
-                        // cut, and a tap copies all of it.
-                        PaymentMetadataRow(
-                            label: "Token", value: PaymentRequestDecoder.middleTruncated(token),
-                            symbol: "doc.on.doc", hint: "Copies the ecash token to clipboard"
+                        DetailChip(
+                            title: "Copy token", symbol: "doc.on.doc",
+                            hint: "Copies the ecash token to clipboard"
                         ) { copy(token) }
                     }
                 }
+                .padding(.top, DetailLineMetrics.chipsGap)
 
                 if send.id == shownSend?.id {
                     noticeLine
@@ -361,7 +357,7 @@ struct PendingSendRecoveryView: View {
 
     private var statusFace: some View {
         PaymentStatusView(
-            details: settledRows,
+            facts: settledFacts,
             phase: face == .settled ? .success : .processing,
             processingTitle: activity == .reclaiming ? "Reclaiming…" : "Checking…",
             successTitle: settledTitle,
@@ -375,16 +371,15 @@ struct PendingSendRecoveryView: View {
         return reclaimed == nil ? "No Pending Ecash" : "Ecash Reclaimed"
     }
 
-    private var settledRows: [PaymentStatusView.DetailRow] {
-        var rows: [PaymentStatusView.DetailRow] = []
-        if recovery.outcome == .returned, let reclaimed {
-            rows.append(.init(label: "Amount", isAmount: true, value: formatted(reclaimed.amount)))
-            if reclaimed.fee > 0 {
-                rows.append(.init(label: "Fee", value: formatted(reclaimed.fee)))
-            }
-        }
-        rows.append(.init(label: "Mint", value: mintName))
-        return rows
+    /// Ecash that came back names the mint it is in again; anything else, the
+    /// mint it left.
+    private var settledFacts: PaymentStatusView.Facts {
+        guard recovery.outcome == .returned, let reclaimed else { return .init(from: mintName) }
+        return .init(
+            amount: formatted(reclaimed.amount),
+            to: mintName,
+            fee: reclaimed.fee > 0 ? .amount(formatted(reclaimed.fee), isNetwork: false) : nil
+        )
     }
 
     // MARK: - Couldn't confirm
@@ -394,17 +389,15 @@ struct PendingSendRecoveryView: View {
     /// action is Check Again, where the shared status screen offers Done.
     private var unconfirmedFace: some View {
         PayFlowScaffold {
-            ConfirmCautionFace(
-                message: "Couldn't Confirm Send",
-                detail: notice?.message
-                    ?? "The wallet couldn't confirm what happened to this ecash. Check again before sending from this mint."
-            )
-            .frame(minHeight: 220, alignment: .top)
-        } details: {
-            DetailRowGroup {
-                PaymentDetailTextRow(label: "Mint", value: mintName, layout: .status)
+            // The status screen's gap from its message to the lines.
+            VStack(spacing: 16) {
+                ConfirmCautionFace(
+                    message: "Couldn't Confirm Send",
+                    detail: notice?.message
+                        ?? "The wallet couldn't confirm what happened to this ecash. Check again before sending from this mint."
+                )
+                DetailLines { DetailLine("From \(mintName)") }
             }
-            .padding(.horizontal)
         } footer: {
             Button("Check Again") { Task { await resolve() } }
                 .flatSheetSecondaryButton()

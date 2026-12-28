@@ -61,11 +61,11 @@ class PaymentSheetSurfaceComposeTest {
                         modifier = Modifier.testTag("payment-surface-probe"),
                         phase = PaymentStatusPhase.Success,
                         title = "Payment sent",
-                        successAmount = "27,237 sat",
-                        rows = {
-                            InspectorRow("Mint", "Example mint")
-                            InspectorRow("Fees", "2 sat")
-                        },
+                        facts = PaymentStatusFacts(
+                            amount = "27,237 sat",
+                            from = "Example mint",
+                            fee = DetailFee.Amount("2 sat", isNetwork = true),
+                        ),
                         onDone = close,
                     )
                 }
@@ -74,6 +74,7 @@ class PaymentSheetSurfaceComposeTest {
         capture("compact-${if (dark) "dark" else "light"}")
         compose.onNodeWithText("Continue").performClick()
         compose.onNodeWithContentDescription("Amount: 27,237 sat", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("From Example mint, 2 sat network fee").assertIsDisplayed()
         compose.onNodeWithText("Done").assertIsDisplayed()
         compose.runOnIdle { assertEquals(0, dismissals) }
         capture("success-${if (dark) "dark" else "light"}")

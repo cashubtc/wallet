@@ -208,6 +208,18 @@ class PaymentRequestDecoderTest {
     }
 
     @Test
+    fun aBitcoinLinkReadsAsTheAddressItCarries() {
+        val address = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+        assertEquals(
+            "bc1qw508…v8f3t4",
+            PaymentRequestDecoder.displayRequest(
+                "bitcoin:$address?amount=0.0005&label=Shop",
+                PaymentRequestDecodeResult.Onchain(address),
+            ),
+        )
+    }
+
+    @Test
     fun lightningAddressesStayWhole() {
         val address = "Satoshi.Nakamoto@lightning.example.com"
         assertEquals(

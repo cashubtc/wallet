@@ -1,9 +1,16 @@
 package com.cashu.me.ui.components
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
  * [text] with somewhere to wrap inside each web address it holds: a
@@ -40,6 +47,36 @@ internal fun withHostBreaks(text: String): String {
         }
     }
     return out?.toString() ?: text
+}
+
+/**
+ * [withHostBreaks] for a sentence: an address that [fits] on a line of its own
+ * stays whole, and only a longer one is given somewhere to wrap. Offered to a
+ * short one, the breaks split it where a space would do: "From mint.minibits" /
+ * ".cash, ₿2 network fee".
+ */
+internal fun withHostBreaks(text: String, fits: (String) -> Boolean): String {
+    if (withHostBreaks(text) === text) return text
+    return text.split(' ').joinToString(" ") { word ->
+        val broken = withHostBreaks(word)
+        if (broken === word || fits(word)) word else broken
+    }
+}
+
+/**
+ * [text] as the centred lines' column draws it in [style], measuring any
+ * address in it against the column ([detailLineWidth]). [reserved] is room
+ * something beside the words takes.
+ */
+@Composable
+internal fun detailLineText(text: String, style: TextStyle, reserved: Dp = 0.dp): String {
+    // Most lines hold no address, and nothing is measured for them.
+    if (withHostBreaks(text) === text) return text
+    val measurer = rememberTextMeasurer()
+    val room = detailLineWidth() - with(LocalDensity.current) { reserved.roundToPx() }
+    return remember(text, style, room, measurer) {
+        withHostBreaks(text) { word -> measurer.measure(word, style, softWrap = false, maxLines = 1).size.width <= room }
+    }
 }
 
 private const val ZeroWidthSpace = '\u200B'

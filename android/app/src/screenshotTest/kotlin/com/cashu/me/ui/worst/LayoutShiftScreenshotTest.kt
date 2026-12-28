@@ -19,10 +19,13 @@ import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountDisplayText
+import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.ui.components.BalanceDisplay
+import com.cashu.me.ui.components.DetailLine
+import com.cashu.me.ui.components.DetailLines
+import com.cashu.me.ui.components.DetailWords
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.mints.MintConnectionState
-import com.cashu.me.ui.mints.MintConnectionStatus
 import com.cashu.me.ui.mints.MintRefreshRecovery
 import com.cashu.me.ui.theme.CashuTheme
 
@@ -52,7 +55,7 @@ private fun Caption(text: String) {
 }
 
 @PreviewTest
-@Preview(name = "loading-button-states-large-text", widthDp = 390, heightDp = 640, fontScale = 2f)
+@Preview(name = "loading-button-states-large-text", widthDp = 390, heightDp = 900, fontScale = 2f)
 @Composable
 fun loadingButtonStatesScreenshot() = Frame {
     Caption("Check Status: idle, checking")
@@ -64,14 +67,31 @@ fun loadingButtonStatesScreenshot() = Frame {
             PrimaryButton(text = "Checking…", onClick = {}, loading = true)
         }
     }
-    Caption("Connection Retry: idle, checking")
+    Caption("Connection Retry: idle, checking, answered")
+    ConnectionRetry(MintConnectionState.Offline)
+    ConnectionRetry(MintConnectionState.Checking)
+    ConnectionRetry(MintConnectionState.Online)
+}
+
+/** The mint page's line about the mint, and the Retry under its buttons. */
+@Composable
+private fun ConnectionRetry(connection: MintConnectionState) {
     Column(Modifier.fillMaxWidth().then(Outline)) {
-        MintConnectionStatus(connection = MintConnectionState.Offline, showsRecovery = true)
-        MintRefreshRecovery(checking = false, onRetry = {}, modifier = Modifier.padding(horizontal = 16.dp))
-    }
-    Column(Modifier.fillMaxWidth().then(Outline)) {
-        MintConnectionStatus(connection = MintConnectionState.Checking, showsRecovery = true)
-        MintRefreshRecovery(checking = true, onRetry = {}, modifier = Modifier.padding(horizontal = 16.dp))
+        DetailLines {
+            DetailLine(
+                DetailWords.mint(
+                    connection.words,
+                    receives = listOf(PaymentMethodKind.Bolt11),
+                    pays = listOf(PaymentMethodKind.Bolt11),
+                ),
+                isPending = connection.isPending,
+            )
+        }
+        MintRefreshRecovery(
+            checking = connection.isPending,
+            onRetry = {},
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
     }
 }
 
@@ -79,15 +99,10 @@ fun loadingButtonStatesScreenshot() = Frame {
 @Preview(name = "connection-retry-states", widthDp = 390, heightDp = 420)
 @Composable
 fun connectionRetryStatesScreenshot() = Frame {
-    Caption("Connection Retry: idle, checking")
-    Column(Modifier.fillMaxWidth().then(Outline)) {
-        MintConnectionStatus(connection = MintConnectionState.Offline, showsRecovery = true)
-        MintRefreshRecovery(checking = false, onRetry = {}, modifier = Modifier.padding(horizontal = 16.dp))
-    }
-    Column(Modifier.fillMaxWidth().then(Outline)) {
-        MintConnectionStatus(connection = MintConnectionState.Checking, showsRecovery = true)
-        MintRefreshRecovery(checking = true, onRetry = {}, modifier = Modifier.padding(horizontal = 16.dp))
-    }
+    Caption("Connection Retry: idle, checking, answered")
+    ConnectionRetry(MintConnectionState.Offline)
+    ConnectionRetry(MintConnectionState.Checking)
+    ConnectionRetry(MintConnectionState.Online)
 }
 
 private val DemoBalance = AmountDisplayText(

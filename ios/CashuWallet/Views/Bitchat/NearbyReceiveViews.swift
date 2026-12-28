@@ -58,16 +58,21 @@ extension BitchatReceiveState {
 /// picture never costs the QR its size. Visible, a ring leaves you every
 /// 1.3 s; once a payer connects the rings rest, they show as a dot on the
 /// outer ring, as the pay radar shows them, and their name takes the line.
-/// While Bluetooth needs permission or is off the rings are dim and still, and
-/// the rings and the line are one button that fixes it ("Nearby is off. Allow
-/// Bluetooth"). It is the same view in every state, so a change happens in
-/// place: the old words go out of focus as the new ones come into it.
+/// The rings and the line are one button: while payers can see this phone it
+/// edits the name they see, marked by the pencil after it, and while Bluetooth
+/// needs permission or is off the rings are dim and still and it fixes that
+/// ("Nearby is off. Allow Bluetooth"). It is the same view in every state, so
+/// a change happens in place: the old words go out of focus as the new ones
+/// come into it.
 struct NearbyReceiveRadar: View {
     let model: NearbyReceiveRowModel
     let permissionDenied: Bool
     let onPermissionAction: () -> Void
+    let onWillEditName: () -> Void
+    let onRename: (String) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showNameSheet = false
 
     /// The rings: the footnote line's height, growing with the text.
     @ScaledMetric(relativeTo: .footnote) private var ringsSize: CGFloat = 18
@@ -99,22 +104,50 @@ struct NearbyReceiveRadar: View {
         )
     }
 
+    /// There is something to fix or a name to edit. Once a payer has
+    /// connected there is neither.
+    private var isActionable: Bool { model.isSetup || model.isEditable }
+
     var body: some View {
-        // Always the button, taking taps only when there is something to fix:
+        // Always the button, taking taps only when there is something to do:
         // trading a button for a plain view would swap the whole line.
-        Button(action: handleSetupTap) { content }
+        Button(action: handleTap) { content }
             .buttonStyle(NearbyRadarButtonStyle())
-            .allowsHitTesting(model.isSetup)
+            .allowsHitTesting(isActionable)
             .padding(.top, -Self.overlapAbove)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(model.isSetup ? NearbyCopy.nearbyOffAccessibility : lineText)
-            .accessibilityHint(model.isSetup ? model.setupTitle : "")
-            .accessibilityAddTraits(model.isSetup ? .isButton : [])
-            .accessibilityRemoveTraits(model.isSetup ? [] : .isButton)
-            .accessibilityInputLabels(
-                model.isSetup ? [actionTitle, model.setupTitle, NearbyCopy.nearbyRowLabel] : []
-            )
-            .accessibilityIdentifier(model.isSetup ? "bitchatNearbySetup" : "bitchatReceiveIndicator")
+            .accessibilityHint(spokenHint)
+            .accessibilityAddTraits(isActionable ? .isButton : [])
+            .accessibilityRemoveTraits(isActionable ? [] : .isButton)
+            .accessibilityInputLabels(voiceControlNames)
+            .accessibilityIdentifier(identifier)
+            .onChange(of: model.face) { oldFace, newFace in
+                guard newFace == .connected, oldFace != .connected else { return }
+                HapticFeedback.selection()
+                AccessibilityNotification.Announcement(model.overline).post()
+            }
+            .onChange(of: model.isEditable) { _, editable in
+                if !editable { showNameSheet = false }
+            }
+            .sheet(isPresented: $showNameSheet) {
+                NearbyNameEditSheet(name: model.name, onSave: onRename)
+            }
+    }
+
+    private var spokenHint: String {
+        if model.isSetup { return model.setupTitle }
+        return model.isEditable ? NearbyCopy.editNameHint : ""
+    }
+
+    private var voiceControlNames: [String] {
+        if model.isSetup { return [actionTitle, model.setupTitle, NearbyCopy.nearbyRowLabel] }
+        return model.isEditable ? [NearbyCopy.edit, NearbyCopy.editName, NearbyCopy.nearbyName] : []
+    }
+
+    private var identifier: String {
+        if model.isSetup { return "bitchatNearbySetup" }
+        return model.isEditable ? "bitchatEditName" : "bitchatReceiveIndicator"
     }
 
     private var content: some View {
@@ -161,7 +194,9 @@ struct NearbyReceiveRadar: View {
     private var line: some View {
         switch model.face {
         case .visible:
-            Text("\(NearbyCopy.visibleNearbyAsPrefix) \(Text(model.name).fontWeight(.semibold).foregroundStyle(.primary))")
+            // The pencil is part of the words, so it stays by the name when a
+            // long one wraps.
+            Text("\(NearbyCopy.visibleNearbyAsPrefix) \(Text(model.name).fontWeight(.semibold).foregroundStyle(.primary))\u{00A0}\u{00A0}\(Image(systemName: "pencil"))")
         case .connected:
             Text(model.overline)
         case .needsPermission, .bluetoothOff:
@@ -169,10 +204,13 @@ struct NearbyReceiveRadar: View {
         }
     }
 
-    private func handleSetupTap() {
-        guard model.isSetup else { return }
+    private func handleTap() {
+        guard isActionable else { return }
         HapticFeedback.selection()
         switch model.face {
+        case .visible:
+            onWillEditName()
+            showNameSheet = true
         case .needsPermission:
             if permissionDenied {
                 openSettings()
@@ -181,7 +219,7 @@ struct NearbyReceiveRadar: View {
             }
         case .bluetoothOff:
             openSettings()
-        case .visible, .connected:
+        case .connected:
             break
         }
     }
@@ -192,7 +230,7 @@ struct NearbyReceiveRadar: View {
     }
 }
 
-/// The off face's press: the field and line dim together while held.
+/// The line's press: the rings and the words dim together while held.
 /// Opacity only, so it stays under Reduce Motion.
 private struct NearbyRadarButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -341,50 +379,6 @@ struct NearbyReceiveRings: View {
     }
 }
 
-/// Nearby's row on the Cashu Request page, the first in the page's box: the
-/// name payers see, which opens the name sheet. Shown only while payers can
-/// see this phone; without Bluetooth the radar above asks for it instead.
-struct NearbyReceiveRow: View {
-    let model: NearbyReceiveRowModel
-    let onWillEditName: () -> Void
-    let onRename: (String) -> Void
-
-    @State private var showNameSheet = false
-
-    var body: some View {
-        PaymentMetadataRow(
-            label: NearbyCopy.nearbyName,
-            value: model.name,
-            hint: NearbyCopy.editNameHint,
-            action: model.isEditable ? editName : nil
-        )
-        // Voice Control: "Tap Edit" works as it did beside the name.
-        .accessibilityInputLabels(
-            model.isEditable
-                ? [NearbyCopy.edit, NearbyCopy.editName, NearbyCopy.nearbyName]
-                : [NearbyCopy.nearbyName]
-        )
-        .accessibilityIdentifier("bitchatEditName")
-        .onChange(of: model.face) { oldFace, newFace in
-            guard newFace == .connected, oldFace != .connected else { return }
-            HapticFeedback.selection()
-            AccessibilityNotification.Announcement(model.overline).post()
-        }
-        .onChange(of: model.isEditable) { _, editable in
-            if !editable { showNameSheet = false }
-        }
-        .sheet(isPresented: $showNameSheet) {
-            NearbyNameEditSheet(name: model.name, onSave: onRename)
-        }
-    }
-
-    private func editName() {
-        HapticFeedback.selection()
-        onWillEditName()
-        showNameSheet = true
-    }
-}
-
 /// Edits the name payers see: one field, fitted to its height on the app's
 /// solid compact surface (as the mint and unit pickers), with the keyboard up
 /// as it opens. Done or Save keeps the name and closes the sheet; like the
@@ -452,18 +446,12 @@ struct NearbyReceiveOverlayView: View {
             }
         }()
 
-        var rows: [PaymentStatusView.DetailRow] = []
-        if state.phase == .success {
-            if let successAmountLabel {
-                rows.append(.init(label: NearbyCopy.amount, isAmount: true, value: successAmountLabel))
-            }
-            if let successMintName {
-                rows.append(.init(label: NearbyCopy.mint, value: successMintName))
-            }
-        }
+        let facts = state.phase == .success
+            ? PaymentStatusView.Facts(amount: successAmountLabel, to: successMintName)
+            : .none
 
         return PaymentStatusView(
-            details: rows,
+            facts: facts,
             phase: phase,
             processingTitle: processingTitle,
             successTitle: NearbyCopy.received,

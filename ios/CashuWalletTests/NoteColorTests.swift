@@ -2,8 +2,8 @@ import UIKit
 import XCTest
 @testable import CashuWallet
 
-/// A note said in words with no glyph (under an amount, after detail rows, a
-/// mint's problem on Transfer) takes its colour from its severity. A caution is
+/// A note said in words with no glyph (under an amount, after a screen's
+/// details, a mint's problem on Transfer) takes its colour from its severity. A caution is
 /// never red, and only system colours: the label's ink in light mode, the
 /// system orange in dark (Android `NoteColorTest`).
 final class NoteColorTests: XCTestCase {

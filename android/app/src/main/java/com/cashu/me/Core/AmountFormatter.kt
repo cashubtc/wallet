@@ -427,6 +427,14 @@ fun AmountFormatter.displayText(
     }
 }
 
+/** An amount in a mint's own unit: sats as the wallet writes them, or an account unit ("€5.00"). */
+fun AmountFormatter.formatMintUnitAmount(amount: Long, unit: String, useBitcoinSymbol: Boolean): String =
+    if (CurrencyRegistry.isSatoshiUnit(unit)) {
+        formatWalletSats(amount, useBitcoinSymbol)
+    } else {
+        CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
+    }
+
 /**
  * Format an amount in its native mint unit; BTC-price conversion only applies
  * to sats. Positive sub-cent Bitcoin amounts use a "less than one cent" label

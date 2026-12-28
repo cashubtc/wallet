@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -45,13 +44,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,16 +62,19 @@ import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.displayMintUnitAmount
 import com.cashu.me.Core.SendRecoveryOutcome
-import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.mintDisplayName
+import com.cashu.me.ui.components.DetailChip
+import com.cashu.me.ui.components.DetailChips
+import com.cashu.me.ui.components.DetailFee
+import com.cashu.me.ui.components.DetailLine
+import com.cashu.me.ui.components.DetailLines
+import com.cashu.me.ui.components.PaymentStatusFacts
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
-import com.cashu.me.ui.components.DetailRowGroup
-import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PaymentStatusPhase
@@ -90,9 +90,6 @@ import com.cashu.me.ui.components.rememberCopyAction
 import com.cashu.me.ui.components.rememberAccessibilityAnnouncer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import com.cashu.me.ui.components.PayFlowTopSpacer
-import com.cashu.me.ui.components.LocalStatusDetailRows
-import androidx.compose.runtime.CompositionLocalProvider
 
 internal enum class SendRecoveryActivity { Idle, Checking, Reclaiming }
 
@@ -147,10 +144,6 @@ internal data class ReclaimedEcash(val amount: Long, val fee: Long)
 
 /** Which of the four layouts is up. Working and settled share one status screen. */
 private enum class SendRecoveryFace { Tokens, Status, Unconfirmed }
-
-// Exact geometry shared with PaymentStatusScreen, so the caution sits where
-// the spinner and check do (with PayFlowTopSpacer above it).
-private val StatusHeroMinHeight = 220.dp
 
 private val TokensTopPadding = 8.dp
 private val TokensBottomPadding = 16.dp
@@ -384,22 +377,12 @@ internal fun PendingSendRecoveryLayout(
                         reclaimed != null -> "Ecash reclaimed"
                         else -> "No pending ecash"
                     },
-                    successAmount = reclaimed
-                        ?.takeIf { recovery.outcome == SendRecoveryOutcome.Returned }
-                        ?.let { amounts.text(it.amount) },
+                    facts = settledFacts(
+                        reclaimed = reclaimed.takeIf { recovery.outcome == SendRecoveryOutcome.Returned },
+                        mintName = mintName,
+                        amounts = amounts,
+                    ),
                     onDone = onDone,
-                    rows = {
-                        reclaimed
-                            ?.takeIf { recovery.outcome == SendRecoveryOutcome.Returned && it.fee > 0 }
-                            ?.let {
-                                InspectorRow(
-                                    label = "Fee",
-                                    value = amounts.text(it.fee),
-                                    valueMonospaced = true,
-                                )
-                            }
-                        InspectorRow(label = "Mint", value = mintName)
-                    },
                 )
                 SendRecoveryFace.Unconfirmed -> UnconfirmedFace(
                     detail = notice?.message
@@ -410,6 +393,24 @@ internal fun PendingSendRecoveryLayout(
             }
         }
     }
+}
+
+/**
+ * Ecash that came back names the mint it is in again; anything else, the mint
+ * it left.
+ */
+internal fun settledFacts(
+    reclaimed: ReclaimedEcash?,
+    mintName: String,
+    amounts: SendRecoveryAmounts,
+): PaymentStatusFacts = if (reclaimed == null) {
+    PaymentStatusFacts(from = mintName)
+} else {
+    PaymentStatusFacts(
+        amount = amounts.text(reclaimed.amount),
+        to = mintName,
+        fee = reclaimed.fee.takeIf { it > 0 }?.let { DetailFee.Amount(amounts.text(it), isNetwork = false) },
+    )
 }
 
 @Composable
@@ -450,7 +451,7 @@ private fun TokensFace(
             // 280dp of code inside the white card, as on Send and Receive. It
             // gives up width before it meets the window edge, and height so
             // the amount and facts stay on screen, the way
-            // PaymentDetailContent fits a receipt's code to its rows.
+            // PaymentDetailContent fits a request's code to its lines.
             val widest = minOf(280.dp, maxWidth - 64.dp)
             val dots = if (several) PageDotSize + TokensBlockSpacing else 0.dp
             val around = with(density) { (headerHeight + factsHeight).toDp() } + dots +
@@ -609,13 +610,6 @@ private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** TalkBack's reading of a pending token's copy row (iOS: label "Token", the short value). */
-internal fun pendingTokenRowDescription(token: String): String =
-    "Token, ${TransactionDisplay.middleTruncated(token)}"
-
-/** What a double tap on the token row does, as the iOS row's hint says it. */
-internal const val PENDING_TOKEN_ROW_ACTION = "Copy the ecash token"
-
 @Composable
 private fun TokenBlock(
     send: PendingSend,
@@ -649,47 +643,30 @@ private fun TokenBlock(
         Column(
             modifier = Modifier.fillMaxWidth().onSizeChanged { onFactsMeasured(it.height) },
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(TokensBlockSpacing),
         ) {
             PaymentConfirmationAmount(presentation = amounts.hero(send.amount), generatedReceipt = true)
-            if (send.token == null) {
-                Text(
-                    text = "This token can't be shown, but you can still check its status or reclaim it.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = CashuTheme.spacing.default),
-                )
-            }
-            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                DetailRowGroup {
-                    InspectorRow(label = "Mint", value = mintName)
-                    if (send.token != null) {
-                        // The receipts' way with an opaque value: the fixed short
-                        // cut, and a tap copies all of it.
-                        val copyToken = { copyAction.copy(send.token, "Copied ecash token", label = "Cashu token") }
-                        InspectorRow(
-                            label = "Token",
-                            value = TransactionDisplay.middleTruncated(send.token),
-                            onClick = copyToken,
-                            trailingIcon = Icons.Outlined.ContentCopy,
-                            // One spoken element, read the way VoiceOver reads the
-                            // iOS row: its label and short value, then what a tap does.
-                            modifier = Modifier.clearAndSetSemantics {
-                                contentDescription = pendingTokenRowDescription(send.token)
-                                role = Role.Button
-                                onClick(label = PENDING_TOKEN_ROW_ACTION) { copyToken(); true }
-                            },
-                        )
-                    }
+            DetailLines(topGap = CashuTheme.spacing.comfortable) {
+                DetailLine("From $mintName")
+                if (send.token == null) {
+                    DetailLine("This token can't be shown, but you can still check its status or reclaim it.")
                 }
-                // A failed check or reclaim, after the rows it is about.
-                DetailNotes(
-                    notes = listOfNotNull(
-                        notice?.let { DetailNote(title = it.title, text = it.message, severity = it.severity) },
-                    ),
-                )
             }
+            DetailChips(topGap = CashuTheme.spacing.comfortable) {
+                if (send.token != null) {
+                    DetailChip(
+                        title = "Copy token",
+                        onClick = { copyAction.copy(send.token, "Copied ecash token", label = "Cashu token") },
+                        trailingIcon = Icons.Outlined.ContentCopy,
+                        onClickLabel = "Copy the ecash token",
+                    )
+                }
+            }
+            // A failed check or reclaim, after the lines it is about.
+            DetailNotes(
+                notes = listOfNotNull(
+                    notice?.let { DetailNote(title = it.title, text = it.message, severity = it.severity) },
+                ),
+            )
         }
     }
 }
@@ -705,50 +682,19 @@ private fun UnconfirmedFace(
     mintName: String,
     onCheck: () -> Unit,
 ) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val scaffoldHeight = maxHeight
-        Column(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                PayFlowTopSpacer(scaffoldHeight)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = StatusHeroMinHeight)
-                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    ConfirmCautionFace(message = "Couldn't confirm send", detail = detail)
-                }
-                DetailRowGroup(
-                    modifier = Modifier
-                        .padding(horizontal = CashuTheme.spacing.comfortable)
-                        .padding(top = CashuTheme.spacing.snug),
-                ) {
-                    // The status screen's rows.
-                    CompositionLocalProvider(LocalStatusDetailRows provides true) {
-                        InspectorRow(label = "Mint", value = mintName)
-                    }
-                }
-            }
-            Column(
-                modifier = Modifier
-                    .padding(horizontal = CashuTheme.spacing.comfortable)
-                    .navigationBarsPadding()
-                    .padding(bottom = CashuTheme.spacing.comfortable),
-                verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-            ) {
-                PrimaryButton(
-                    text = "Check Again",
-                    onClick = onCheck,
-                    modifier = Modifier.testTag("cashu.send.check-recovery"),
-                )
-            }
+    PayReviewScaffold(
+        footer = {
+            PrimaryButton(
+                text = "Check Again",
+                onClick = onCheck,
+                modifier = Modifier.testTag("cashu.send.check-recovery"),
+            )
+        },
+    ) {
+        Box(modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+            ConfirmCautionFace(message = "Couldn't confirm send", detail = detail)
         }
+        // The status screen's gap from its message to the lines.
+        DetailLines(topGap = CashuTheme.spacing.comfortable) { DetailLine("From $mintName") }
     }
 }

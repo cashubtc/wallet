@@ -144,6 +144,14 @@ final class PaymentRequestDisplayTests: XCTestCase {
         )
     }
 
+    func testABitcoinLinkReadsAsTheAddressItCarries() {
+        let address = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
+        XCTAssertEqual(
+            PaymentRequestDecoder.displayRequest("bitcoin:\(address)?amount=0.0005&label=Shop", result: .onchain(address)),
+            "bc1qw508…v8f3t4"
+        )
+    }
+
     func testLightningAddressesStayWhole() {
         let address = "Satoshi.Nakamoto@lightning.example.com"
         XCTAssertEqual(PaymentRequestDecoder.displayRequest(address, result: .lightningAddress(address)), address)

@@ -23,6 +23,16 @@ class HostBreaksTest {
     }
 
     @Test
+    fun `a sentence keeps an address whole when it fits on a line`() {
+        val short = "From mint.minibits.cash, ₿2 network fee"
+        assertEquals(short, withHostBreaks(short) { it.length <= 24 })
+        assertEquals(
+            "From mint$z.northwind-${z}industries$z.example, ₿2 network fee",
+            withHostBreaks("From mint.northwind-industries.example, ₿2 network fee") { it.length <= 24 },
+        )
+    }
+
+    @Test
     fun `text with nothing to break comes back as it was`() {
         val text = "Insufficient balance"
         assertEquals(text, withHostBreaks(text))

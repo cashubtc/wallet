@@ -88,14 +88,8 @@ class FunctionalWalletJourneyTest {
             .tapDescription("5")
             .tapTextWithinTag(UiTestTags.SendEcashScreen, "Send")
             .awaitText("Pending Ecash")
-        // The Mint row is the last in the box under the QR, below the fold on
-        // a small phone: bring it into view before asking for it on screen.
-        compose.waitUntil(WalletJourneyRobot.DefaultTimeout) {
-            compose.onAllNodes(hasText("Nutshell UI Test Mint"), useUnmergedTree = true)
-                .fetchSemanticsNodes().isNotEmpty()
-        }
-        compose.onNode(hasText("Nutshell UI Test Mint"), useUnmergedTree = true).performScrollTo()
-        robot.awaitText("Nutshell UI Test Mint")
+        // The mint's line comes last under the QR, below the fold on a small phone.
+        robot.awaitTextScrolledTo("From Nutshell UI Test Mint, ₿1 fee")
 
         assertEquals(474L, runBlocking { fake.totalBalance(FakeWalletGateway.TestMintUrl) })
         val sentTransaction = checkNotNull(
@@ -141,10 +135,10 @@ class FunctionalWalletJourneyTest {
 
         robot.awaitTag(UiTestTags.ReceiveEcashDetail)
             .awaitText("Receive Ecash")
-            .awaitText("Nutshell UI Test Mint")
+            .awaitText("To Nutshell UI Test Mint")
             .tapTextWithinTag(UiTestTags.ReceiveEcashDetail, "Receive")
             .awaitText("Payment received")
-            .awaitText("Nutshell UI Test Mint")
+            .awaitText("To Nutshell UI Test Mint")
             .tapText("Done")
             .awaitTag(UiTestTags.WalletScreen)
             .tapText("History")
@@ -160,21 +154,21 @@ class FunctionalWalletJourneyTest {
             deepLink = "cashu:${FakeWalletGateway.DeterministicToken}",
         )
         robot.awaitTag(UiTestTags.ReceiveEcashDetail)
-            .awaitText("Nutshell UI Test Mint")
-        // The fee has loaded once Receive takes a press; a zero fee has no row.
+            .awaitText("To Nutshell UI Test Mint")
+        // The fee has loaded once Receive takes a press; a zero fee isn't said.
         compose.waitUntil(WalletJourneyRobot.DefaultTimeout) {
             compose.onAllNodes(hasText("Receive").and(isEnabled())).fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithText("No fee").assertDoesNotExist()
+        robot.assertTextDoesNotExist("fee", substring = true)
         compose.runOnIdle {
             fixture.fakeGateway!!.nextFailure = IllegalStateException("Temporary backend failure. Try again.")
         }
         robot.tapTextWithinTag(UiTestTags.ReceiveEcashDetail, "Receive")
             .awaitText("Couldn't Receive")
-            .awaitText("Nutshell UI Test Mint")
+            .awaitText(" to Nutshell UI Test Mint", substring = true)
             .tapText("Try Again")
             .awaitText("Receive Ecash")
-            .awaitText("Nutshell UI Test Mint")
+            .awaitText("To Nutshell UI Test Mint")
         compose.onNodeWithText(FakeWalletGateway.TestMintUrl).assertDoesNotExist()
     }
 
@@ -186,8 +180,8 @@ class FunctionalWalletJourneyTest {
         )
 
         robot.awaitTag(UiTestTags.ReceiveEcashDetail)
-            .awaitTextWithinTag(UiTestTags.ReceiveEcashDetail, "Memo")
-            .awaitTextWithinTag(UiTestTags.ReceiveEcashDetail, "Coffee from Alice")
+            .awaitTextWithinTag(UiTestTags.ReceiveEcashDetail, "“Coffee from Alice”")
+            .awaitDescription("Memo: Coffee from Alice")
             .tapTextWithinTag(UiTestTags.ReceiveEcashDetail, "Receive later")
             .awaitTag(UiTestTags.WalletScreen)
 
@@ -200,8 +194,7 @@ class FunctionalWalletJourneyTest {
             .awaitTag(UiTestTags.TransactionReceiptSheet)
             .tapTextWithinTag(UiTestTags.TransactionReceiptSheet, "Receive")
             .awaitTag(UiTestTags.ReceiveEcashDetail)
-            .awaitTextWithinTag(UiTestTags.ReceiveEcashDetail, "Memo")
-            .awaitTextWithinTag(UiTestTags.ReceiveEcashDetail, "Coffee from Alice")
+            .awaitTextWithinTag(UiTestTags.ReceiveEcashDetail, "“Coffee from Alice”")
             .awaitTextWithinTag(UiTestTags.ReceiveEcashDetail, "Receive")
     }
 
@@ -293,18 +286,14 @@ class FunctionalWalletJourneyTest {
             .awaitTag(UiTestTags.SendSheet)
             .typeIntoTag(UiTestTags.SendDestination, FixedBolt11Invoice)
             .awaitTag(UiTestTags.SendPaymentSubmit)
-            .awaitText("Network fee")
-            .awaitText("Up to ₿2")
-            .awaitText("Amount + fee reserve")
-            .awaitText("₿23 + mint fees")
+            .awaitText("Up to ₿2 network fee", substring = true)
+            .awaitText("₿23 in total, plus mint fees", substring = true)
             .tapTag(UiTestTags.SendPaymentSubmit)
             .awaitText("Payment sent")
-            .awaitText("Network fee")
-            .awaitText("₿1")
-            .awaitText("Total")
-            .awaitText("₿22")
-        compose.onNodeWithText("Up to ₿2").assertDoesNotExist()
-        compose.onNodeWithText("₿23 + mint fees").assertDoesNotExist()
+            .awaitText("From Nutshell UI Test Mint, ₿1 network fee")
+            // What it might have cost gives way to what it did.
+            .assertTextDoesNotExist("up to", substring = true)
+            .assertTextDoesNotExist("in total", substring = true)
 
         assertEquals(478L, runBlocking { fake.totalBalance(FakeWalletGateway.TestMintUrl) })
         val paidTransaction = checkNotNull(
@@ -320,8 +309,7 @@ class FunctionalWalletJourneyTest {
             .awaitTag(UiTestTags.HistoryScreen)
             .tapTag(UiTestTags.transactionRow(paidTransaction.id))
             .awaitTag(UiTestTags.TransactionReceiptSheet)
-            .awaitTextWithinTag(UiTestTags.TransactionReceiptSheet, "Fee")
-            .awaitTextWithinTag(UiTestTags.TransactionReceiptSheet, "1 sat")
+            .awaitTextWithinTag(UiTestTags.TransactionReceiptSheet, "From Nutshell UI Test Mint, ₿1 network fee")
     }
 
     @Test

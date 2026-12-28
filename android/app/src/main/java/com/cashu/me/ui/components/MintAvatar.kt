@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -67,10 +68,10 @@ fun MintAvatar(
     modifier: Modifier = Modifier,
     size: Dp = RowAvatarSize,
     bankGlyphFallback: Boolean = false,
+    // Chip and row sizes are circular; the mint page's hero squares off with
+    // the iOS hero's 16pt corner. A review's avatars are circles at any size.
+    shape: Shape = if (size <= 48.dp) CircleShape else HeroAvatarShape,
 ) {
-    // Chip/row sizes stay circular; hero sizes (mint detail) square off with the
-    // iOS hero's 16pt corner.
-    val shape = if (size <= 48.dp) CircleShape else HeroAvatarShape
     val context = LocalContext.current
     val iconUrl = mint.iconUrl?.takeIf { it.isNotBlank() }
 

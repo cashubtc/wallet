@@ -1,5 +1,6 @@
 package com.cashu.me.ui.receive.nfc
 
+import com.cashu.me.ui.components.PaymentStatusFacts
 import com.cashu.me.ui.components.findActivity
 import android.content.ComponentName
 import android.content.Context
@@ -40,7 +41,6 @@ import com.cashu.me.Core.NfcReceive.NfcReceiveState
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
-import com.cashu.me.ui.receive.CashuRequestReceiptRows
 import com.cashu.me.ui.receive.isNfcTransferActive
 import com.cashu.me.ui.theme.quietSpec
 import androidx.compose.runtime.getValue
@@ -105,15 +105,15 @@ fun NfcReceiveLifecycle(
     }
 }
 
-/** What the Tap pill on a Cashu Request shows. [Hidden] draws nothing. */
+/** What the tap line on a Cashu Request says. [Hidden] draws nothing. */
 internal enum class TapReceiveLook { Ready, NeedsAmount, NfcOff, NeedsDefaultMint, Hidden }
 
 /**
- * The Tap pill's look for an NFC [NfcReceivePhase], mapped from the phase
+ * The tap line's look for an NFC [NfcReceivePhase], mapped from the phase
  * alone, never from the coordinator's message. Null for
  * [NfcReceivePhase.Inactive], which is the gap between two sessions (the
  * request was just edited, or the app is coming back to the front): the
- * pill keeps what it showed. A transfer in progress keeps the ready look,
+ * line keeps what it showed. A transfer in progress keeps the ready look,
  * under the full-screen overlay.
  */
 internal fun NfcReceivePhase.tapReceiveLook(): TapReceiveLook? = when (this) {
@@ -135,7 +135,7 @@ internal fun NfcReceivePhase.tapReceiveLook(): TapReceiveLook? = when (this) {
 /**
  * The look before this screen's first session has started, from what the
  * hardware allows ([NfcReceiveCoordinator.availability]) and whether the
- * request has an amount, so the page opens with the pill it will keep.
+ * request has an amount, so the page opens with the line it will keep.
  */
 internal fun tapReceiveLookBeforeSession(availability: NfcReceivePhase, hasAmount: Boolean): TapReceiveLook =
     when (availability) {
@@ -144,7 +144,7 @@ internal fun tapReceiveLookBeforeSession(availability: NfcReceivePhase, hasAmoun
         else -> if (hasAmount) TapReceiveLook.Ready else TapReceiveLook.NeedsAmount
     }
 
-/** What the Tap pill says for each look. */
+/** What the tap line says for each look. */
 internal fun TapReceiveLook.supportingLine(): String = when (this) {
     TapReceiveLook.Ready, TapReceiveLook.Hidden -> TapReceiveCopy.Ready
     TapReceiveLook.NeedsAmount -> TapReceiveCopy.NeedsAmount
@@ -152,16 +152,28 @@ internal fun TapReceiveLook.supportingLine(): String = when (this) {
     TapReceiveLook.NeedsDefaultMint -> TapReceiveCopy.NeedsDefaultMint
 }
 
-/** The Tap pill's words. Short lines, no closing period, as Receive's method rows. */
-internal object TapReceiveCopy {
-    const val Ready = "Ask the sender to hold their phone near yours"
-    const val NeedsAmount = "Add an amount to turn it on"
-    const val NfcOff = "Turn on NFC to use it"
-    const val NeedsDefaultMint = "Choose a default mint to use it"
+/** The part of [supportingLine] that says what pressing the line does, first in it. */
+internal fun TapReceiveLook.actionWords(): String? = when (this) {
+    TapReceiveLook.NeedsAmount -> TapReceiveCopy.AddAmount
+    TapReceiveLook.NfcOff -> TapReceiveCopy.TurnOnNfc
+    TapReceiveLook.Ready, TapReceiveLook.NeedsDefaultMint, TapReceiveLook.Hidden -> null
 }
 
 /**
- * The Tap pill's look for this request, following [coordinator]. Between
+ * The tap line's words. Short, no closing period, as Receive's method rows.
+ * Each says what it is about: TalkBack never hears the NFC mark before it.
+ */
+internal object TapReceiveCopy {
+    const val AddAmount = "Add an amount"
+    const val TurnOnNfc = "Turn on NFC"
+    const val Ready = "Ask the sender to hold their phone near yours"
+    const val NeedsAmount = "$AddAmount to receive by tap"
+    const val NfcOff = "$TurnOnNfc to receive by tap"
+    const val NeedsDefaultMint = "Choose a default mint to receive by tap"
+}
+
+/**
+ * The tap line's look for this request, following [coordinator]. Between
  * two sessions it keeps the look it had; before the first it starts from the
  * hardware and the request. [TapReceiveLook.Hidden] when tap isn't [offered].
  */
@@ -186,8 +198,8 @@ internal fun Context.openNfcSettings() {
         .recoverCatching { startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS)) }
 }
 
-/** The Tap pill on a Cashu Request, for tests. */
-internal const val TapReceivePillTag = "nfcReceivePill"
+/** The tap line on a Cashu Request, for tests. */
+internal const val TapReceiveLineTag = "nfcReceiveLine"
 
 @Composable
 fun NfcReceiveOverlay(
@@ -294,22 +306,16 @@ internal fun NfcReceiveOverlayContent(
             phase == NfcReceivePhase.Success -> null
             else -> "Transfer complete — you can move the phones apart."
         },
-        successAmount = successAmountLabel,
+        facts = if (phase == NfcReceivePhase.Success) {
+            PaymentStatusFacts(amount = successAmountLabel, to = successMintName)
+        } else {
+            PaymentStatusFacts.None
+        },
         doneLabel = if (phase == NfcReceivePhase.Failure) "Try Again" else "Done",
         onDone = when (phase) {
             NfcReceivePhase.Success -> onSuccessDone
             NfcReceivePhase.Failure -> onRetry
             else -> null
-        },
-        rows = if (phase == NfcReceivePhase.Success) {
-            {
-                CashuRequestReceiptRows(
-                    amountLabel = null,
-                    mintName = successMintName,
-                )
-            }
-        } else {
-            null
         },
     )
 }

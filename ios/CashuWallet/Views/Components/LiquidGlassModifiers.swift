@@ -152,6 +152,18 @@ extension View {
         modifier(CanvasSheetBackground())
     }
 
+    /// The ground under buttons pinned over content that scrolls behind them,
+    /// on a page or sheet that wears the canvas. The quiet buttons are
+    /// see-through and the cost line above them is bare text, so whatever
+    /// passes under would show through both.
+    func canvasFooter() -> some View {
+        // In a stack a footer with nothing in it has no height. On its own an
+        // empty one would take the whole page and cover it.
+        VStack(spacing: 0) { self }
+            .frame(maxWidth: .infinity)
+            .background { WalletCanvasBackground() }
+    }
+
     /// Gives an app-designed bottom sheet the same opaque, adaptive surface as
     /// the mint selector. The environment flag also converts shared glass
     /// controls contained by this presentation into quiet semantic fills.
@@ -1176,6 +1188,8 @@ struct FlatSheetSecondaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body.weight(.semibold))
+            // A label that wraps at the largest text sizes stays centred.
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 18)
             .foregroundStyle(

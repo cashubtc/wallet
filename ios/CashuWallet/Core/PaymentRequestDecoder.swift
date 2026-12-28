@@ -503,7 +503,7 @@ enum PaymentRequestDecoder {
     /// cut, with Lightning addresses whole. BOLT11, BOLT12 and bech32 addresses
     /// are case-insensitive and QR codes carry them uppercase, so they show
     /// lowercase; case-sensitive formats (base58 addresses, Cashu requests)
-    /// keep their case.
+    /// keep their case. A `bitcoin:` link reads as the address it carries.
     static func displayRequest(_ raw: String, result: PaymentRequestDecodeResult) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         switch result {
@@ -511,10 +511,11 @@ enum PaymentRequestDecoder {
             return address
         case .bolt11, .bolt12:
             return middleTruncated(trimmed.lowercased())
-        case .onchain:
-            let lowered = trimmed.lowercased()
+        case .onchain(let rawAddress):
+            let address = rawAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+            let lowered = address.lowercased()
             let isBech32 = ["bc1", "tb1", "bcrt1"].contains { lowered.hasPrefix($0) }
-            return middleTruncated(isBech32 ? lowered : trimmed)
+            return middleTruncated(isBech32 ? lowered : address)
         case .cashuPaymentRequest, .unrecognized:
             return middleTruncated(trimmed)
         }

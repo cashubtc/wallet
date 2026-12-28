@@ -55,8 +55,8 @@ class ActivityDetailJourneyTest {
         fixture.fakeGateway!!.addTransaction(tx)
         runBlocking { fixture.container.walletManager.loadTransactions() }
         robot.tapText("History").tapText("Lightning invoice").awaitTag(UiTestTags.TransactionReceiptSheet)
-        compose.onNodeWithText("Status").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Date").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Pending since ", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("To Nutshell UI Test Mint").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").assertDoesNotExist()
         compose.onNodeWithContentDescription("Share").assertIsDisplayed()
         screenshot("activity-pending")
@@ -64,7 +64,7 @@ class ActivityDetailJourneyTest {
             .performScrollTo().assertIsDisplayed()
         fixture.fakeGateway!!.addTransaction(tx.copy(status = TransactionStatus.Completed, isUnpaidInvoice = false))
         runBlocking { fixture.container.walletManager.loadTransactions() }
-        robot.awaitText("Paid")
+        robot.awaitTextWithinTag(UiTestTags.TransactionReceiptSheet, "Paid ", substring = true)
         compose.onNodeWithContentDescription("Completed").assertIsDisplayed()
         compose.onNodeWithContentDescription("Share").assertDoesNotExist()
         compose.onNodeWithText("Show QR code").assertDoesNotExist()
@@ -85,14 +85,12 @@ class ActivityDetailJourneyTest {
             dateEpochMillis = System.currentTimeMillis(), status = TransactionStatus.Completed,
             mintUrl = FakeWalletGateway.TestMintUrl, quoteId = "activity-offer"))
         runBlocking { fixture.container.walletManager.loadTransactions() }
-        robot.tapText("History").tapText("Reusable Invoice").awaitText("Total received")
-        compose.onNodeWithText("₿2,100").assertIsDisplayed()
+        robot.tapText("History").tapText("Reusable Invoice").awaitTextScrolledTo("₿2,100 received")
         compose.onNodeWithText("1 payment received").assertDoesNotExist()
-        // The request's rows say what it asks for; when it was made is in Request details.
-        compose.onNodeWithText("Created").assertDoesNotExist()
+        // The page says what the request asks for; when it was made is in Details.
+        compose.onNodeWithText("Created", substring = true).assertDoesNotExist()
         compose.onNodeWithContentDescription("Share").assertIsDisplayed()
         compose.onNodeWithText("New Request").assertDoesNotExist()
-        compose.onNodeWithText("Total received").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").assertDoesNotExist()
         screenshot("activity-reusable")
         compose.onNodeWithContentDescription("QR code. Long press for copy and share options.")
@@ -145,7 +143,7 @@ class ActivityDetailJourneyTest {
         assertEquals(original.memo, updated.memo)
         assertEquals(original.mints, updated.mints)
         assertEquals(1, fixture.container.cashuRequestStore.state.value.requests.size)
-        // The fixture takes any amount, so its Amount row reads as the action.
+        // The fixture takes any amount, so its amount chip reads as the action.
         compose.onNodeWithText("Set an amount").performScrollTo().performClick()
         robot.awaitText("Done").pressSystemBack().awaitText("New Request")
         robot.pressSystemBack().awaitTag(UiTestTags.HistoryScreen)
@@ -189,7 +187,7 @@ class ActivityDetailJourneyTest {
         fixture.fakeGateway!!.addTransaction(tx)
         runBlocking { fixture.container.walletManager.loadTransactions() }
         robot.tapText("History").tapTag(UiTestTags.transactionRow(tx.id)).awaitTag(UiTestTags.TransactionReceiptSheet)
-        // Copy is the one pinned button; Manage pending ecash is a row above Details.
+        // Copy is the one pinned button; Manage is a chip beside Details.
         compose.onNodeWithText("Copy").assertIsDisplayed()
         robot.tapTagScrolledTo(UiTestTags.HistoryManagePendingSend).awaitTag(UiTestTags.PendingEcashPage)
             .awaitTextWithinTag(UiTestTags.PendingEcashPage, "Pending Ecash")
@@ -239,12 +237,13 @@ class ActivityDetailJourneyTest {
         runBlocking { fixture.container.walletManager.loadTransactions() }
         robot.tapText("History").tapText("Payment failed").awaitTag(UiTestTags.TransactionReceiptSheet)
         compose.onNodeWithContentDescription("Failed").assertIsDisplayed()
-        // History also displays Failed behind the sheet; assert the receipt's status.
-        compose.onNode(hasText("Failed") and hasAnyAncestor(hasTestTag(UiTestTags.TransactionReceiptSheet)))
-            .assertIsDisplayed()
+        // History also displays Failed behind the page; assert the receipt's own line.
+        compose.onNode(
+            hasText("Failed ", substring = true) and hasAnyAncestor(hasTestTag(UiTestTags.TransactionReceiptSheet)),
+        ).assertIsDisplayed()
     }
 
-    @Test fun receiptDetailsRowOpensTechnicalDetails() {
+    @Test fun receiptDetailsChipOpensTechnicalDetails() {
         launched = AppTestFixture.launch(FixtureMode.SeededWithMint)
         val fixture = launched!!
         robot.awaitTag(UiTestTags.WalletScreen)
@@ -279,9 +278,8 @@ class ActivityDetailJourneyTest {
             store.attachPayment(request.id, "payment-$unit-2", 34)
             robot.tapText("Cashu Request").awaitText("New Request")
             compose.onNodeWithText("2 payments received").assertDoesNotExist()
-            compose.onNodeWithText("Total received").performScrollTo().assertIsDisplayed()
-            // The page may still be sliding in, its trailing values past the edge.
-            robot.awaitText(if (unit == "sat") "₿1,234" else "$12.34").awaitText("mint.example")
+            robot.awaitTextScrolledTo("mint.example")
+                .awaitTextScrolledTo(if (unit == "sat") "₿1,234 received" else "$12.34 received")
             screenshot("activity-cashu-$unit-received")
             robot.pressSystemBack().awaitTag(UiTestTags.HistoryScreen)
             compose.runOnIdle { store.delete(request.id) }
@@ -289,10 +287,11 @@ class ActivityDetailJourneyTest {
         store.createNew(id = "parity-fixed", amount = 2100,
             mints = listOf(FakeWalletGateway.TestMintUrl), encoded = "creqAfixture")
         robot.tapText("Cashu Request").awaitText("New Request")
-        compose.onNode(hasText("Amount").and(hasText("₿2,100"))).assertExists()
+        // A chip shows only the value; TalkBack hears which fact it is.
+        compose.onNodeWithContentDescription("Amount, 2,100 sats").assertExists()
         compose.runOnIdle { fixture.container.settingsManager.setUseBitcoinSymbol(false) }
-        compose.onNode(hasText("Amount").and(hasText("2,100 sat"))).assertExists()
-        compose.onNodeWithText("Total received").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Amount, 2,100 sat").assertExists()
+        compose.onNodeWithText("received", substring = true).assertDoesNotExist()
     }
 
     @Test fun changingMintCurrencyShowsNewRequestAndPreservesOldTotal() {
@@ -305,13 +304,14 @@ class ActivityDetailJourneyTest {
         store.attachPayment(original.id, "first", 1200)
         store.attachPayment(original.id, "second", 34)
         robot.tapText("History").tapText("Cashu Request").awaitText("New Request")
-        compose.onNodeWithText("Mint").performScrollTo().performClick()
-        robot.tapText("Nutshell UI Test Mint").awaitText("SAT")
+        // A unit other than sats is said.
+        robot.awaitTextScrolledTo("Paid in USD").awaitTextScrolledTo("$12.34 received")
+        compose.onNodeWithText("usd.example").performScrollTo().performClick()
+        // No amount set on a request that can take one: the chip is the action.
+        robot.tapText("Nutshell UI Test Mint").awaitText("Set an amount")
+            .assertTextDoesNotExist("Paid in USD")
+            .assertTextDoesNotExist("received", substring = true)
         compose.onNodeWithText("Waiting for payment…").assertDoesNotExist()
-        compose.onNodeWithText("Total received").assertDoesNotExist()
-        compose.onNodeWithText("SAT").assertIsDisplayed()
-        // No amount set on a request that can take one: the row is the action.
-        compose.onNodeWithText("Set an amount").assertIsDisplayed()
         compose.onNodeWithText("Any amount").assertDoesNotExist()
         val next = checkNotNull(store.state.value.currentRequest)
         assertTrue(next.id != original.id)
@@ -434,7 +434,7 @@ class ActivityDetailJourneyTest {
             status = TransactionStatus.Completed, mintUrl = FakeWalletGateway.TestMintUrl,
             invoice = quote.request, paymentMethod = PaymentMethodKind.Bolt12, quoteId = quote.id))
         runBlocking { fixture.container.walletManager.loadTransactions() }
-        robot.tapText("History").tapText("Reusable Invoice").awaitText("Total received")
+        robot.tapText("History").tapText("Reusable Invoice").awaitTextScrolledTo("₿2,100 received")
         compose.onNodeWithTag(UiTestTags.HistoryTransactionDetails).performScrollTo().performClick()
         robot.awaitTag(UiTestTags.RequestDetailsSheet)
         compose.onNodeWithText("Amount paid").performScrollTo().assertIsDisplayed()
@@ -447,7 +447,7 @@ class ActivityDetailJourneyTest {
             .performScrollTo().assertIsDisplayed()
         robot.pressSystemBack()
         compose.onNodeWithTag("cashu.history.details.payment.offer-payment").performScrollTo().assertIsDisplayed()
-        robot.pressSystemBack().awaitText("Total received")
+        robot.pressSystemBack().awaitTextScrolledTo("₿2,100 received")
         robot.pressSystemBack().awaitTag(UiTestTags.HistoryScreen)
         // Attached transaction remains represented by the offer's history row.
         compose.onNodeWithText("Lightning received").assertDoesNotExist()

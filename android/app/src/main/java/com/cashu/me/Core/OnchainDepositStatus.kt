@@ -3,9 +3,6 @@ package com.cashu.me.Core
 import com.cashu.me.Models.MintQuoteRetryState
 import kotlinx.serialization.Serializable
 
-/** A status line and its screen-reader form. */
-data class StatusText(val text: String, val spoken: String)
-
 /**
  * Where an on-chain deposit address stands, from waiting through the ecash
  * landing. The receive sheet, the History row and the receipt all read it, so
@@ -25,40 +22,6 @@ sealed interface OnchainDepositStatus {
     @Serializable data class Adding(val amount: Long) : OnchainDepositStatus
     @Serializable data class Retrying(val amount: Long, override val needsAttention: Boolean) : OnchainDepositStatus
     @Serializable data class Received(val amount: Long) : OnchainDepositStatus
-
-    /**
-     * The receive sheet's Status row value. Since the amount took the QR's
-     * place once a deposit is seen, the row only remains for an expired address.
-     */
-    fun sheetValue(format: (Long) -> AmountParts): StatusText = when (this) {
-        Waiting -> StatusText("Waiting for deposit", "Waiting for deposit")
-        Expired -> StatusText("Expired", "Expired")
-        is InMempool -> format(amount).let {
-            StatusText("${it.joined}, in mempool", "${it.spoken}, in mempool")
-        }
-        is Confirming -> format(amount).let {
-            val count = confirmationText(confirmations)
-            StatusText("${it.joined}, $count", "${it.spoken}, $count")
-        }
-        is Adding -> format(amount).let {
-            StatusText("Adding ${it.joined} to wallet…", "Adding ${it.spoken} to wallet")
-        }
-        is Retrying -> format(amount).let {
-            // Repeated failures: say where the money is, not that we're stuck.
-            // The reassurance is spoken; on screen the row's retry glyph carries it.
-            if (needsAttention) {
-                StatusText(
-                    "${it.joined}, not added yet",
-                    "${it.spoken}, not added to your wallet yet. It's safe and we'll keep trying.",
-                )
-            } else {
-                StatusText("${it.joined}, retrying", "${it.spoken}, retrying")
-            }
-        }
-        is Received -> format(amount).let {
-            StatusText("${it.joined} received", "${it.spoken} received")
-        }
-    }
 
     /**
      * History's row note: one plain word until the ecash is in the wallet, so

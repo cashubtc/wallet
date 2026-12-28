@@ -21,7 +21,7 @@ data class MintInfo(
     val supportedMeltMethods: List<PaymentMethodKind>? = null,
     // NUT-04 bolt12 MintMethodSettings.description. Default false so records
     // persisted before this landed, and mints that omit the field, fail closed
-    // (the Description row stays hidden until a live fetch advertises true).
+    // (the description chip stays hidden until a live fetch advertises true).
     val supportsBolt12MintDescription: Boolean = false,
     // NUT-05 bolt11 `amountless` option for the sat unit: the mint can pay an
     // invoice that leaves the amount to the payer. Null until a live fetch has

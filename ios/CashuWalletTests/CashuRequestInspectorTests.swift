@@ -1,19 +1,19 @@
 import XCTest
 @testable import CashuWallet
 
-/// The Cashu Request page's grouped list: which rows show, in what order,
-/// which can be edited, and what the Nearby row says.
+/// What the Cashu Request page says about a request: which choices sit on
+/// chips, what is said in lines, and what the Nearby line says.
 final class CashuRequestInspectorTests: XCTestCase {
     private let testnut = "https://testnut.cashu.space"
 
     private func format(_ amount: UInt64, _ unit: String) -> String { "\(amount) \(unit)" }
 
-    private func rows(
+    private func facts(
         _ request: CashuRequest,
         mints: [MintInfo]? = nil,
         transferActive: Bool = false
-    ) -> [CashuRequestInspectorRow] {
-        CashuRequestInspectorRows.build(
+    ) -> CashuRequestFacts {
+        CashuRequestInspector.facts(
             request: request,
             mints: mints ?? [MintInfo(url: testnut, name: "Testnut", isActive: true, balance: 0)],
             transferActive: transferActive,
@@ -21,103 +21,96 @@ final class CashuRequestInspectorTests: XCTestCase {
         )
     }
 
-    private func row(_ field: CashuRequestInspectorRow.Field, in rows: [CashuRequestInspectorRow]) -> CashuRequestInspectorRow? {
-        rows.first { $0.id == field }
+    private func choice(_ field: CashuRequestChoice.Field, in facts: CashuRequestFacts) -> CashuRequestChoice? {
+        facts.choices.first { $0.id == field }
     }
 
-    // MARK: - Rows
+    // MARK: - Facts
 
-    func testAnyAmountRequestShowsAmountMintAndUnitInOrder() {
-        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]))
+    func testAnAnyAmountRequestOffersItsAmountThenItsMint() {
+        let built = facts(CashuRequest(encoded: "creqA", mints: [testnut]))
 
-        XCTAssertEqual(built.map(\.id), [.amount, .mint, .unit])
-        XCTAssertEqual(row(.amount, in: built)?.value, "Any amount")
-        XCTAssertEqual(row(.amount, in: built)?.amount, 0, "Any amount stays a money row so the digits roll in")
-        XCTAssertEqual(row(.mint, in: built)?.value, "Testnut")
-        XCTAssertNil(row(.mint, in: built)?.actionLabel, "A chosen mint reads as its name")
-        XCTAssertEqual(row(.unit, in: built)?.value, "SAT")
-        XCTAssertNil(row(.unit, in: built)?.actionLabel)
+        XCTAssertEqual(built.choices.map(\.id), [.amount, .mint])
+        XCTAssertEqual(choice(.amount, in: built)?.title, "Set an amount")
+        XCTAssertEqual(choice(.amount, in: built)?.isPrompt, true)
+        XCTAssertEqual(choice(.amount, in: built)?.amount, 0, "No amount stays on the money's text view so the digits roll in")
+        XCTAssertEqual(choice(.mint, in: built)?.title, "Testnut")
+        XCTAssertEqual(choice(.mint, in: built)?.isPrompt, false, "A chosen mint reads as its name")
+        XCTAssertEqual(built.lines, [], "Sats go without saying")
+        XCTAssertNil(built.description)
+        XCTAssertNil(built.received)
     }
 
-    func testUnsetEditableAmountReadsAsItsAction() {
-        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]))
+    func testAFixedAmountIsFormattedAndCarriesItsValue() {
+        let amount = choice(.amount, in: facts(CashuRequest(encoded: "creqA", amount: 21, mints: [testnut])))
 
-        XCTAssertEqual(row(.amount, in: built)?.actionLabel, "Set an amount")
-        XCTAssertEqual(row(.amount, in: built)?.isEditable, true)
+        XCTAssertEqual(amount?.title, "21 sat")
+        XCTAssertEqual(amount?.amount, 21)
+        XCTAssertEqual(amount?.isPrompt, false)
     }
 
-    func testFixedAmountIsFormattedAndCarriesItsValue() {
-        let built = rows(CashuRequest(encoded: "creqA", amount: 21, mints: [testnut]))
+    func testAZeroAmountIsNoAmount() {
+        let amount = choice(.amount, in: facts(CashuRequest(encoded: "creqA", amount: 0, mints: [testnut])))
 
-        XCTAssertEqual(row(.amount, in: built)?.value, "21 sat")
-        XCTAssertEqual(row(.amount, in: built)?.amount, 21)
-        XCTAssertNil(row(.amount, in: built)?.actionLabel, "A set amount reads as label and value")
+        XCTAssertEqual(amount?.title, "Set an amount")
+        XCTAssertEqual(amount?.isPrompt, true)
     }
 
-    func testZeroAmountReadsAsAnyAmount() {
-        let built = rows(CashuRequest(encoded: "creqA", amount: 0, mints: [testnut]))
+    func testARequestWithoutAMintAsksForOne() {
+        let mint = choice(.mint, in: facts(CashuRequest(encoded: "creqA")))
 
-        XCTAssertEqual(row(.amount, in: built)?.value, "Any amount")
-        XCTAssertEqual(row(.amount, in: built)?.actionLabel, "Set an amount")
+        XCTAssertEqual(mint?.title, "Choose a mint")
+        XCTAssertEqual(mint?.isPrompt, true)
     }
 
-    func testRequestWithoutMintReadsAnyMint() {
-        let built = rows(CashuRequest(encoded: "creqA"))
+    func testAnUnknownMintFallsBackToItsHost() {
+        let built = facts(CashuRequest(encoded: "creqA", mints: ["https://mint.example.com/Bitcoin"]))
 
-        XCTAssertEqual(row(.mint, in: built)?.value, "Any mint")
-        XCTAssertEqual(row(.mint, in: built)?.actionLabel, "Choose a mint")
+        XCTAssertEqual(choice(.mint, in: built)?.title, "mint.example.com")
     }
 
-    func testReadOnlyRowsKeepAnyAmountAndAnyMintAsValues() {
-        let arriving = rows(CashuRequest(encoded: "creqA"), transferActive: true)
-        XCTAssertEqual(row(.amount, in: arriving)?.value, "Any amount")
-        XCTAssertEqual(row(.mint, in: arriving)?.value, "Any mint")
-        XCTAssertTrue(arriving.allSatisfy { $0.actionLabel == nil }, "A row that can't be tapped is no action")
+    func testVoiceOverHearsWhatAChipEdits() {
+        let built = facts(CashuRequest(encoded: "creqA", mints: [testnut]))
 
-        let offer = rows(CashuRequest(encoded: "lno1", rail: .bolt12, quoteId: "q"))
-        XCTAssertEqual(row(.amount, in: offer)?.value, "Any amount")
-        XCTAssertTrue(offer.allSatisfy { $0.actionLabel == nil })
+        XCTAssertEqual(choice(.amount, in: built)?.label, "Amount")
+        XCTAssertEqual(choice(.amount, in: built)?.accessibilityHint, "Edits the amount")
+        XCTAssertEqual(choice(.mint, in: built)?.accessibilityHint, "Edits the mint")
     }
 
-    func testUnknownMintFallsBackToItsHost() {
-        let built = rows(CashuRequest(encoded: "creqA", mints: ["https://mint.example.com/Bitcoin"]))
-
-        XCTAssertEqual(row(.mint, in: built)?.value, "mint.example.com")
-    }
-
-    func testEcashRequestEditsAmountAndMintButNotASingleUnit() {
-        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]))
-
-        XCTAssertEqual(row(.amount, in: built)?.isEditable, true)
-        XCTAssertEqual(row(.mint, in: built)?.isEditable, true)
-        XCTAssertEqual(row(.unit, in: built)?.isEditable, false, "One unit leaves nothing to choose")
-        XCTAssertEqual(row(.amount, in: built)?.accessibilityHint, "Edits the amount")
-        XCTAssertNil(row(.unit, in: built)?.accessibilityHint)
-    }
-
-    func testUnitIsEditableWhenTheMintHasSeveral() {
+    func testTheUnitIsAChoiceOnlyWhenTheMintHasSeveral() {
         let mints = [MintInfo(url: testnut, name: "Testnut", isActive: true, balance: 0,
                               units: ["sat", "usd"], mintUnits: ["sat", "usd"])]
-        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]), mints: mints)
+        let built = facts(CashuRequest(encoded: "creqA", mints: [testnut]), mints: mints)
 
-        XCTAssertEqual(row(.unit, in: built)?.isEditable, true)
+        XCTAssertEqual(built.choices.map(\.id), [.amount, .mint, .unit])
+        XCTAssertEqual(choice(.unit, in: built)?.title, "SAT")
+        XCTAssertEqual(built.lines, [])
     }
 
-    func testNothingIsEditableWhileANearbyPaymentArrives() {
-        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut]), transferActive: true)
+    func testAUnitThatIsNotSatsIsSaidWhenItCannotBeChanged() {
+        let built = facts(CashuRequest(encoded: "creqA", unit: "usd", mints: [testnut]))
 
-        XCTAssertTrue(built.allSatisfy { !$0.isEditable })
+        XCTAssertEqual(built.choices.map(\.id), [.amount, .mint])
+        XCTAssertEqual(built.lines, ["Paid in USD"])
     }
 
-    func testOtherRailsShowTheSameFactsReadOnlyWithoutUnit() {
-        let request = CashuRequest(encoded: "lno1", amount: 2_100, mints: [testnut], rail: .bolt12, quoteId: "q")
-        let built = rows(request)
+    func testNothingCanBeChangedWhileANearbyPaymentArrives() {
+        let built = facts(CashuRequest(encoded: "creqA", mints: [testnut]), transferActive: true)
 
-        XCTAssertEqual(built.map(\.id), [.amount, .mint])
-        XCTAssertTrue(built.allSatisfy { !$0.isEditable })
+        XCTAssertEqual(built.choices.map(\.id), [.amount, .mint], "The chips stay, so the page holds still")
+        XCTAssertTrue(built.choices.allSatisfy { !$0.isEnabled })
     }
 
-    func testDescriptionAndTotalReceivedFollowWhenPresent() {
+    func testOtherRailsSayTheSameFactsInALine() {
+        let offer = facts(CashuRequest(encoded: "lno1", amount: 2_100, mints: [testnut], rail: .bolt12, quoteId: "q"))
+        XCTAssertEqual(offer.choices, [])
+        XCTAssertEqual(offer.lines, ["2100 sat to Testnut"])
+
+        let open = facts(CashuRequest(encoded: "lno1", mints: [testnut], rail: .bolt12, quoteId: "q"))
+        XCTAssertEqual(open.lines, ["Any amount to Testnut"])
+    }
+
+    func testTheDescriptionAndWhatCameInFollowWhenPresent() {
         let request = CashuRequest(
             encoded: "creqA",
             mints: [testnut],
@@ -127,21 +120,17 @@ final class CashuRequestInspectorTests: XCTestCase {
                 CashuRequestPayment(transactionId: "b", amount: 34, receivedAt: .now),
             ]
         )
-        let built = rows(request)
+        let built = facts(request)
 
-        XCTAssertEqual(built.map(\.id), [.amount, .mint, .unit, .description, .totalReceived])
-        XCTAssertEqual(row(.description, in: built)?.value, "Coffee tips")
-        XCTAssertEqual(row(.description, in: built)?.isEditable, false)
-        XCTAssertEqual(row(.totalReceived, in: built)?.value, "1234 sat")
-        XCTAssertEqual(row(.totalReceived, in: built)?.amount, 1_234)
-        XCTAssertEqual(row(.totalReceived, in: built)?.isEditable, false)
+        XCTAssertEqual(built.description, "Coffee tips")
+        XCTAssertEqual(built.received, "1234 sat received")
     }
 
-    func testBlankMemoAndNothingReceivedShowNeither() {
-        let built = rows(CashuRequest(encoded: "creqA", mints: [testnut], memo: "   "))
+    func testABlankMemoAndNothingReceivedSayNothing() {
+        let built = facts(CashuRequest(encoded: "creqA", mints: [testnut], memo: "   "))
 
-        XCTAssertNil(row(.description, in: built))
-        XCTAssertNil(row(.totalReceived, in: built))
+        XCTAssertNil(built.description)
+        XCTAssertNil(built.received)
     }
 
     // MARK: - Nearby row

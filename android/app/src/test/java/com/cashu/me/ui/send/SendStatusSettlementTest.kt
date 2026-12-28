@@ -89,10 +89,7 @@ class SendStatusSettlementTest {
         resolved as SendStatus.Sent
         assertEquals(MeltSettlement.Settled, resolved.result?.settlement)
         assertEquals("preimage", resolved.result?.preimage)
-        assertEquals(
-            SendPaymentDetailValue.Sats(1),
-            resolved.details.rows.first { it.key == SendPaymentDetailKey.NetworkFee }.value,
-        )
+        assertEquals(SendPaymentFee.Sats(1), resolved.details?.fee)
     }
 
     @Test
@@ -103,6 +100,9 @@ class SendStatusSettlementTest {
         assertNull(settled.awaitedMeltQuoteId)
         assertNull(failed.awaitedMeltQuoteId)
         assertNull(settled.resolvedBy(listOf(melt(TransactionStatus.Failed))))
+        // Nothing has been sent yet, so there is nothing to follow.
+        assertNull(SendStatus.Sending(Details).awaitedMeltQuoteId)
+        assertNull(SendStatus.Quoting.awaitedMeltQuoteId)
     }
 
     private fun pendingResult() = MeltPaymentResult(

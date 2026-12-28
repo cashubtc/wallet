@@ -3,17 +3,18 @@ package com.cashu.me.ui.receive.nfc
 import com.cashu.me.Core.NfcReceive.NfcReceivePhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TapReceiveLookTest {
     @Test
-    fun `each NFC phase maps to the Tap pill's look`() {
+    fun `each NFC phase maps to the tap line's look`() {
         assertEquals(TapReceiveLook.Hidden, NfcReceivePhase.Unavailable.tapReceiveLook())
         assertEquals(TapReceiveLook.NfcOff, NfcReceivePhase.Disabled.tapReceiveLook())
         assertEquals(TapReceiveLook.NeedsAmount, NfcReceivePhase.NeedsAmount.tapReceiveLook())
         assertEquals(TapReceiveLook.NeedsDefaultMint, NfcReceivePhase.NeedsDefaultMint.tapReceiveLook())
         assertEquals(TapReceiveLook.Ready, NfcReceivePhase.Waiting.tapReceiveLook())
-        // Between two sessions the pill keeps what it showed.
+        // Between two sessions the line keeps what it showed.
         assertNull(NfcReceivePhase.Inactive.tapReceiveLook())
     }
 
@@ -41,8 +42,12 @@ class TapReceiveLookTest {
     @Test
     fun `each look says what to do in a short line`() {
         assertEquals("Ask the sender to hold their phone near yours", TapReceiveLook.Ready.supportingLine())
-        assertEquals("Add an amount to turn it on", TapReceiveLook.NeedsAmount.supportingLine())
-        assertEquals("Turn on NFC to use it", TapReceiveLook.NfcOff.supportingLine())
-        assertEquals("Choose a default mint to use it", TapReceiveLook.NeedsDefaultMint.supportingLine())
+        assertEquals("Add an amount to receive by tap", TapReceiveLook.NeedsAmount.supportingLine())
+        assertEquals("Turn on NFC to receive by tap", TapReceiveLook.NfcOff.supportingLine())
+        assertEquals("Choose a default mint to receive by tap", TapReceiveLook.NeedsDefaultMint.supportingLine())
+        // What a press does comes first, so it can be underlined where it stands.
+        TapReceiveLook.entries.forEach { look ->
+            look.actionWords()?.let { assertTrue(look.supportingLine().startsWith(it)) }
+        }
     }
 }

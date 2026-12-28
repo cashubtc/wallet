@@ -1,5 +1,6 @@
 package com.cashu.me.Views.Send
 
+import com.cashu.me.ui.components.PaymentStatusFacts
 import com.cashu.me.ui.components.findActivity
 import android.content.Context
 import android.content.Intent
@@ -255,12 +256,14 @@ internal fun ContactlessPayContent(
         PaymentStatusScreen(
             phase = PaymentStatusPhase.Success,
             title = "Payment sent",
-            successAmount = lastPaymentAmount?.let {
-                CurrencyAmount(
-                    value = it,
-                    currency = CurrencyRegistry.currencyForMintUnit("sat"),
-                ).formatted()
-            },
+            facts = PaymentStatusFacts(
+                amount = lastPaymentAmount?.let {
+                    CurrencyAmount(
+                        value = it,
+                        currency = CurrencyRegistry.currencyForMintUnit("sat"),
+                    ).formatted()
+                },
+            ),
             onDone = onDone,
             modifier = modifier.testTag("contactlessSheetContent"),
         )

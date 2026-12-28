@@ -56,7 +56,7 @@ object TransactionTechnicalDetails {
                 add(plain("Type", if (transaction.type == TransactionType.Incoming) "Mint quote" else "Melt quote"))
                 (mintQuote?.request ?: meltQuote?.request ?: transaction.invoice)
                     ?.takeIf { it.isNotEmpty() }
-                    ?.let { add(reference("Request", it)) }
+                    ?.let { add(reference(requestLabel(transaction.kind), it)) }
                 if (mintQuote != null) {
                     addAll(mintQuoteRows(mintQuote, unit, useBitcoinSymbol))
                 } else if (meltQuote != null) {
@@ -94,6 +94,7 @@ object TransactionTechnicalDetails {
             "onchain" -> "On-chain"
             else -> "Ecash"
         }
+        val requestLabel = if (method == "On-chain") "Address" else "Request"
         add(TechnicalDetailSection("Request", buildList {
             add(reference("ID", request.id))
             add(plain("Method", method))
@@ -103,13 +104,13 @@ object TransactionTechnicalDetails {
             request.mints.forEachIndexed { index, mint ->
                 add(TechnicalDetailRow(if (request.mints.size == 1) "Mint" else "Mint ${index + 1}", mint, copyable = true))
             }
-            if (request.quoteId == null) add(reference("Request", request.encoded))
+            if (request.quoteId == null) add(reference(requestLabel, request.encoded))
         }))
         request.quoteId?.let { quoteID ->
             add(TechnicalDetailSection("Quote", buildList {
                 add(reference("Quote ID", quoteID))
                 add(plain("Type", "Mint quote"))
-                add(reference("Request", mintQuote?.request ?: request.encoded))
+                add(reference(requestLabel, mintQuote?.request ?: request.encoded))
                 if (mintQuote != null) addAll(mintQuoteRows(mintQuote, request.unit, useBitcoinSymbol))
             }))
         }
@@ -161,6 +162,8 @@ object TransactionTechnicalDetails {
     /** The tap-to-copy toast for a row (Copy all reads "Copied details"). */
     fun copyConfirmation(label: String): String = when (label) {
         "ID" -> "Copied ID"
+        "Address" -> "Copied Bitcoin address"
+        "Hash" -> "Copied description hash"
         "Mint" -> "Copied mint URL"
         "Payment Proof" -> "Copied payment proof"
         else -> "Copied ${label.replaceFirstChar { it.lowercase() }}"
@@ -208,8 +211,18 @@ object TransactionTechnicalDetails {
         transaction.mintUrl?.takeIf { it.isNotEmpty() }?.let {
             add(TechnicalDetailRow("Mint", it, it, copyable = true))
         }
+        // Older rows have no quote to carry what was paid. Ecash's token is
+        // money, so it never shows here.
+        transaction.invoice
+            ?.takeIf { transaction.quoteId == null && transaction.kind != TransactionKind.Ecash && it.isNotEmpty() }
+            ?.let { add(reference(requestLabel(transaction.kind), it)) }
+        transaction.descriptionHash?.let { add(reference("Hash", it)) }
         transaction.sagaId?.takeIf { it.isNotEmpty() }?.let { add(reference("Saga ID", it)) }
     }
+
+    /** What was paid: an address reads as one, anything else is a request. */
+    private fun requestLabel(kind: TransactionKind): String =
+        if (kind == TransactionKind.Onchain) "Address" else "Request"
 
     private fun plain(label: String, value: String) = TechnicalDetailRow(label, value)
 

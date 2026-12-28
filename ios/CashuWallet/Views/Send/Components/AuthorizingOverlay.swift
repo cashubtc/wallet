@@ -3,14 +3,13 @@ import SwiftUI
 /// Full-screen payment status shared by every "Pay" flow (Lightning/BOLT11/BOLT12,
 /// on-chain, and Cashu requests). Processing / success / failure are ONE layout: a
 /// fixed 72pt icon slot morphs `spinner → green check → red X` in place, with the
-/// preserved payment facts (amount / mint / method / fee) shown once beneath and a
-/// pinned Liquid Glass CTA. The caller owns the toolbar header ("Pay Lightning" …).
+/// preserved payment facts said once beneath, in words, and a pinned Liquid Glass
+/// CTA. The caller owns the toolbar header ("Pay Lightning" …).
 ///
 /// Every face is the same stack at the same place on the screen: the icon, the
-/// title, one slot of fixed height for the amount or the message, then the rows.
-/// The amount and rows are up from the first processing frame, so a payment
-/// landing changes only the icon and the title. Two text styles: the title,
-/// and body for the message and every row.
+/// title, then either the amount or a message, with the facts in short centred
+/// lines under it. The amount and lines are up from the first processing frame,
+/// so a payment landing changes only the icon and the title.
 struct PaymentStatusView: View {
     enum Phase: Equatable {
         case processing
@@ -28,19 +27,39 @@ struct PaymentStatusView: View {
         let action: () -> Void
     }
 
-    /// A preserved payment fact rendered as one detail row (Amount / Mint / Method / Max fee).
-    /// Label-only, matching the receipt rows in TransactionDetailView — no leading glyph.
-    struct DetailRow: Identifiable {
-        let label: String
-        var isAmount: Bool = false
-        let value: String
-        /// When true the value slot shows a mini spinner instead of `value`, so a row
-        /// whose datum is still resolving keeps its slot reserved (no pop-in / reflow).
-        var isPending: Bool = false
-        var id: String { label }
+    /// What is known about the payment. The amount shows large; the rest is
+    /// said in lines under it, worded as the review and the receipt word it
+    /// (`DetailWords`).
+    struct Facts: Equatable {
+        /// Formatted, with its unit. Nil while it isn't known.
+        var amount: String? = nil
+        /// Who is paid, or the mint that takes the money in.
+        var to: String? = nil
+        /// The mint that pays.
+        var from: String? = nil
+        /// What it cost on top. Nil once that is known to be nothing.
+        var fee: DetailFee? = nil
+        /// Anything else worth a line, such as how it was paid.
+        var notes: [String] = []
+        /// What the payer or the payee wrote.
+        var memo: String? = nil
+
+        static let none = Facts()
+
+        /// The lines under the amount, or under a message shown in its place;
+        /// the amount then leads the first line. A payment that didn't go
+        /// through cost nothing, so its fee is left out.
+        func lines(amountIsShown: Bool, failed: Bool) -> [String] {
+            DetailWords.parties(
+                amount: amountIsShown ? nil : amount,
+                to: to,
+                from: from,
+                fee: failed ? nil : fee
+            ) + notes
+        }
     }
 
-    let details: [DetailRow]
+    let facts: Facts
     let phase: Phase
 
     /// A payment that didn't go through. Title Case like every title on this
@@ -111,7 +130,7 @@ struct PaymentStatusView: View {
     @State private var entered = false
 
     init(
-        details: [DetailRow],
+        facts: Facts,
         phase: Phase,
         processingTitle: String = "Processing…",
         successTitle: String = "Payment Sent",
@@ -128,7 +147,7 @@ struct PaymentStatusView: View {
         onDone: @escaping () -> Void,
         onRetry: @escaping () -> Void
     ) {
-        self.details = details
+        self.facts = facts
         self.phase = phase
         self.processingTitle = processingTitle
         self.successTitle = successTitle
@@ -189,7 +208,7 @@ struct PaymentStatusView: View {
     /// The slot under the title holds the amount while the payment runs and
     /// once it has gone through. A failure, a settlement still running, or a
     /// processing step to report puts its words there instead, and the
-    /// amount stays among the rows.
+    /// amount leads the first line under them.
     private var amountInSlot: Bool {
         switch phase {
         case .processing: return processingMessage == nil
@@ -198,28 +217,24 @@ struct PaymentStatusView: View {
         }
     }
 
-    private var amountRow: DetailRow? {
-        guard amountInSlot else { return nil }
-        return details.first { $0.isAmount }
+    /// The payment is over and nothing was paid. One the mint hasn't
+    /// confirmed isn't: it may still go through.
+    private var didFail: Bool {
+        if case .failure = phase { return !awaitingMint }
+        return false
     }
 
-    /// The amount in the slot, once its value is known.
-    private var slotAmount: DetailRow? {
-        guard let amountRow, !amountRow.isPending, !amountRow.value.isEmpty else { return nil }
-        return amountRow
-    }
-
-    private var receiptDetails: [DetailRow] {
-        details.filter { $0.id != amountRow?.id }
+    private var amountText: String? {
+        facts.amount.flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// Room for the 64pt amount; a message of up to three lines fits in it
-    /// too, so the rows start on the same line whichever one is shown.
+    /// too.
     private static let slotMinHeight: CGFloat = 80
 
     var body: some View {
         // Reuse the payment scaffold. The amount sits in the slot under the
-        // title; the remaining receipt facts stay below it.
+        // title, with the rest of the facts in lines right below it.
         PayFlowScaffold {
             VStack(spacing: 16) {
                 iconSlot
@@ -243,31 +258,14 @@ struct PaymentStatusView: View {
                     }
 
                     // One place for whichever is shown, so an amount giving
-                    // way to a message cross-fades on the spot.
+                    // way to a message cross-fades on the spot, each with its
+                    // own lines, and nothing slides.
                     ZStack(alignment: .top) { slot }
                         .frame(maxWidth: .infinity, minHeight: Self.slotMinHeight, alignment: .top)
                 }
                 .opacity(bandVisible ? 1 : 0)
                 .offset(y: staged && !entered ? 8 : 0)
                 .animation(CashuMotion.reflow.delay(0.12), value: entered)
-            }
-            .frame(minHeight: 220, alignment: .top)
-        } details: {
-            // Up from the first processing frame, so nothing below the title
-            // moves when the payment lands.
-            if !receiptDetails.isEmpty {
-                DetailRowGroup {
-                    ForEach(receiptDetails) { row in
-                        detailRow(row)
-                    }
-                }
-                // The footer's inset, so the box lines up with Done.
-                .padding(.horizontal)
-                // Beat 3: the receipt settles in last. Opacity + a 6pt rise —
-                // never blur; these rows are money values.
-                .opacity(bandVisible ? 1 : 0)
-                .offset(y: staged && !entered ? 6 : 0)
-                .animation(CashuMotion.reflow.delay(0.2), value: entered)
             }
         } footer: {
             VStack(spacing: 12) {
@@ -308,44 +306,75 @@ struct PaymentStatusView: View {
     }
 
     /// What sits under the title: the amount, a processing step, or the
-    /// outcome's message.
+    /// outcome's message, each with the facts it leaves to say.
     @ViewBuilder
     private var slot: some View {
-        if let amount = slotAmount {
-            AmountLockup(
-                parts: AmountParts.parse(amount.value),
-                role: .amountHero,
-                accessibilityPrefix: amount.label
-            )
-            .padding(.horizontal, 24)
+        if amountInSlot, let amountText {
+            VStack(spacing: 8) {
+                AmountLockup(
+                    parts: AmountParts.parse(amountText),
+                    role: .amountHero,
+                    accessibilityPrefix: "Amount"
+                )
+                .padding(.horizontal, PayReviewHeroMetrics.amountMargin)
+                .frame(minHeight: Self.slotMinHeight, alignment: .top)
+
+                factLines
+            }
             .transition(.opacity)
         } else if phase == .processing, let processingMessage {
-            // Each step replaces the last in place, faded through so two
-            // steps never read at once.
-            ZStack {
-                Text(processingMessage)
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-                    .frame(maxWidth: .infinity)
-                    .id(processingMessage)
-                    .transition(SharedAxis.fadeThrough)
-            }
-            .padding(.horizontal, 32)
-            .animation(CashuMotion.reflow, value: processingMessage)
-        } else {
-            // No line limit: a mint's own error can run long, and its last
-            // sentence (what happened to the ecash) matters most. A long one
-            // grows the slot and the screen scrolls.
-            Text(statusMessage ?? " ")
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .opacity(statusMessage == nil ? 0 : 1)
+            VStack(spacing: 16) {
+                // Each step replaces the last in place, faded through so two
+                // steps never read at once.
+                ZStack {
+                    Text(processingMessage)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .frame(maxWidth: .infinity)
+                        .id(processingMessage)
+                        .transition(SharedAxis.fadeThrough)
+                }
                 .padding(.horizontal, 32)
+                .animation(CashuMotion.reflow, value: processingMessage)
+
+                factLines
+            }
+            .transition(.opacity)
+        } else {
+            VStack(spacing: 16) {
+                if let statusMessage {
+                    // No line limit: a mint's own error can run long, and its
+                    // last sentence (what happened to the ecash) matters most.
+                    // A long one grows the slot and the screen scrolls.
+                    Text(statusMessage)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 32)
+                }
+
+                factLines
+            }
+            .transition(.opacity)
         }
+    }
+
+    /// Beat 3: the facts settle in last. Opacity only, never blur: some of
+    /// them are money.
+    private var factLines: some View {
+        DetailLines {
+            ForEach(Array(facts.lines(amountIsShown: amountInSlot, failed: didFail).enumerated()), id: \.offset) { _, line in
+                DetailLine(line)
+            }
+            if let memo = facts.memo, !didFail {
+                DetailQuote(memo, label: "Memo")
+            }
+        }
+        .opacity(bandVisible ? 1 : 0)
+        .animation(CashuMotion.reflow.delay(0.2), value: entered)
     }
 
     // MARK: Morphing icon slot (fixed footprint — never moves or resizes)
@@ -469,28 +498,6 @@ struct PaymentStatusView: View {
         }
     }
 
-    private func detailRow(_ row: DetailRow) -> some View {
-        standardDetailRow(row)
-            .paymentDetailRow(layout: .status)
-            .accessibilityElement(children: .combine)
-    }
-
-    private func standardDetailRow(_ row: DetailRow) -> some View {
-        PaymentDetailPair(label: row.label) {
-            if row.isPending {
-                // Value not resolved yet — hold the slot with a mini spinner (matches
-                // the confirm screen's loading-fee treatment) rather than dropping the
-                // row, so nothing below it shifts when the value arrives.
-                ProgressView().controlSize(.mini)
-            } else {
-                Text(row.value)
-                    .fontWeight(.regular)
-                    .truncationMode(.middle)
-                    .contentTransition(.opacity)
-            }
-        }
-    }
-
     private func handlePhase(_ newPhase: Phase, announce: Bool) {
         switch newPhase {
         case .success:
@@ -550,54 +557,49 @@ enum PayFlowContentLayout {
     case centered
 }
 
-/// Shared vertical scaffold for Pay flow screens. Its default anchored layout keeps the
-/// payment-details block at the **same** vertical position across confirm →
-/// processing → success (no jump as the state changes). Layout contract:
+/// Shared vertical scaffold for Pay flow screens. Its default anchored layout starts
+/// the content at the **same** height across confirm → processing → success (no
+/// jump as the state changes). Layout contract:
 ///
-///     [ topAccessory ]   ← overlaid at the top (e.g. mint chip); does NOT shift the anchor
-///     [ top inset — the hero starts at one height on the screen ]
-///     [ HERO BAND — fixed min-height, content centered ]   ← amount hero | spinner/check + title
-///     [ DETAILS BLOCK — its top edge starts at one locked Y everywhere ]
+///     [ top inset — the content starts at one height on the screen; `topAccessory`,
+///       who or what the payment is between, sits in it ]
+///     [ CONTENT ]        ← amount, its lines and notes | spinner/check, title, lines
 ///     [ flexible gap ]
-///     [ FOOTER ]         ← Pay / Done, pinned at the bottom
+///     [ FOOTER ]         ← what it costs, then Pay / Done, pinned at the bottom
 ///
-/// The hero band is a fixed height, so both the hero **and** the details-block top
-/// stay stationary regardless of how many detail rows a given phase shows. Content
-/// scrolls if it exceeds the viewport (small devices / large Dynamic Type) rather
-/// than clipping. Amount entry can instead center its content in the space above a
-/// fixed keypad by selecting `.centered`. The caller still owns the toolbar header.
+/// A review builds its content with `PayReviewHero`, which keeps the amount on one
+/// line of the screen however many lines follow it. Content scrolls if it exceeds the
+/// viewport (small devices / large Dynamic Type) rather than clipping. Amount entry
+/// can instead center its content in the space above a fixed keypad by selecting
+/// `.centered`. The caller still owns the toolbar header.
 ///
-/// The hero's height is measured from the top of the screen, not from the top
-/// of the space under the header (`PayFlowAnchor`), so a sheet with a title
+/// Where the content starts is measured from the top of the screen, not from the
+/// top of the space under the header (`PayFlowAnchor`), so a sheet with a title
 /// bar and a full screen with only a close button put the status icon and the
 /// amount on the same line.
-struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: View>: View {
-    /// Hero-band height — sized to the tallest hero (Cashu mint-identity + amount).
-    /// A floor, not a clamp: it grows for oversized Dynamic Type instead of clipping.
-    private static var heroBandHeight: CGFloat { 220 }
-    private static var heroDetailsGap: CGFloat { 8 }
-    /// Room after the details' last line. Scrolled to the end, the last line
-    /// (a New mint note) stops this far above the buttons rather than on them.
+struct PayFlowScaffold<TopAccessory: View, Content: View, Footer: View>: View {
+    /// Room after the last line. Scrolled to the end, that line (a New mint
+    /// note) stops this far above the buttons rather than on them.
     /// While it's still scrolled under the buttons, nothing changes. Android
     /// uses the same 24 (`spacing.section`).
     private static var endRoom: CGFloat { 24 }
+    /// Room over the footer, as on receipts: content cut off by it never
+    /// touches the cost line or the first button.
+    private static var footerGap: CGFloat { 12 }
 
     private let topAccessory: TopAccessory
-    private let hero: Hero
-    private let details: Details
+    private let content: Content
     private let footer: Footer
     private let contentLayout: PayFlowContentLayout
 
     init(
         contentLayout: PayFlowContentLayout = .anchoredScrollable,
-        @ViewBuilder hero: () -> Hero,
-        @ViewBuilder details: () -> Details,
+        @ViewBuilder content: () -> Content,
         @ViewBuilder footer: () -> Footer,
         @ViewBuilder topAccessory: () -> TopAccessory = { EmptyView() }
     ) {
         self.contentLayout = contentLayout
-        self.hero = hero()
-        self.details = details()
+        self.content = content()
         self.footer = footer()
         self.topAccessory = topAccessory()
     }
@@ -612,13 +614,16 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
             VStack(spacing: 0) {
                 if contentLayout == .anchoredScrollable {
                     if #available(iOS 26, *) {
-                        // The footer is a bar over the scroll view, so the details
-                        // run on behind the buttons under iOS's own soft scroll edge
+                        // The footer is a bar over the scroll view, so the content
+                        // runs on behind the buttons under iOS's own soft scroll edge
                         // effect: what's below (a New mint note) can be seen to be
-                        // there, not just a line fading out above Receive.
+                        // there, not just a line fading out above Receive. The
+                        // buttons and the cost line stand on the canvas.
                         anchoredScroll(topInset: topInset)
                             .scrollEdgeEffectStyle(.soft, for: .bottom)
-                            .safeAreaBar(edge: .bottom, spacing: 0) { footer }
+                            .safeAreaBar(edge: .bottom, spacing: 0) {
+                                footer.padding(.top, Self.footerGap).canvasFooter()
+                            }
                     } else {
                         anchoredScroll(topInset: topInset)
                             .modifier(PayFlowBottomScrollFade())
@@ -627,11 +632,9 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
                 } else {
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
-                        hero
+                        content
                             .frame(maxWidth: .infinity)
                             .layoutPriority(1)
-                        details
-                            .padding(.top, Self.heroDetailsGap)
                         Spacer(minLength: 0)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -639,36 +642,67 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
                     footer
                 }
             }
-            // The top accessory floats above the anchored content so its presence
-            // (confirm) or absence (status) never shifts the details-block Y.
-            .overlay(alignment: .top) { topAccessory }
         }
     }
 
-    /// The hero and details in a scroll view, the hero anchored in the upper
-    /// part of the page.
+    /// The content in a scroll view, started in the upper part of the page.
     private func anchoredScroll(topInset: CGFloat) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 0) {
-                Color.clear
-                    .frame(height: topInset)
-                hero
+                // The accessory lives in the inset and the clear space a
+                // review keeps above its amount, so it only moves the amount
+                // down when it needs more room than both (a long name in
+                // large type, a small phone).
+                ZStack(alignment: .top) {
+                    Color.clear
+                        .frame(height: topInset)
+                    topAccessory
+                        .padding(.bottom, -PayReviewHeroMetrics.accessoryReach)
+                }
+                content
                     .frame(maxWidth: .infinity)
-                    .frame(minHeight: Self.heroBandHeight)
-                details
-                    .padding(.top, Self.heroDetailsGap)
                     .padding(.bottom, Self.endRoom)
             }
             .frame(maxWidth: .infinity)
             // Resolve the anchored column's geometry as one rigid unit before it
             // combines with the parent. Without this, when the GeometryReader's
-            // size goes 0 → real on first layout, the hero/details interpolate
+            // size goes 0 → real on first layout, the content interpolates
             // from the (0,0) origin under any live ancestor .animation scope
             // (this screen's value: phase, or PaymentStatusView's value: phaseKey)
             // — sliding the amount hero in from the top-left. Isolating geometry
             // leaves opacity/scale transitions (the spinner→check morph) untouched.
             .geometryGroup()
         }
+    }
+}
+
+enum PayReviewHeroMetrics {
+    /// Clear space above the amount in a review.
+    static let amountInset: CGFloat = 40
+    /// Beside the amount, in a review and on the status screen after it: a
+    /// nine-digit amount scales down before it reaches the screen's edges, and
+    /// is the same size on both.
+    static let amountMargin: CGFloat = 28
+    /// How far a top accessory may reach into that space, leaving 16 pt
+    /// between it and the amount.
+    static let accessoryReach: CGFloat = 24
+    /// Above the avatars of a review's top accessory.
+    static let accessoryTopPadding: CGFloat = 20
+    /// From the amount to the first line, where no mint selector sits between
+    /// them. The selector brings its own room.
+    static let linesGap: CGFloat = 14
+}
+
+/// What a review shows: the amount, the mint it is paid from, whatever else
+/// there is to say in lines, and any notes after them. It is laid out from the
+/// amount down, so the amount keeps its place on the screen however much
+/// follows.
+struct PayReviewHero<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .padding(.top, PayReviewHeroMetrics.amountInset)
     }
 }
 
@@ -776,6 +810,12 @@ struct ConfirmCautionFace: View {
             .padding(.horizontal, 32)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// In a review, where it takes the amount's place: started above it, so its
+    /// icon and title land where the status screen's do.
+    func inReviewHero() -> some View {
+        padding(.top, -PayReviewHeroMetrics.amountInset)
     }
 }
 

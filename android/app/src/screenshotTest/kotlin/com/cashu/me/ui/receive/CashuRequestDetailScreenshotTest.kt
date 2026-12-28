@@ -5,8 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
 
-// The Cashu Request page: the QR over Nearby's status line, the Tap pill and
-// the shared detail rows. 360 × 752 is a 360 × 800 phone under its status and gesture bars, so
+// The Cashu Request page: the QR over Nearby's line, the tap line, the chips and
+// the lines. 360 × 752 is a 360 × 800 phone under its status and gesture bars, so
 // the common case must fit without scrolling. Each preview has its own
 // viewport height so Layoutlib never reuses a cached layer between them.
 
@@ -60,9 +60,9 @@ fun cashuRequestLightScreenshot() = CashuRequestDetailPreviewPage(CashuRequestSa
 @Composable
 fun cashuRequestDarkScreenshot() = CashuRequestDetailPreviewPage(CashuRequestSamples.AnyAmount, dark = true)
 
-// Worst cases for the rows: long names and values on a compact phone's width
-// at 200% text, where the rows stack. The viewport is tall enough to show the
-// whole page, which scrolls on a real phone, so the box is in the shot.
+// Worst cases for the lines and chips: long names and values on a compact
+// phone's width at 200% text. The viewport is tall enough to show the whole
+// page, which scrolls on a real phone.
 
 @PreviewTest
 @Preview(name = "cashu-request-long-names-compact-large-text", widthDp = 320, heightDp = 1800, fontScale = 2f)

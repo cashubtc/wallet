@@ -2,7 +2,7 @@ import SwiftUI
 import XCTest
 @testable import CashuWallet
 
-/// Notes after a screen's detail rows (`DetailNotes`): no glyph, so the words
+/// Notes after a screen's detail lines (`DetailNotes`): no glyph, so the words
 /// carry the tier, and VoiceOver still hears it first (Android `DetailNotesTest`).
 final class DetailNotesTests: XCTestCase {
     func testACautionSaysSoInItsTitleAndKeepsItsBodySecondary() {
@@ -19,7 +19,7 @@ final class DetailNotesTests: XCTestCase {
         XCTAssertEqual(DetailNoteInk.message(.caution, hasTitle: false), .tier(.caution))
     }
 
-    func testInformationAndSuccessWearTheRowsOwnInk() {
+    func testInformationAndSuccessWearTheLinesOwnInk() {
         for severity in [ErrorSeverity.info, .success] {
             XCTAssertEqual(DetailNoteInk.title(severity), .primary)
             XCTAssertEqual(DetailNoteInk.message(severity, hasTitle: true), .secondary)
@@ -42,8 +42,8 @@ final class DetailNotesTests: XCTestCase {
         )
     }
 
-    func testTheNotesSitUnderTheBoxLikeASectionFooter() {
-        XCTAssertEqual(DetailNotes<EmptyView>.gap(beforeNoteAt: 0), 8)
+    func testTheNotesStandApartFromTheLinesAboveThem() {
+        XCTAssertEqual(DetailNotes<EmptyView>.gap(beforeNoteAt: 0), 16)
         XCTAssertEqual(DetailNotes<EmptyView>.gap(beforeNoteAt: 1), 12)
         XCTAssertEqual(DetailNotes<EmptyView>.gap(beforeNoteAt: 2), 12)
     }

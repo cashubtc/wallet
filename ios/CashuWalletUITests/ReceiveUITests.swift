@@ -141,19 +141,18 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         dismissOffer()
         openOffer()
         assertNoDescription()
-        // An offer for any amount: the row reads as its action until one is set.
+        // An offer for any amount shows none; setting one puts it under the code.
         tapWhenReady(app.buttons["Set an amount"])
-        let amountRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Amount")).firstMatch
         tapWhenReady(app.buttons["2"])
         tapWhenReady(app.buttons["1"])
         tapWhenReady(app.buttons["Done"])
-        assertAmount(amountRow)
+        assertAmount()
         editDescription("Fixed amount coffee")
         assertDescription("Fixed amount coffee")
-        assertAmount(amountRow)
+        assertAmount()
         editDescription("   ")
         assertNoDescription()
-        assertAmount(amountRow)
+        assertAmount()
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Live BOLT12 offer after clearing and reopening"
         attachment.lifetime = .keepAlways
@@ -167,24 +166,27 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         XCTAssertTrue(screen("receive-lightning-screen").waitForNonExistence(timeout: 10))
     }
 
-    /// The Description row, or "Add a description" while there is none.
-    private var descriptionRow: XCUIElement {
+    /// The chip that writes a description, or edits the one there is.
+    private var descriptionChip: XCUIElement {
         app.buttons.matching(NSPredicate(
-            format: "label BEGINSWITH %@ OR label == %@", "Description", "Add a description"
+            format: "label == %@ OR label == %@", "Edit description", "Add a description"
         )).firstMatch
     }
+
+    /// The description itself, in quotes under the code.
+    private var quotedDescription: XCUIElement { app.staticTexts["payment-description-preview"] }
 
     private func openOffer() {
         tapWhenReady(app.buttons["wallet-action-receive"])
         tapWhenReady(app.buttons["wallet-flow-receiveLightning"])
         tapWhenReady(app.buttons["Receive method: Lightning invoice, One-time, instant"])
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Reusable invoice")).firstMatch)
-        XCTAssertTrue(descriptionRow.waitForExistence(timeout: 30), "Live mint must enable the Description row")
+        XCTAssertTrue(descriptionChip.waitForExistence(timeout: 30), "Live mint must allow a description")
     }
 
     private func editDescription(_ draft: String) {
-        if !descriptionRow.isHittable { app.swipeUp() }
-        tapWhenReady(descriptionRow)
+        if !descriptionChip.isHittable { app.swipeUp() }
+        tapWhenReady(descriptionChip)
         let field = screen("reusable-description-field")
         tapWhenReady(field)
         // A fresh simulator can show the system keyboard's first-use introduction.
@@ -205,19 +207,20 @@ final class LiveBolt12DescriptionUITests: UITestBase {
 
     private func assertDescription(_ text: String) {
         let updated = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", text), object: descriptionRow)
+            predicate: NSPredicate(format: "label CONTAINS %@", text), object: quotedDescription)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 30), .completed)
     }
 
-    /// With no description the row reads as its action, with no value.
+    /// With no description only the way to add one is left.
     private func assertNoDescription() {
         XCTAssertTrue(app.buttons["Add a description"].waitForExistence(timeout: 30))
-        XCTAssertFalse(app.staticTexts["None"].exists)
+        XCTAssertFalse(quotedDescription.exists)
     }
 
-    private func assertAmount(_ row: XCUIElement) {
-        let updated = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", "21"), object: row)
-        XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 30), .completed)
+    /// The amount shows large under the code, and its chip changes it.
+    private func assertAmount() {
+        XCTAssertTrue(app.buttons["Change amount"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "21 sats")).firstMatch.exists)
     }
 }

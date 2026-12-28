@@ -113,7 +113,7 @@ class NfcReceiveSuccessTransitionComposeTest {
         }
         compose.onNodeWithContentDescription("Success").assertIsDisplayed()
         compose.onNodeWithContentDescription("Amount: 19 sat", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("Minibits mint").assertIsDisplayed()
+        compose.onNodeWithText("To Minibits mint").assertIsDisplayed()
         compose.onNodeWithText("Done").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, completions) }
     }

@@ -38,7 +38,7 @@ struct CashuRequestCatalogView: View {
         if base == "cycle" {
             CashuRequestCycleCatalog()
         } else if base == "name-sheet" {
-            // The name sheet as `NearbyReceiveRow` presents it.
+            // The name sheet as `NearbyReceiveRadar` presents it.
             CashuRequestCatalogPage(fixture: Fixture.named("any-nearby"))
                 .sheet(isPresented: .constant(true)) {
                     NearbyNameEditSheet(name: "Bright Falcon", onSave: { _ in })
@@ -126,8 +126,8 @@ struct CashuRequestCatalogView: View {
             )
         }
 
-        var rows: [CashuRequestInspectorRow] {
-            CashuRequestInspectorRows.build(request: request, mints: mints, transferActive: false) { amount, _ in
+        var facts: CashuRequestFacts {
+            CashuRequestInspector.facts(request: request, mints: mints, transferActive: false) { amount, _ in
                 AmountFormatter.sats(amount, useBitcoinSymbol: true)
             }
         }
@@ -144,7 +144,7 @@ struct CashuRequestCatalogView: View {
     }
 }
 
-/// The page itself: the real layout, rows and footer over a fixture.
+/// The page itself: the real layout, details and footer over a fixture.
 private struct CashuRequestCatalogPage: View {
     let fixture: CashuRequestCatalogView.Fixture
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -164,7 +164,7 @@ private struct CashuRequestCatalogPage: View {
                             message: "This wallet can't receive payments for this request. Check your Nostr key under Nostr in Settings."
                         )
                         : nil,
-                    rows: fixture.rows,
+                    facts: fixture.facts,
                     regenerationError: fixture.error ? "Couldn't update the request. Please try again." : nil,
                     onEdit: { _ in },
                     onDetails: {}

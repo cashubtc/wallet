@@ -24,11 +24,12 @@ Cashu Wallet is a **system utility**, not a crypto dashboard. The bar is set by 
 | **Tabular Figure Rule** | All balances/amounts/fees use a monospaced-digit `FontFeatureSetting` and animate digits independently (`Modifier.animateContentSize` + `AnimatedContent` with `numericContentTransform`). |
 | **System-Style Rule** | All text uses `MaterialTheme.typography.*` slots so it scales with system font size. No hardcoded `sp` outside the theme file. |
 | **Flat-By-Default Rule** | No elevation on rows, cards, buttons. Depth comes from M3 tonal surfaces and deliberate spacing. **One exception:** transient success toast (a floating M3 surface). |
-| **CanvasDivider Rule** | Use a 0.5dp `HorizontalDivider` with 28dp leading inset where a detail screen needs explicit separation. Home and History activity rows omit dividers and rely on spacing. |
+| **CanvasDivider Rule** | A hairline marks only where content scrolls under pinned buttons, and Transfer's route. Home and History activity rows and payment details omit dividers and rely on spacing. |
 | **Share-At-Top Rule** | When a screen shows a shareable QR (invoice, request, token, transaction), `Share` lives in the `TopAppBar` actions, never in the footer button stack. |
 | **Singular Button Rule** | Primary AND secondary CTAs both use `FilledTonalButton`. No `OutlinedButton`, no inverted-fill. Hierarchy via copy and disabled state. The single most-prominent action per screen (e.g. "Create Wallet") may use `Button` (filled). |
 | **Iconless-CTA Rule** | Primary CTAs (Copy, Send, Receive, Continue, New Request) are text-only. No leading icons. |
-| **Iconless-Row Rule** | Two-column detail rows (`InspectorRow`) on receipts, pay/receive confirms, and `PaymentStatusScreen` are label + value only — no `leadingIcon`. Trailing affordances (pencil, link arrow) stay. Method/action and Settings rows keep their leading icons. |
+| **Said-in-Words Rule** | Receipts, pay/receive confirms, requests and `PaymentStatusScreen` say their facts in short centred lines (`DetailLines`), never as labels and values. What can be changed or opened is a `DetailChip`; identifiers live on the Details page. |
+| **Iconless-Row Rule** | A fact is words only — no `leadingIcon`. A chip's trailing glyph (pencil, chevron, link arrow) stays. Method/action and Settings rows keep their leading icons. |
 | **Copy Feedback Rule** | Copy affordances never morph into checkmarks or change their label. A successful copy raises the shared, one-at-a-time top-center confirmation toast for 2.2s. One pass-through app-level dialog owns the toast above sheets and scrims; sheet content must not mount another host. The toast has no icon or bounce and respects the system motion scale. |
 
 ---
@@ -372,7 +373,7 @@ Body:
 
 **Face B — Token detail** (the *Receive Token Detail* face).
 - Amount (large, centered).
-- Inspector rows: Fee (with loading spinner while computing), Mint (truncated), P2PK status (e.g. "Locked to your key").
+- Lines: "To {mint}", P2PK status (e.g. "Locked to your key"), the memo in quotes; the fee in one line above the button ("Checking the fee…" while computing).
 - "Receive" `FilledTonalButton` — fires immediately, no confirm. On success: success toast, dismiss back to caller.
 - "Receive later" `TextButton` — saves to `PendingReceiveTokens`; row appears in History.
 
@@ -406,14 +407,16 @@ Body:
 - QR card.
 - Amount (if fixed; otherwise hidden).
 - Status: same waiting / live-burst / persistent count states as Receive Lightning.
-- **Inspector rows** — `ListItem`s with label, trailing value, and (on editable rows) a trailing pencil `IconButton`. No leading icon (Iconless-Row Rule). Inspector divider is 0.5dp at 8dp horizontal inset (tighter than canvas).
+- **Chips** — `DetailChip`s showing the value, with a trailing pencil:
 
-| Row | Editable | Tap behavior |
-|-----|---------|--------------|
-| Mint | Yes | Opens `ModalBottomSheet` mint picker; on select, regenerates request. |
-| Amount | Yes | Opens `ModalBottomSheet` with number pad; on confirm, regenerates request. |
-| Unit | No | — |
-| Created | No | — |
+| Chip | Tap behavior |
+|-----|--------------|
+| Amount | Opens `ModalBottomSheet` with number pad; on confirm, regenerates request. |
+| Mint | Opens `ModalBottomSheet` mint picker; on select, regenerates request. |
+| Unit | Only when the mint has several. Opens the unit picker; on select, regenerates request. |
+| Details | Opens the Details page, which also has the request's date. |
+
+- **Lines** — the description in quotes and "{amount} received".
 
 - **Copy `FilledTonalButton`** — copies encoded request.
 - **New Request `TextButton`** — regenerates from scratch.
@@ -435,10 +438,9 @@ detail routes because they are active workspaces rather than receipts.
 Body, top-to-bottom:
 1. **QR card** if the transaction has a shareable payload (token / invoice / address); else a centered 64dp status glyph.
 2. **Amount** (large, monospaced, colored per status rules).
-3. **Status row** — plain monochrome label/value.
-4. **Inspector rows**: plain two-column labels and values with no leading field icons. Copyable reference values use a static trailing Copy affordance. Opaque values, including Payment Proof, display as `prefix(8)…suffix(6)` while copying the full value.
-5. **External link row** — "View in block explorer" for on-chain.
-6. **Copy `FilledTonalButton`** if there is a copyable payload (quiet secondary footer action), separated from the final metadata row by deliberate breathing room. Copy feedback uses the shared top toast.
+3. **Lines** — what happened and when ("Paid Dec 25 at 6:04 PM"), the mint and the fee ("From Demo mint, ₿2 network fee"), the description in quotes.
+4. **Chips** — "Manage" for unclaimed ecash you sent, "Explorer" for on-chain, "Details" always. Identifiers and the Payment Proof are on Details, displayed as `prefix(8)…suffix(6)` while copying the full value.
+5. **Copy `FilledTonalButton`** if there is a copyable payload (quiet secondary footer action), separated from the content by deliberate breathing room. Copy feedback uses the shared top toast.
 
 Long-press on QR opens `DropdownMenu` (Copy, Share).
 

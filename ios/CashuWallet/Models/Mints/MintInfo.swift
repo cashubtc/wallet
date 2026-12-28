@@ -26,7 +26,7 @@ struct MintInfo: Identifiable, Equatable, Codable {
 
     /// NUT-04 bolt12 `MintMethodSettings.description`. Default false so records
     /// persisted before this landed, and mints that omit the field, fail closed
-    /// (the Description row stays hidden until a live fetch advertises true).
+    /// (the description chip stays hidden until a live fetch advertises true).
     var supportsBolt12MintDescription: Bool = false
 
     /// NUT-05 bolt11 `amountless` option for the sat unit: the mint can pay an

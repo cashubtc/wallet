@@ -52,47 +52,49 @@ class PaymentStatusAccessibilityComposeTest {
 
         assertEquals(LiveRegionMode.Polite, semantics[SemanticsProperties.LiveRegion])
     }
+
     @Test
-    fun largeTextStacksReadOnlyAndEditableValuesWithoutTruncation() {
-        val mint = "A receiving mint with a deliberately long descriptive name"
-        val fee = "21,000,000 sat"
+    fun largeTextShowsEveryFactWhole() {
+        val facts = PaymentStatusFacts(
+            amount = "21,000,000 sat",
+            to = "A receiving mint with a deliberately long descriptive name",
+            from = "mint.northwind-industries-holdings.example.com",
+            fee = DetailFee.Amount("21,000 sat", isNetwork = true),
+        )
         compose.setCashuContent(fontScale = 2f) {
             Surface(Modifier.testTag("accessible-payment-details")) {
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                    InspectorRow("Mint", mint)
-                    InspectorRow("Fees", fee, editable = true, onClick = {})
+                    DetailLines { facts.lines(amountIsShown = false, failed = false).forEach { DetailLine(it) } }
                 }
             }
         }
         compose.onNodeWithTag("accessible-payment-details").captureToImage()
             .asAndroidBitmap().writeToTestStorage("payment-details-large-text")
-        for ((label, value) in listOf("Mint" to mint, "Fees" to fee)) {
-            val labelNode = compose.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode()
-            val valueNode = compose.onNodeWithText(value, useUnmergedTree = true)
-            assertTrue(valueNode.fetchSemanticsNode().boundsInRoot.top >= labelNode.boundsInRoot.bottom)
-            val layouts = mutableListOf<TextLayoutResult>()
-            valueNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertTrue(layouts.isNotEmpty())
-            val layout = layouts.single()
-            assertEquals(value.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
-            assertFalse("Full $label value must remain readable", layout.hasVisualOverflow)
-        }
+        assertShownWhole("21,000,000 sat to ${facts.to}")
+        assertShownWhole("From ${facts.from}, 21,000 sat network fee")
     }
 
     @Test
-    fun longMintNameStacksAtDefaultTextSize() {
+    fun longMintNameWrapsAtDefaultTextSize() {
         val mint = "A receiving mint with a deliberately long descriptive name"
         compose.setCashuContent {
             Surface {
-                Column(Modifier.width(320.dp)) { InspectorRow("Mint", mint) }
+                Column(Modifier.width(320.dp)) { DetailLines { DetailLine("From $mint") } }
             }
         }
-        val label = compose.onNodeWithText("Mint", useUnmergedTree = true).fetchSemanticsNode()
-        val value = compose.onNodeWithText(mint, useUnmergedTree = true)
-        assertTrue(value.fetchSemanticsNode().boundsInRoot.top >= label.boundsInRoot.bottom)
+        assertShownWhole("From $mint")
+    }
+
+    private fun assertShownWhole(words: String) {
         val layouts = mutableListOf<TextLayoutResult>()
-        value.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertFalse(layouts.single().hasVisualOverflow)
+        compose.onNodeWithText(words, useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertFalse("\"$words\" must remain readable", layout.hasVisualOverflow)
+        assertFalse(
+            "\"$words\" must not end in an ellipsis",
+            (0 until layout.lineCount).any { layout.isLineEllipsized(it) },
+        )
     }
 
     @Test
@@ -103,7 +105,7 @@ class PaymentStatusAccessibilityComposeTest {
             Surface {
                 PaymentStatusScreen(phase = phase.value,
                     title = if (phase.value == PaymentStatusPhase.Processing) "Processing" else "Payment sent",
-                    successAmount = "27,237 sat", onDone = {})
+                    facts = PaymentStatusFacts(amount = "27,237 sat"), onDone = {})
             }
         }
         compose.mainClock.advanceTimeBy(1_000)

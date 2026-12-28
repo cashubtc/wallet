@@ -9,14 +9,6 @@ import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
 
-data class TransactionDetailField(
-    val label: String,
-    val value: String,
-    // Full untruncated payload for tap-to-copy rows (the display `value` may be
-    // middle-truncated); null = row is not copyable.
-    val copyValue: String? = null,
-)
-
 object TransactionDisplay {
     // Kind-first, capitalized kind, lowercase verb — single source of truth for
     // rows, the detail title AND title search, so a row and the sheet it opens
@@ -68,28 +60,6 @@ object TransactionDisplay {
      */
     fun rowSubtitle(transaction: WalletTransaction, relativeTime: String): String =
         if (transaction.isPendingOnchainDeposit) transaction.statusNote ?: "Pending" else relativeTime
-
-    // Explicit, monochrome lifecycle text in the shared receipt inspector.
-    fun statusText(transaction: WalletTransaction): String = when {
-        // Says which leg is outstanding while the transfer is in flight.
-        transaction.transfer != null ->
-            if (transaction.status == TransactionStatus.Completed) "Completed" else transaction.displayStatusText
-        else -> when (transaction.status) {
-            TransactionStatus.Completed -> when (transaction.kind) {
-                TransactionKind.Ecash -> "Claimed"
-                TransactionKind.Lightning -> "Paid"
-                TransactionKind.Onchain -> "Confirmed"
-            }
-            // An incoming deposit names its stage — the same words its History
-            // row and the receive sheet use (DESIGN.md → On-chain receive status).
-            TransactionStatus.Pending ->
-                transaction.statusNote?.takeIf {
-                    transaction.kind == TransactionKind.Onchain && transaction.type == TransactionType.Incoming
-                } ?: "Pending"
-            TransactionStatus.Failed -> if (transaction.isReclaimedEcash) "Reclaimed" else "Failed"
-            TransactionStatus.Expired -> "Expired"
-        }
-    }
 
     fun qrContent(transaction: WalletTransaction): String? =
         transaction.token ?: transaction.invoice
@@ -148,52 +118,6 @@ object TransactionDisplay {
         else -> "Copied ${qrLabel(transaction).replaceFirstChar { it.lowercase() }}"
     }
 
-    // Detail rows follow the iOS canon: Status first (monochrome), Date, then
-    // conditional essentials — Fee when > 0, Mint, Lightning payment proof,
-    // or on-chain Address/Transaction ID. Type/Direction/Unit rows stay dropped;
-    // amounts and fees already carry their native unit. A transfer names its
-    // two mints as From and To instead. [mintName] resolves a mint URL to the
-    // name the wallet knows it by; the host is the fallback.
-    fun detailFields(
-        transaction: WalletTransaction,
-        mintName: (String) -> String = ::mintHost,
-    ): List<TransactionDetailField> =
-        buildList {
-            add(TransactionDetailField("Status", statusText(transaction)))
-            add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
-            if (transaction.fee > 0) add(TransactionDetailField("Fee", formatNativeAmount(transaction.fee, transaction.unit)))
-            transaction.transfer?.let { transfer ->
-                // Both ends are the user's own mints; the Lightning payment
-                // between them is plumbing, so its proof is not shown.
-                add(TransactionDetailField("From", mintName(transfer.sourceMintUrl)))
-                add(TransactionDetailField("To", mintName(transfer.destinationMintUrl)))
-                return@buildList
-            }
-            transaction.mintUrl?.let { add(TransactionDetailField("Mint", mintName(it))) }
-            val descriptionHash = transaction.descriptionHash
-            if (descriptionHash != null) {
-                add(TransactionDetailField("Hash", middleTruncated(descriptionHash), copyValue = descriptionHash))
-            } else {
-                transaction.displayDescription
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { add(TransactionDetailField("Memo", it)) }
-            }
-            if (transaction.kind == TransactionKind.Onchain) {
-                // Address/txid are reference blobs — show the decoder's standard
-                // 8…6 short form; tap-to-copy carries the full value.
-                transaction.invoice?.let {
-                    add(TransactionDetailField("Address", middleTruncated(it), copyValue = it))
-                }
-                transaction.preimage?.let {
-                    add(TransactionDetailField("Transaction ID", middleTruncated(it), copyValue = it))
-                }
-            } else {
-                transaction.preimage?.let {
-                    add(TransactionDetailField("Payment Proof", middleTruncated(it), copyValue = it))
-                }
-            }
-        }
-
     /** `prefix(8)…suffix(6)` middle-truncation, the decoder's convention for
      *  opaque destination blobs; short strings pass through untouched. */
     internal fun middleTruncated(value: String): String =
@@ -205,9 +129,6 @@ object TransactionDisplay {
         } else {
             CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
         }
-
-    // "Dec 30, 2026 at 2:09 PM", on the phone's clock (iOS TransactionDetailView).
-    private fun formatDetailDate(epochMillis: Long): String = DateDisplay().dateAndTime(epochMillis)
 
     private fun mintHost(url: String): String =
         runCatching { URI.create(url).host }

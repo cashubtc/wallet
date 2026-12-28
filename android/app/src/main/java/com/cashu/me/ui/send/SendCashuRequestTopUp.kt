@@ -29,8 +29,8 @@ internal fun cashuRequestPayButtonText(
 
 /**
  * How a Cashu request's target mint is named on its pay screen: by the name
- * the wallet holds it under, so the button and the Mint row say the same
- * thing, and by its host only when the wallet doesn't hold it yet.
+ * the wallet holds it under, so the button and the line about the mint say the
+ * same thing, and by its host only when the wallet doesn't hold it yet.
  */
 internal fun cashuRequestMintLabel(url: String, heldMints: List<MintInfo>): String =
     heldMintName(url, heldMints) ?: cashuRequestMintDisplayName(url)

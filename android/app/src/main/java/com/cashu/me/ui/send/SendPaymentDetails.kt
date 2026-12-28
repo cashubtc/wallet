@@ -2,10 +2,14 @@ package com.cashu.me.ui.send
 
 import com.cashu.me.Core.CashuPaymentRequestRoute
 import com.cashu.me.Core.PaymentRequestDecodeResult
+import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Models.MeltPaymentResult
 import com.cashu.me.Models.MeltPaymentSummary
 import com.cashu.me.Models.MeltQuoteInfo
 import com.cashu.me.Models.MintInfo
+import com.cashu.me.ui.components.DetailFee
+import com.cashu.me.ui.components.DetailWords
+import com.cashu.me.ui.components.PaymentStatusFacts
 import java.net.URI
 
 /** The rail the unified destination field locked onto. */
@@ -28,291 +32,152 @@ internal sealed interface LockedRail {
     ) : LockedRail
 }
 
-/** Stable identity and order for facts shown throughout a payment attempt. */
-internal enum class SendPaymentDetailKey {
-    Method,
-    Destination,
-    Amount,
-    NetworkFee,
-    Total,
-    InputFee,
-    Mint,
-    Memo,
-    Route,
-}
+/**
+ * What a payment costs, as far as its status knows. A fee that isn't known yet
+ * is never a fee of zero.
+ */
+internal sealed interface SendPaymentFee {
+    /** The mint's own charge, still being worked out. */
+    data object Checking : SendPaymentFee
 
-/** Typed values prevent unresolved fees from being formatted as zero. */
-internal sealed interface SendPaymentDetailValue {
-    data class Text(val text: String) : SendPaymentDetailValue
+    /** The money moves over Lightning first, which costs something once it has. */
+    data object ToFollow : SendPaymentFee
+
+    data object Unavailable : SendPaymentFee
+
+    /** [isNetwork] over Lightning or Bitcoin; a mint's own charge is just a fee. */
     data class Sats(
         val amount: Long,
         val isUpperBound: Boolean = false,
-        val excludesMintFees: Boolean = false,
-    ) : SendPaymentDetailValue
-    data object Pending : SendPaymentDetailValue
-    data object Unavailable : SendPaymentDetailValue
+        val isNetwork: Boolean = true,
+    ) : SendPaymentFee
 }
-
-internal data class SendPaymentDetailRow(
-    val key: SendPaymentDetailKey,
-    val label: String,
-    val value: SendPaymentDetailValue,
-    val valueMonospaced: Boolean = false,
-) {
-    /**
-     * A fee row whose fee is known to be zero (not a bound, not pending). It is
-     * left out on screen: a fee of zero has no row.
-     */
-    val isZeroFee: Boolean
-        get() = key in SendPaymentFeeKeys && (value as? SendPaymentDetailValue.Sats)?.let {
-            it.amount == 0L && !it.isUpperBound && !it.excludesMintFees
-        } == true
-}
-
-/** The rows that hold a fee: the Lightning network fee and a Cashu Request's input fee. */
-internal val SendPaymentFeeKeys = setOf(
-    SendPaymentDetailKey.NetworkFee,
-    SendPaymentDetailKey.InputFee,
-)
 
 /**
- * Immutable payment-fact snapshot carried by processing, success, and failure.
+ * Immutable snapshot of a payment's facts, carried by processing, success and
+ * failure. The status screen says them in lines ([facts]).
  *
- * The row keys are fixed when Pay is tapped. Values may become more precise
- * (a pending fallback fee can resolve, or a settled melt can replace its fee
- * upper bound with the actual fee), but rows are never inserted or removed
- * between terminal phases. A fee that settles at zero keeps its row here; the
- * screen leaves it out ([SendPaymentDetailRow.isZeroFee]).
+ * Which facts there are is settled when Pay is tapped. They may become more
+ * precise (a fallback's fee and mint resolve, a settled melt replaces its
+ * reserve with the fee paid), so the lines never jump between phases. A fee
+ * that settles at zero stays here, and nothing is said of it.
  */
 internal data class SendPaymentDetails(
-    val rows: List<SendPaymentDetailRow>,
+    val amountSats: Long,
+    val fee: SendPaymentFee,
+    /** Who is paid, where that says something. An invoice names nobody. */
+    val to: String? = null,
+    val mintName: String? = null,
+    /** How a Cashu Request is paid; null for a melt. */
+    val route: CashuPaymentRequestRoute? = null,
+    val memo: String? = null,
+    /** A Cashu Request asks for its amount, whatever the melt that funds it moved. */
+    val isRequest: Boolean = false,
 ) {
-    init {
-        require(rows.map { it.key }.distinct().size == rows.size) {
-            "Payment detail keys must be unique."
-        }
-    }
-
-    val keys: List<SendPaymentDetailKey> get() = rows.map { it.key }
-
     fun withNetworkFeeUpperBound(amountSats: Long): SendPaymentDetails =
-        replacing(SendPaymentDetailKey.NetworkFee, SendPaymentDetailValue.Sats(amountSats, isUpperBound = true))
+        copy(fee = SendPaymentFee.Sats(amountSats, isUpperBound = true))
 
-    fun withMintName(name: String): SendPaymentDetails =
-        replacing(SendPaymentDetailKey.Mint, SendPaymentDetailValue.Text(name))
+    fun withMintName(name: String): SendPaymentDetails = copy(mintName = name)
 
     fun withMeltResult(result: MeltPaymentResult): SendPaymentDetails {
         val summary = MeltPaymentSummary(result)
-        val isMelt = rows.any { it.key == SendPaymentDetailKey.Total }
-        return copy(rows = rows.map { row ->
-            when (row.key) {
-                SendPaymentDetailKey.Amount -> if (isMelt) row.copy(value = SendPaymentDetailValue.Sats(summary.amount)) else row
-                SendPaymentDetailKey.NetworkFee -> row.copy(value = summary.fee.detailValue(summary.isUpperBound))
-                SendPaymentDetailKey.Total -> row.copy(
-                    label = summary.totalLabel,
-                    value = summary.total.detailValue(summary.isUpperBound),
-                )
-                else -> row
-            }
-        })
+        return copy(
+            amountSats = if (isRequest) amountSats else summary.amount,
+            fee = summary.fee?.let { SendPaymentFee.Sats(it, isUpperBound = summary.isUpperBound) }
+                ?: SendPaymentFee.Unavailable,
+        )
     }
 
-    fun resolvingFailed(): SendPaymentDetails = copy(
-        rows = rows.map { row ->
-            if (row.value == SendPaymentDetailValue.Pending) {
-                row.copy(value = SendPaymentDetailValue.Unavailable)
-            } else {
-                row
-            }
-        },
-    )
+    /** Once paid, a mint's charge that was still being worked out: what the [estimate] found, or unavailable. */
+    fun settlingMintFee(estimate: CashuRequestFeeEstimate): SendPaymentDetails = when {
+        fee != SendPaymentFee.Checking -> this
+        else -> copy(fee = estimate.paymentFee(usesNetworkRoute = false).takeIf { it != SendPaymentFee.Checking }
+            ?: SendPaymentFee.Unavailable)
+    }
 
-    private fun replacing(
-        key: SendPaymentDetailKey,
-        value: SendPaymentDetailValue,
-    ): SendPaymentDetails {
-        if (rows.none { it.key == key }) return this
-        return copy(rows = rows.map { row -> if (row.key == key) row.copy(value = value) else row })
+    fun resolvingFailed(): SendPaymentDetails = when (fee) {
+        SendPaymentFee.Checking, SendPaymentFee.ToFollow -> copy(fee = SendPaymentFee.Unavailable)
+        SendPaymentFee.Unavailable, is SendPaymentFee.Sats -> this
+    }
+
+    fun facts(format: (Long) -> String): PaymentStatusFacts = PaymentStatusFacts(
+        amount = format(amountSats),
+        to = to,
+        from = mintName,
+        fee = fee.words(format),
+        notes = listOfNotNull(DetailWords.routeTaken(route)),
+        memo = memo,
+    )
+}
+
+/** The fee as the screens say it, null once it is known that there is none. */
+internal fun SendPaymentFee.words(format: (Long) -> String): DetailFee? = when (this) {
+    SendPaymentFee.Checking -> DetailFee.Checking
+    SendPaymentFee.ToFollow -> DetailFee.ToFollow
+    SendPaymentFee.Unavailable -> DetailFee.Unavailable
+    is SendPaymentFee.Sats -> when {
+        // Even a bound of zero is said: it is an estimate, not a promise.
+        isUpperBound -> DetailFee.UpTo(format(amount))
+        amount == 0L -> null
+        else -> DetailFee.Amount(format(amount), isNetwork = isNetwork)
     }
 }
 
-/**
- * Documents the unified Send terminal row contract:
- *
- * - Melt rails: Method, on-chain Destination when applicable, Amount,
- *   Network fee, Total, and Mint.
- * - Cashu Request: Method, Amount, Input/Network fee context, Mint when known,
- *   Memo when supplied, and a Route row when payment changes rails or needs a top-up.
- */
+/** The facts of the payment Pay was tapped for, on every rail. */
 internal fun buildSendPaymentDetails(
     rail: LockedRail,
     cashuRoute: CashuPaymentRequestRoute?,
     amountSats: Long,
     mint: MintInfo?,
     meltQuote: MeltQuoteInfo?,
-    cashuInputFeeSats: Long? = null,
-    cashuInputFeePending: Boolean = false,
+    cashuFeeEstimate: CashuRequestFeeEstimate = CashuRequestFeeEstimate.Unrequested,
     heldMints: List<MintInfo> = emptyList(),
-): SendPaymentDetails {
-    val rows = when (rail) {
-        is LockedRail.Melt -> buildMeltDetails(
-            rail = rail,
-            amountSats = amountSats,
-            mint = mint,
-            quote = meltQuote,
-        )
-        is LockedRail.Creq -> buildCashuRequestDetails(
-            rail = rail,
-            route = cashuRoute,
-            amountSats = amountSats,
-            mint = mint,
-            inputFeeSats = cashuInputFeeSats,
-            inputFeePending = cashuInputFeePending,
-            heldMints = heldMints,
-        )
-    }
-    return SendPaymentDetails(rows)
-}
-
-private fun buildMeltDetails(
-    rail: LockedRail.Melt,
-    amountSats: Long,
-    mint: MintInfo?,
-    quote: MeltQuoteInfo?,
-): List<SendPaymentDetailRow> = buildList {
-    add(textRow(SendPaymentDetailKey.Method, "Method", meltMethodName(rail, quote)))
-    if (rail.decoded is PaymentRequestDecodeResult.Onchain) {
-        add(
-            textRow(
-                SendPaymentDetailKey.Destination,
-                "To",
-                rail.decoded.address,
-                valueMonospaced = true,
-            ),
-        )
-    }
-    add(satsRow(SendPaymentDetailKey.Amount, "Amount", quote?.amount ?: amountSats))
-    add(
-        SendPaymentDetailRow(
-            key = SendPaymentDetailKey.NetworkFee,
-            label = "Network fee",
-            value = quote?.let {
-                SendPaymentDetailValue.Sats(it.feeReserve, isUpperBound = true)
-            } ?: SendPaymentDetailValue.Pending,
-            valueMonospaced = true,
-        ),
+): SendPaymentDetails = when (rail) {
+    is LockedRail.Melt -> SendPaymentDetails(
+        amountSats = meltQuote?.amount ?: amountSats,
+        fee = meltQuote?.let { SendPaymentFee.Sats(it.feeReserve, isUpperBound = true) } ?: SendPaymentFee.Checking,
+        to = meltPayee(rail),
+        mintName = meltMintName(mint, meltQuote),
     )
-    add(
-        SendPaymentDetailRow(
-            key = SendPaymentDetailKey.Total,
-            label = "Amount + fee reserve",
-            value = quote?.let {
-                MeltPaymentSummary(it).total?.let { total ->
-                    SendPaymentDetailValue.Sats(total, excludesMintFees = true)
-                } ?: SendPaymentDetailValue.Unavailable
-            }
-                ?: SendPaymentDetailValue.Pending,
-            valueMonospaced = true,
-        ),
+    is LockedRail.Creq -> SendPaymentDetails(
+        amountSats = amountSats,
+        fee = cashuFeeEstimate.paymentFee(usesNetworkRoute = cashuRoute.usesNetwork) ?: SendPaymentFee.Unavailable,
+        mintName = cashuRequestPayingMintName(cashuRoute, mint, heldMints),
+        route = cashuRoute,
+        memo = rail.decoded.summary.description?.trim()?.takeIf { it.isNotEmpty() },
+        isRequest = true,
     )
-    val quoteMintUrl = quote?.mintUrl?.takeIf { it.isNotBlank() }
-    val mintName = if (quoteMintUrl != null) {
-        mint
-            ?.takeIf { sameMintUrl(it.url, quoteMintUrl) }
-            ?.name
-            ?.takeIf { it.isNotBlank() }
-            ?: mintDisplayName(quoteMintUrl)
-    } else {
-        mint?.name?.takeIf { it.isNotBlank() }
-    }
-    if (mintName != null) {
-        add(textRow(SendPaymentDetailKey.Mint, "Mint", mintName))
-    }
 }
 
-private fun buildCashuRequestDetails(
-    rail: LockedRail.Creq,
-    route: CashuPaymentRequestRoute?,
-    amountSats: Long,
-    mint: MintInfo?,
-    inputFeeSats: Long?,
-    inputFeePending: Boolean,
-    heldMints: List<MintInfo>,
-): List<SendPaymentDetailRow> = buildList {
-    add(textRow(SendPaymentDetailKey.Method, "Method", "Cashu Request"))
-    add(satsRow(SendPaymentDetailKey.Amount, "Amount", amountSats))
+/** Whether paying the request moves money over Lightning on the way. */
+internal val CashuPaymentRequestRoute?.usesNetwork: Boolean
+    get() = this is CashuPaymentRequestRoute.PayBolt11Fallback || this is CashuPaymentRequestRoute.AcquireThenPay
 
-    val networkRoute = route is CashuPaymentRequestRoute.PayBolt11Fallback ||
-        route is CashuPaymentRequestRoute.AcquireThenPay
-    add(
-        SendPaymentDetailRow(
-            key = if (networkRoute) SendPaymentDetailKey.NetworkFee else SendPaymentDetailKey.InputFee,
-            label = if (networkRoute) "Network fee" else "Input fee",
-            value = when {
-                networkRoute -> SendPaymentDetailValue.Pending
-                inputFeePending -> SendPaymentDetailValue.Pending
-                inputFeeSats != null -> SendPaymentDetailValue.Sats(inputFeeSats)
-                else -> SendPaymentDetailValue.Unavailable
-            },
-            valueMonospaced = true,
-        ),
-    )
-
-    cashuRequestMintValue(route, mint, heldMints)?.let {
-        add(
-            SendPaymentDetailRow(
-                key = SendPaymentDetailKey.Mint,
-                label = "Mint",
-                value = it,
-            ),
-        )
-    }
-    rail.decoded.summary.description
-        ?.trim()
-        ?.takeIf { it.isNotEmpty() }
-        ?.let { add(textRow(SendPaymentDetailKey.Memo, "Memo", it)) }
-    cashuRequestRouteName(route)?.let {
-        add(textRow(SendPaymentDetailKey.Route, "Route", it))
-    }
+/** A Lightning address, or a Bitcoin address in the review's fixed 8…6 cut. */
+private fun meltPayee(rail: LockedRail.Melt): String? = when (rail.decoded) {
+    is PaymentRequestDecodeResult.LightningAddress,
+    is PaymentRequestDecodeResult.Onchain -> PaymentRequestDecoder.displayRequest(rail.raw, rail.decoded)
+    else -> null
 }
 
-private fun meltMethodName(
-    rail: LockedRail.Melt,
-    quote: MeltQuoteInfo?,
-): String = quote?.paymentMethod?.displayName ?: when (rail.decoded) {
-    is PaymentRequestDecodeResult.Bolt12 -> "BOLT12"
-    is PaymentRequestDecodeResult.Onchain -> "On-chain"
-    is PaymentRequestDecodeResult.Bolt11,
-    is PaymentRequestDecodeResult.LightningAddress -> "BOLT11"
-    is PaymentRequestDecodeResult.CashuPaymentRequest,
-    PaymentRequestDecodeResult.Unrecognized -> "Payment"
+private fun meltMintName(mint: MintInfo?, quote: MeltQuoteInfo?): String? {
+    val held = mint?.name?.takeIf { it.isNotBlank() }
+    val quoteMintUrl = quote?.mintUrl?.takeIf { it.isNotBlank() } ?: return held
+    return held?.takeIf { sameMintUrl(mint.url, quoteMintUrl) } ?: mintDisplayName(quoteMintUrl)
 }
 
-private fun cashuRequestMintValue(
+/** Null while a fallback's quote hasn't settled on a mint yet. */
+private fun cashuRequestPayingMintName(
     route: CashuPaymentRequestRoute?,
     mint: MintInfo?,
     heldMints: List<MintInfo>,
-): SendPaymentDetailValue? = when (route) {
-    is CashuPaymentRequestRoute.PayWithEcash ->
-        SendPaymentDetailValue.Text(route.mint.name)
-    is CashuPaymentRequestRoute.AcquireThenPay ->
-        route.targetMintUrl
-            ?.let { cashuRequestMintLabel(it, heldMints) }
-            ?.let(SendPaymentDetailValue::Text)
-    is CashuPaymentRequestRoute.PayBolt11Fallback -> SendPaymentDetailValue.Pending
+): String? = when (route) {
+    is CashuPaymentRequestRoute.PayWithEcash -> route.mint.name
+    is CashuPaymentRequestRoute.AcquireThenPay -> route.targetMintUrl?.let { cashuRequestMintLabel(it, heldMints) }
+    is CashuPaymentRequestRoute.PayBolt11Fallback -> null
     is CashuPaymentRequestRoute.UnsupportedUnit,
     CashuPaymentRequestRoute.MissingAmount,
-    null -> mint?.name?.takeIf { it.isNotBlank() }?.let(SendPaymentDetailValue::Text)
-}
-
-private fun cashuRequestRouteName(route: CashuPaymentRequestRoute?): String? = when (route) {
-    is CashuPaymentRequestRoute.PayBolt11Fallback -> "Lightning fallback"
-    is CashuPaymentRequestRoute.AcquireThenPay ->
-        if (route.addsNewMint) "Add requested mint" else "Fund target mint"
-    is CashuPaymentRequestRoute.PayWithEcash,
-    is CashuPaymentRequestRoute.UnsupportedUnit,
-    CashuPaymentRequestRoute.MissingAmount,
-    null -> null
+    null -> mint?.name?.takeIf { it.isNotBlank() }
 }
 
 private fun mintDisplayName(url: String): String =
@@ -323,29 +188,3 @@ private fun mintDisplayName(url: String): String =
 
 private fun sameMintUrl(left: String, right: String): Boolean =
     com.cashu.me.Models.MintUrlIdentity.comparisonKey(left) == com.cashu.me.Models.MintUrlIdentity.comparisonKey(right)
-
-private fun textRow(
-    key: SendPaymentDetailKey,
-    label: String,
-    value: String,
-    valueMonospaced: Boolean = false,
-) = SendPaymentDetailRow(
-    key = key,
-    label = label,
-    value = SendPaymentDetailValue.Text(value),
-    valueMonospaced = valueMonospaced,
-)
-
-private fun satsRow(
-    key: SendPaymentDetailKey,
-    label: String,
-    value: Long,
-) = SendPaymentDetailRow(
-    key = key,
-    label = label,
-    value = SendPaymentDetailValue.Sats(value),
-    valueMonospaced = true,
-)
-
-private fun Long?.detailValue(isUpperBound: Boolean): SendPaymentDetailValue =
-    this?.let { SendPaymentDetailValue.Sats(it, isUpperBound) } ?: SendPaymentDetailValue.Unavailable

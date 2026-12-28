@@ -7,10 +7,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -41,8 +43,8 @@ import java.util.Locale
  * On-device Compose verification for the UI cleanup optimizations:
  * - [DetailNotes] non-state exit cache and conditional host-break semantics
  * - [TransactionRow] direct [LedgerRowLayout] modifier, click, hidden semantics, and stacking
- * - [InspectorRow] stacked host breaks with plain-text semantics
- * - [ConfirmContent] / [TokenInspectorRows] initial cut (no size-transform clip) and retry fade
+ * - [DetailLine] and [DetailFactRow] host breaks with plain-text semantics
+ * - [ConfirmContent] initial cut (no size-transform clip) and retry fade
  */
 @RunWith(AndroidJUnit4::class)
 class UiCleanupOptimizationsComposeTest {
@@ -149,19 +151,19 @@ class UiCleanupOptimizationsComposeTest {
     }
 
     @Test
-    fun inspectorRowStackedKeepsPlainSemanticsForHostAndPlainText() {
+    fun wrappedHostsKeepTheirPlainTextInSemantics() {
         val host = "mint.northwind-industries-holdings.example.com"
-        val plain = "Plain note ending cleanly."
 
         compose.setCashuContent {
             Column(Modifier.width(220.dp)) {
-                InspectorRow(label = "Mint", value = host)
-                InspectorRow(label = "Memo", value = plain)
+                DetailLines { DetailLine("From $host") }
+                DetailRowGroup { DetailFactRow(label = "Mint", value = host) }
             }
         }
 
+        // Drawn with break points at its dots and hyphens; found without them.
+        compose.onNodeWithText("From $host").assertIsDisplayed()
         compose.onNodeWithText(host).assertIsDisplayed()
-        compose.onNodeWithText(plain).assertIsDisplayed()
     }
 
     @Test
@@ -205,6 +207,11 @@ class UiCleanupOptimizationsComposeTest {
             )
         }
 
+        // An unknown fee is said, so it never reads as no fee.
+        compose.waitForIdle()
+        compose.onNodeWithText("Checking the fee…").assertIsDisplayed()
+        compose.onNodeWithText("To mint.coinos.io").assertIsDisplayed()
+
         // First load fails (fadesFeeOutcome == false -> instant cut with .using(null)).
         compose.runOnIdle {
             review = TokenReview(
@@ -218,7 +225,9 @@ class UiCleanupOptimizationsComposeTest {
         }
         compose.waitForIdle()
         compose.onNodeWithText("Mint unreachable").assertIsDisplayed()
-        compose.onNodeWithText("Amount").assertIsDisplayed()
+        // The warning stands where the amount was, so the amount leads the line.
+        compose.onNodeWithText("₿2,100 to mint.coinos.io").assertIsDisplayed()
+        compose.onNodeWithText("Checking the fee…").assertDoesNotExist()
         compose.onNodeWithText("Retry").assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals(1, retryClicks)
 
@@ -227,8 +236,8 @@ class UiCleanupOptimizationsComposeTest {
         compose.onNodeWithText("Mint unreachable").assertIsDisplayed()
         compose.onNodeWithText("Retrying…").assertIsDisplayed().assertIsNotEnabled()
 
-        // Retry lands with fadeThrough: Amount gives way and, with no fee to
-        // show, no Fee row takes its place; Receive is enabled.
+        // Retry lands with fadeThrough: the amount is back in its place and,
+        // with no fee to say, nothing is said about one; Receive is enabled.
         compose.runOnIdle {
             review = TokenReview(
                 token = parsed.token,
@@ -239,9 +248,9 @@ class UiCleanupOptimizationsComposeTest {
             isLoadingFee = false
         }
         compose.waitForIdle()
-        compose.onNodeWithText("Amount").assertDoesNotExist()
-        compose.onNodeWithText("Fee").assertDoesNotExist()
-        compose.onNodeWithText("No fee").assertDoesNotExist()
+        compose.onNodeWithText("₿2,100 to mint.coinos.io").assertDoesNotExist()
+        compose.onNodeWithText("To mint.coinos.io").assertIsDisplayed()
+        compose.onAllNodesWithText("fee", substring = true, ignoreCase = true).assertCountEquals(0)
         compose.onNodeWithText("Receive").assertIsDisplayed().assertIsEnabled()
     }
 }

@@ -3,33 +3,31 @@ package com.cashu.me.ui.mints
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animate
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,8 +48,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -76,17 +73,20 @@ import com.cashu.me.Models.MintTransferException
 import com.cashu.me.Models.MintTransferOutcome
 import com.cashu.me.Models.MintTransferPlan
 import com.cashu.me.Models.MintTransferStage
+import com.cashu.me.ui.components.DetailCostLine
+import com.cashu.me.ui.components.DetailFee
+import com.cashu.me.ui.components.DetailParty
+import com.cashu.me.ui.components.DetailPartyAvatarSize
+import com.cashu.me.ui.components.DetailWords
+import com.cashu.me.ui.components.MintAvatar
+import com.cashu.me.ui.components.PaymentStatusFacts
 import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.AmountFlipDisplay
 import com.cashu.me.ui.components.AmountNote
-import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.AmountNoteStyle
 import com.cashu.me.ui.components.EmptyState
 import com.cashu.me.ui.components.EmptyStateSize
 import com.cashu.me.ui.components.FlowSheetTitle
-import com.cashu.me.ui.components.DetailNote
-import com.cashu.me.ui.components.DetailNotes
-import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.NumberPadFooter
@@ -103,12 +103,13 @@ import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.numberPadFooterHeight
 import com.cashu.me.ui.send.ConfirmCautionFace
 import com.cashu.me.ui.send.ConfirmGlyphSize
-import com.cashu.me.ui.send.ConfirmHeroMinHeight
+import com.cashu.me.ui.send.PayReviewAccessoryTopPadding
+import com.cashu.me.ui.send.PayReviewAmountInset
+import com.cashu.me.ui.send.PayReviewScaffold
 import com.cashu.me.ui.send.PaymentConfirmationAmount
 import com.cashu.me.ui.send.UnifiedSendAmountEntry
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.AmountScale
-import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.rememberReducedMotion
@@ -122,14 +123,11 @@ import kotlinx.coroutines.launch
 import com.cashu.me.Core.FiatDecimals
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import com.cashu.me.ui.components.PayFlowTopSpacer
-import com.cashu.me.ui.components.LocalStatusDetailRows
-import androidx.compose.runtime.CompositionLocalProvider
 
 private enum class TransferStep { Entry, Review }
 
 // Where the app's other layouts switch for large text (MintSelectorRow,
-// InspectorRow). iOS switches this screen at `.xxLarge`, a step short of its
+// DetailRowGroup). iOS switches this screen at `.xxLarge`, a step short of its
 // accessibility sizes. From here the pad alone takes most of the screen, so
 // everything above it scrolls instead.
 private const val LargeTextScale = 1.3f
@@ -142,7 +140,7 @@ private const val FeeShortfallText = "too little to cover the fee"
 private val BackPreviewLean = 24.dp
 private const val BackPreviewAlpha = 0.9f
 
-private data class ReviewFailure(
+internal data class ReviewFailure(
     val message: String,
     val detail: String?,
     /** A shortfall is fixed by a smaller amount, never by asking again. */
@@ -161,9 +159,9 @@ private sealed interface TransferStatus {
 }
 
 /** What the review shows: a plan with its fee, or why there is none. */
-private data class ReviewContent(
+internal data class ReviewContent(
     val plan: MintTransferPlan?,
-    /** The plan's quotes lapsed and are being asked for again: its fee and total are pending. */
+    /** The plan's quotes lapsed and are being asked for again: what it costs is pending. */
     val pending: Boolean,
     val failure: ReviewFailure?,
     val requoted: Boolean,
@@ -241,6 +239,10 @@ fun MintTransferScreen(
     // A mint the wallet no longer holds is named by its address, never shown
     // as a raw URL (iOS `MintInfo.displayName`).
     fun mintName(url: String): String = mintDisplayName(url, mints)
+
+    /** The mint as the wallet holds it, under the name every screen gives it. */
+    fun mintFor(url: String): MintInfo =
+        (mint(url) ?: MintInfo(url = url, name = url)).copy(name = mintName(url))
 
     LaunchedEffect(mints.size) {
         if (route == null) {
@@ -604,7 +606,7 @@ fun MintTransferScreen(
         ) { shownStatus ->
             if (shownStatus != null) {
                 // The plan this screen is about. Try Again clears it while the
-                // screen is still fading out, and the rows must fade with it.
+                // screen is still fading out, and its lines must fade with it.
                 val shownPlan = remember { plan }
                 Column(modifier = Modifier.fillMaxSize().then(inertWhileLeaving())) {
                     FlowSheetTitle(title = "Transfer")
@@ -720,7 +722,7 @@ fun MintTransferScreen(
                                 SideEffect { if (!leaving) lastShown.value = live }
                                 ReviewFace(
                                     content = if (leaving) lastShown.value else live,
-                                    mintName = ::mintName,
+                                    mintFor = ::mintFor,
                                     formatter = formatter,
                                     useBitcoinSymbol = settings.useBitcoinSymbol,
                                     preferredPrimary = settings.amountDisplayPrimary,
@@ -977,10 +979,14 @@ internal fun EntryFace(
     }
 }
 
+/**
+ * The two mints with the arrow between them, the amount that arrives, and what
+ * the transfer costs in one line right above its button.
+ */
 @Composable
-private fun ReviewFace(
+internal fun ReviewFace(
     content: ReviewContent,
-    mintName: (String) -> String,
+    mintFor: (String) -> MintInfo,
     formatter: AmountFormatter,
     useBitcoinSymbol: Boolean,
     preferredPrimary: String,
@@ -992,124 +998,100 @@ private fun ReviewFace(
     onTransfer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Same skeleton as the status terminal: fixed top fraction, a hero band
-    // that swaps amount / spinner / caution face in place, rows beneath, and
-    // the CTA pinned at the bottom.
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val scaffoldHeight = maxHeight
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = CashuTheme.spacing.comfortable),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    // Room after the last line, as iOS PayFlowScaffold: scrolled to the end, it stops short of the buttons.
-                    .padding(bottom = CashuTheme.spacing.section),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                PayFlowTopSpacer(scaffoldHeight)
-                // The quote landing (or failing) fades the hero and rows in
-                // place, as on iOS. The state rides in the target so the
-                // outgoing face keeps its content while it fades. A plan
-                // quoted again keeps its key: only its fee and total change.
-                AnimatedContent(
-                    targetState = content,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.TopCenter,
-                    transitionSpec = {
-                        statusSwap().using(null)
-                    },
-                    label = "mint-transfer-review",
-                    contentKey = { shown ->
-                        when {
-                            shown.failure != null -> 2
-                            shown.plan != null -> 1
-                            else -> 0
-                        }
-                    },
-                ) { shown ->
-                    val shownPlan = shown.plan
-                    val shownFailure = shown.failure
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Column(
+    val sats = { amount: Long -> formatter.formatWalletSats(amount, useBitcoinSymbol) }
+    PayReviewScaffold(
+        modifier = modifier,
+        topAccessory = {
+            // The mints fade with the hero. The plan rides in the target so
+            // they keep their names while they do.
+            AnimatedContent(
+                targetState = content.plan.takeIf { content.failure == null },
+                contentAlignment = Alignment.TopCenter,
+                transitionSpec = { statusSwap().using(null) },
+                label = "mint-transfer-review-mints",
+                contentKey = { it != null },
+            ) { shownPlan ->
+                if (shownPlan != null) {
+                    TransferEnds(
+                        source = mintFor(shownPlan.sourceMintUrl),
+                        destination = mintFor(shownPlan.destinationMintUrl),
+                    )
+                }
+            }
+        },
+        content = {
+            // The quote landing (or failing) fades the hero in place, as on
+            // iOS. The state rides in the target so the outgoing face keeps
+            // its content while it fades. A plan quoted again keeps its key:
+            // only what it costs changes.
+            AnimatedContent(
+                targetState = content,
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
+                transitionSpec = {
+                    statusSwap().using(null)
+                },
+                label = "mint-transfer-review",
+                contentKey = { shown ->
+                    when {
+                        shown.failure != null -> 2
+                        shown.plan != null -> 1
+                        else -> 0
+                    }
+                },
+            ) { shown ->
+                val shownPlan = shown.plan
+                val shownFailure = shown.failure
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    when {
+                        shownFailure != null -> ConfirmCautionFace(
+                            message = shownFailure.message,
+                            detail = shownFailure.detail,
+                        )
+                        shownPlan != null -> PaymentConfirmationAmount(
+                            amount = shownPlan.amount,
+                            unit = "sat",
+                            preferredPrimary = preferredPrimary,
+                            showFiat = showFiat,
+                            btcPrice = btcPrice,
+                            currencyCode = currencyCode,
+                            useBitcoinSymbol = useBitcoinSymbol,
+                            formatter = formatter,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = ConfirmHeroMinHeight),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            when {
-                                shownFailure != null -> ConfirmCautionFace(
-                                    message = shownFailure.message,
-                                    detail = shownFailure.detail,
-                                )
-                                shownPlan != null -> PaymentConfirmationAmount(
-                                    amount = shownPlan.amount,
-                                    unit = "sat",
-                                    preferredPrimary = preferredPrimary,
-                                    showFiat = showFiat,
-                                    btcPrice = btcPrice,
-                                    currencyCode = currencyCode,
-                                    useBitcoinSymbol = useBitcoinSymbol,
-                                    formatter = formatter,
-                                )
-                                else -> SpinnerRing(
-                                    size = ConfirmGlyphSize,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        if (shownPlan != null && shownFailure == null) {
-                            // The snug gap under the hero, as Send's confirm and
-                            // the status screen have: the status screen's rows
-                            // land exactly on these at commit.
-                            // In the status screen's row style, as they become its rows.
-                            CompositionLocalProvider(LocalStatusDetailRows provides true) {
-                                DetailRowGroup(modifier = Modifier.padding(top = CashuTheme.spacing.snug)) {
-                                    TransferDetailRow(label = "From", value = mintName(shownPlan.sourceMintUrl))
-                                    TransferDetailRow(label = "To", value = mintName(shownPlan.destinationMintUrl))
-                                    // Pending while the quote is asked for again;
-                                    // the new values fade in where these were.
-                                    TransferDetailRow(
-                                        label = "Network fee",
-                                        value = formatter.formatWalletSats(shownPlan.feeUpperBound, useBitcoinSymbol),
-                                        valueMonospaced = true,
-                                        loading = shown.pending,
-                                    )
-                                    TransferDetailRow(
-                                        label = "Total",
-                                        value = formatter.formatWalletSats(shownPlan.total, useBitcoinSymbol),
-                                        valueMonospaced = true,
-                                        loading = shown.pending,
-                                    )
-                                }
-                            }
+                                .padding(horizontal = CashuTheme.spacing.comfortable)
+                                .padding(top = PayReviewAmountInset),
+                        )
+                        else -> Box(Modifier.padding(top = PayReviewAmountInset)) {
+                            SpinnerRing(
+                                size = ConfirmGlyphSize,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
                     }
                 }
-                // The commit found its quotes lapsed and this is the fee that
-                // applies now: said under the rows whose fee it is about, in
-                // their column, as iOS places it. The note's own polite live
-                // region announces it.
-                DetailNotes(
-                    notes = listOfNotNull(
-                        DetailNote(
-                            text = "The fee was updated. Check it and transfer again.",
-                            severity = NoticeSeverity.Info,
-                        ).takeIf {
-                            content.requoted && content.plan != null && !content.pending && content.failure == null
-                        },
-                    ),
-                )
             }
+        },
+        footer = {
+            val plan = content.plan.takeIf { content.failure == null }
+            DetailCostLine(
+                text = when {
+                    plan == null -> null
+                    // While a lapsed quote is replaced, only what it costs waits.
+                    content.pending -> DetailWords.cost(DetailFee.Checking)
+                    // Said even for a reserve of zero, which is an estimate
+                    // and no promise that the transfer is free.
+                    else -> DetailWords.cost(
+                        fee = DetailFee.Amount(sats(plan.feeUpperBound), isNetwork = true),
+                        total = sats(plan.total),
+                    )
+                },
+                // The commit found its quotes lapsed: the cost under this is
+                // the one that applies now. Its live region announces it.
+                note = "The fee was updated. Check it and transfer again.".takeIf {
+                    content.requoted && plan != null && !content.pending
+                },
+                isPending = content.pending,
+            )
             // The button fades with the hero, keyed on which button it is.
             AnimatedContent(
                 targetState = content,
@@ -1146,7 +1128,7 @@ private fun ReviewFace(
                     // between your own mints is no payment (iOS parity). Held
                     // off, as it was, while a lapsed quote is replaced.
                     shownPlan != null -> SecondaryButton(
-                        text = "Transfer ${formatter.formatWalletSats(shownPlan.amount, useBitcoinSymbol)}",
+                        text = "Transfer ${sats(shownPlan.amount)}",
                         onClick = onTransfer,
                         enabled = !shown.pending,
                         modifier = Modifier.testTag(UiTestTags.MintTransferSubmit).settlesBeforePresses(),
@@ -1161,9 +1143,41 @@ private fun ReviewFace(
                     )
                 }
             }
-            Spacer(Modifier.height(CashuTheme.spacing.comfortable))
-            Spacer(Modifier.navigationBarsPadding())
+        },
+    )
+}
+
+/**
+ * The two ends of the transfer, over the amount that moves between them. One
+ * TalkBack stop.
+ */
+@Composable
+internal fun TransferEnds(source: MintInfo, destination: MintInfo) {
+    Row(
+        modifier = Modifier
+            .padding(top = PayReviewAccessoryTopPadding)
+            .padding(horizontal = CashuTheme.spacing.section)
+            .widthIn(max = 400.dp)
+            .fillMaxWidth()
+            .clearAndSetSemantics { contentDescription = "From ${source.name}, to ${destination.name}" },
+        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+    ) {
+        TransferEnd(source, Modifier.weight(1f))
+        Box(modifier = Modifier.height(DetailPartyAvatarSize), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.outline,
+            )
         }
+        TransferEnd(destination, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun TransferEnd(mint: MintInfo, modifier: Modifier) {
+    DetailParty(name = mint.name, modifier = modifier) {
+        MintAvatar(mint = mint, size = DetailPartyAvatarSize, shape = CircleShape)
     }
 }
 
@@ -1198,11 +1212,7 @@ private fun StatusFace(
         }
         is TransferStatus.Failed -> status.text
     }
-    val successAmount = if (outcome is MintTransferOutcome.Completed) {
-        formatter.formatWalletSats(outcome.amount, useBitcoinSymbol)
-    } else {
-        null
-    }
+    val completed = outcome as? MintTransferOutcome.Completed
     PaymentStatusScreen(
         phase = when (status) {
             TransferStatus.Transferring -> PaymentStatusPhase.Processing
@@ -1214,12 +1224,30 @@ private fun StatusFace(
             is TransferStatus.Done -> if (settling != null) "Transfer processing" else "Transfer complete"
             is TransferStatus.Failed -> "Transfer failed"
         },
-        detail = detail,
         // The stage line is inside the title band's polite live region, so a
         // new leg is announced as well as faded in.
-        fadesProcessingDetail = true,
+        detail = detail,
+        facts = plan?.let { shown ->
+            val sats = { amount: Long -> formatter.formatWalletSats(amount, useBitcoinSymbol) }
+            PaymentStatusFacts(
+                amount = sats(completed?.amount ?: shown.amount),
+                to = destinationName,
+                from = sourceName,
+                // Until it is done the fee is the one the review showed.
+                // Afterwards it is the one paid: nothing is said of a fee of
+                // zero, and one that isn't known says so.
+                fee = if (completed == null) {
+                    DetailFee.Amount(sats(shown.feeUpperBound), isNetwork = true)
+                } else {
+                    when (val paid = completed.feePaid) {
+                        null -> DetailFee.Unavailable
+                        0L -> null
+                        else -> DetailFee.Amount(sats(paid), isNetwork = true)
+                    }
+                },
+            )
+        } ?: PaymentStatusFacts.None,
         settlementPending = settling != null,
-        successAmount = successAmount,
         // A terminal outcome can't be retried; anything else re-quotes.
         doneLabel = if (status is TransferStatus.Failed && !status.isTerminal) "Try Again" else "Done",
         onDone = when (status) {
@@ -1233,72 +1261,6 @@ private fun StatusFace(
         // Only once the ecash has arrived: a settling transfer hasn't funded
         // the mint the invoice needs yet.
         successActionLabel = "Pay invoice".takeIf { onPayInvoice != null },
-        onSuccessAction = onPayInvoice.takeIf { outcome is MintTransferOutcome.Completed },
-        rowsContinueFromReview = true,
-        rows = plan?.let { shown ->
-            {
-                // The review's rows, in its order and words, so nothing under
-                // the title moves at commit. At success the amount is the
-                // hero, the fee becomes the fee paid and the total the review
-                // reserved leaves, the rows above holding still (iOS parity).
-                TransferDetailRow(label = "From", value = mintName(shown.sourceMintUrl))
-                TransferDetailRow(label = "To", value = mintName(shown.destinationMintUrl))
-                val feeText = if (outcome is MintTransferOutcome.Completed) {
-                    // A receipt records what happened; a zero fee is omitted.
-                    val fee = outcome.feePaid
-                    when {
-                        fee == null -> "Unavailable"
-                        fee == 0L -> null
-                        else -> formatter.formatWalletSats(fee, useBitcoinSymbol)
-                    }
-                } else {
-                    formatter.formatWalletSats(shown.feeUpperBound, useBitcoinSymbol)
-                }
-                // The reserve gives way to the fee paid with a fade, not a cut.
-                AnimatedContent(
-                    targetState = feeText,
-                    modifier = Modifier.fillMaxWidth(),
-                    transitionSpec = { statusSwap() },
-                    label = "mint-transfer-fee",
-                ) { shownFee ->
-                    if (shownFee != null) {
-                        TransferDetailRow(label = "Network fee", value = shownFee, valueMonospaced = true)
-                    }
-                }
-                AnimatedVisibility(
-                    visible = successAmount == null,
-                    enter = fadeIn(tween(CashuMotion.StatusFadeInMs)) + expandVertically(),
-                    exit = fadeOut(tween(CashuMotion.StatusFadeOutMs)) + shrinkVertically(),
-                ) {
-                    TransferDetailRow(
-                        label = "Total",
-                        value = formatter.formatWalletSats(shown.total, useBitcoinSymbol),
-                        valueMonospaced = true,
-                    )
-                }
-            }
-        },
-    )
-}
-
-/**
- * One TalkBack stop per row: the label is read with its value, not before it.
- * A [loading] value is a skeleton that the value fades in over.
- */
-@Composable
-private fun TransferDetailRow(
-    label: String,
-    value: String,
-    valueMonospaced: Boolean = false,
-    loading: Boolean = false,
-) {
-    InspectorRow(
-        label = label,
-        value = value,
-        valueMonospaced = valueMonospaced,
-        loading = loading,
-        modifier = Modifier.semantics(mergeDescendants = true) {
-            if (loading) stateDescription = "Calculating"
-        },
+        onSuccessAction = onPayInvoice.takeIf { completed != null },
     )
 }

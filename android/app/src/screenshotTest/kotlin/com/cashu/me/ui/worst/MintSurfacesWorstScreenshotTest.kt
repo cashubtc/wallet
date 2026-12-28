@@ -12,13 +12,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AlternateEmail
-import androidx.compose.material.icons.outlined.CurrencyBitcoin
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.Inventory2
-import androidx.compose.material.icons.outlined.Key
-import androidx.compose.material.icons.outlined.MailOutline
-import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,14 +26,16 @@ import com.android.tools.screenshot.PreviewTest
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.Protocols.CurrencyAmount
 import com.cashu.me.Core.Protocols.CurrencyRegistry
+import com.cashu.me.Models.MintContact
 import com.cashu.me.Models.MintInfo
-import com.cashu.me.ui.components.InspectorRow
-import com.cashu.me.ui.components.InspectorRowStyle
+import com.cashu.me.Models.MintSoftware
+import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.ui.components.MintAvatar
 import com.cashu.me.ui.components.MintPickerMintRow
 import com.cashu.me.ui.mints.ConnectMintContext
 import com.cashu.me.ui.mints.ListEntryRow
-import com.cashu.me.ui.mints.MintDetailHeader
+import com.cashu.me.ui.mints.MintConnectionState
+import com.cashu.me.ui.mints.MintDetailBody
 import com.cashu.me.ui.mints.MintRow
 import com.cashu.me.ui.mints.SuggestedMintsFace
 import com.cashu.me.ui.theme.CashuTheme
@@ -180,69 +175,52 @@ fun mintPickerUrlScreenshot() = PickerRows(
 // Mint detail ----------------------------------------------------------------
 
 @Composable
-private fun MintDetail(mint: MintInfo, fiat: String?, contacts: Boolean) {
+private fun MintDetail(mint: MintInfo, others: List<String>) {
     Frame {
-        MintDetailHeader(mint = mint, isActive = true)
-        InspectorRow(
-            style = InspectorRowStyle.Standard,
-            label = "Balance",
-            value = balance(mint.balance),
-            secondaryValue = fiat,
-            leadingIcon = Icons.Outlined.CurrencyBitcoin,
-            valueMonospaced = true,
+        MintDetailBody(
+            mint = mint,
+            report = mint,
+            isActive = true,
+            balance = balance(mint.balance),
+            otherBalances = others,
+            connection = MintConnectionState.Online,
+            awaitsReport = false,
+            onOpenTechnicalDetails = {},
         )
-        if (contacts) {
-            InspectorRow(
-                style = InspectorRowStyle.Standard,
-                label = "Nostr",
-                value = "npub1qqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0jqgx6kvgr",
-                leadingIcon = Icons.Outlined.Key,
-            )
-            InspectorRow(
-                style = InspectorRowStyle.Standard,
-                label = "Email",
-                value = "bartholomew.fitzgerald@northwind-industries-holdings.example.com",
-                leadingIcon = Icons.Outlined.MailOutline,
-                onClick = {},
-                valueColor = MaterialTheme.colorScheme.primary,
-            )
-            InspectorRow(
-                style = InspectorRowStyle.Standard,
-                label = "Twitter",
-                value = "@thisisaverylongusernamethatisallowed",
-                leadingIcon = Icons.Outlined.AlternateEmail,
-            )
-            InspectorRow(
-                style = InspectorRowStyle.Standard,
-                label = "Software",
-                value = "cdk-mintd 0.13.0-rc.2+northwind.build.20261209",
-                leadingIcon = Icons.Outlined.Inventory2,
-            )
-            InspectorRow(
-                style = InspectorRowStyle.Standard,
-                label = "Terms of Service",
-                value = "legal.northwind-industries-holdings.example.com",
-                leadingIcon = Icons.Outlined.Description,
-                onClick = {},
-            )
-        }
     }
 }
+
+/** Every field a mint can report, as long as real ones get. */
+private val WorstReport = WorstMints[0].copy(
+    description = "The community mint of Northwind Industries Holdings, for staff, partners and guests of the " +
+        "EU-West region. Please read the terms before you deposit.",
+    supportedMintMethods = listOf(PaymentMethodKind.Bolt11, PaymentMethodKind.Bolt12, PaymentMethodKind.Onchain),
+    supportedMeltMethods = listOf(PaymentMethodKind.Bolt11),
+    contacts = listOf(
+        MintContact("nostr", "npub1qqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0jqgx6kvgr"),
+        MintContact("email", "bartholomew.fitzgerald@northwind-industries-holdings.example.com"),
+        MintContact("twitter", "@thisisaverylongusernamethatisallowed"),
+    ),
+    tosUrl = "https://legal.northwind-industries-holdings.example.com",
+    software = MintSoftware("cdk-mintd", "0.13.0-rc.2+northwind.build.20261209"),
+)
 
 @PreviewTest
 @Preview(name = "mint-detail-demo", widthDp = 390, heightDp = 420)
 @Composable
-fun mintDetailDemoScreenshot() = MintDetail(DemoMints[0], fiat = "$1.72", contacts = false)
+fun mintDetailDemoScreenshot() = MintDetail(DemoMints[0], others = listOf("$1.72"))
 
 @PreviewTest
-@Preview(name = "mint-detail-worst", widthDp = 390, heightDp = 760)
-@Preview(name = "mint-detail-worst-compact", widthDp = 320, heightDp = 761)
-@Preview(name = "mint-detail-worst-compact-large-text", widthDp = 320, heightDp = 1500, fontScale = 2f)
+@Preview(name = "mint-detail-worst", widthDp = 390, heightDp = 900)
+@Preview(name = "mint-detail-worst-compact", widthDp = 320, heightDp = 960)
+@Preview(name = "mint-detail-worst-compact-large-text", widthDp = 320, heightDp = 1800, fontScale = 2f)
 @Composable
 fun mintDetailWorstScreenshot() = MintDetail(
-    WorstMints[0],
-    fiat = formatter.formatFiat(100_000_000, 1_580_000_000.0, "IDR"),
-    contacts = true,
+    WorstReport,
+    others = listOfNotNull(formatter.formatFiat(100_000_000, 1_580_000_000.0, "IDR")) +
+        listOf("msat" to 2_500_000L, "usd" to 1_234_567L).map { (unit, amount) ->
+            "and ${CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted()}"
+        },
 )
 
 // Avatar fallbacks: an emoji-first name, a blank name, an icon that never
@@ -269,13 +247,13 @@ fun mintAvatarFallbacksScreenshot() {
     }
 }
 
-// Mints tab action rows and the mint detail's per-unit balances at the
-// largest text: every word wraps whole or the row stacks; none breaks inside.
+// Mints tab action rows at the largest text: every word wraps whole or the
+// row stacks; none breaks inside.
 
 @PreviewTest
-@Preview(name = "mint-actions-units-compact-large-text", widthDp = 320, heightDp = 1100, fontScale = 2f)
+@Preview(name = "mint-actions-compact-large-text", widthDp = 320, heightDp = 360, fontScale = 2f)
 @Composable
-fun mintActionsAndUnitBalancesLargeTextScreenshot() {
+fun mintActionsLargeTextScreenshot() {
     Frame {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -292,24 +270,6 @@ fun mintActionsAndUnitBalancesLargeTextScreenshot() {
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(24.dp)) },
                 title = "Discover mints",
                 onClick = {},
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-        InspectorRow(
-            style = InspectorRowStyle.Standard,
-            label = "Balance",
-            value = balance(2_500),
-            secondaryValue = "$1.72",
-            leadingIcon = Icons.Outlined.CurrencyBitcoin,
-            valueMonospaced = true,
-        )
-        listOf("msat" to 2_500_000L, "usd" to 1_234_567L).forEach { (unit, amount) ->
-            InspectorRow(
-                style = InspectorRowStyle.Standard,
-                label = "Balance (${unit.uppercase()})",
-                value = CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted(),
-                leadingIcon = Icons.Outlined.Payments,
-                valueMonospaced = true,
             )
         }
     }
