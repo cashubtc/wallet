@@ -358,7 +358,7 @@ Pushed full-screen destination. Pure NFC reader UI: animated wave icon, "Hold de
 
 ## 8. Receive flows
 
-Same two-face pattern as Send. Receive Ecash is a **wrap-content** flow sheet (≈ iOS `.medium` detent); Receive Lightning is full height (**revised 2026-07** — previously pushed destinations).
+Same two-face pattern as Send. Receive Ecash is a **wrap-content** flow sheet (≈ iOS `.medium` detent); Receive Lightning's amount entry is full height (**revised 2026-07** — previously pushed destinations). The invoice or address it makes is a pushed page (**revised 2026-12-28** — previously the sheet's second face).
 
 ### 8.1 Receive Ecash
 
@@ -552,7 +552,7 @@ These pre-existing NotificationCenter events on iOS map to Kotlin `SharedFlow` o
 | Send Ecash (full sheet) | `send/SendEcashScreen` (flow sheet, full height) | Two-face cross-fade; swaps in-sheet from Send. |
 | Contactless | `Views/Send/ContactlessPayView` (shell overlay) | |
 | Receive Ecash (medium/large sheet) | `receive/ReceiveEcashScreen` (flow sheet, wrap-content) | Two-face. |
-| Receive Lightning (full sheet) | `receive/ReceiveLightningScreen` (flow sheet, full height) | Two-face. |
+| Receive Lightning (full sheet, then a full-screen request) | `receive/ReceiveLightningScreen` (flow sheet, full height; the request it makes is pushed) | |
 | Cashu Request Detail (sheet/push) | `receive/CashuRequestDetailScreen` (pushed) | |
 | Transaction Detail (sheet) | `history/TransactionDetailScreen` (pushed) | |
 | Receive Token Detail (full-screen cover) | `receive/ReceiveTokenDetailScreen` (pushed) | Deep-link entry. |

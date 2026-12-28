@@ -2,6 +2,7 @@ package com.cashu.me.ui.journeys
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.test.Compatibility
 import com.cashu.me.test.UiFailureArtifactsRule
 import com.cashu.me.test.WalletJourneyRobot
@@ -181,6 +183,40 @@ class MainActivityJourneyTest {
             .awaitTag(UiTestTags.ReceiveLightningScreen)
             .awaitDescription("Close")
             .awaitText("Create invoice")
+    }
+
+    /** As a new Cashu Request does: a page with Close over the wallet, and no sheet left. */
+    @Test
+    fun requestsMadeInReceiveOpenAsPages() {
+        launched = AppTestFixture.launch(
+            FixtureMode.SeededWithMint,
+            supportedMintMethods = PaymentMethodKind.entries,
+        )
+        for ((method, title) in listOf(
+            null to "Lightning Invoice",
+            "Reusable invoice" to "Reusable Invoice",
+            "On-chain address" to "Bitcoin Address",
+        )) {
+            robot.awaitTag(UiTestTags.WalletScreen)
+                .tapTag(UiTestTags.WalletReceive)
+                .tapDescription("Bitcoin. Receive over Lightning or on-chain")
+            if (method == null) {
+                robot.tapDescription("2").tapText("Create invoice")
+            } else {
+                robot.tapDescription("Receive method: Lightning invoice, One-time, instant").tapText(method)
+            }
+            robot.awaitText(title)
+            compose.waitUntil(WalletJourneyRobot.DefaultTimeout) {
+                compose.onAllNodes(isRoot()).fetchSemanticsNodes().size == 1
+            }
+            // It is still there after Android rebuilds the screen.
+            checkNotNull(launched).scenario.recreate()
+            robot.awaitText(title)
+                .awaitTag(UiTestTags.TabBar)
+                .tapDescription("Close")
+                .awaitTag(UiTestTags.WalletScreen)
+                .assertTextDoesNotExist(title)
+        }
     }
 
     @Test

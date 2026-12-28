@@ -160,11 +160,12 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         add(attachment)
     }
 
+    /// Close leaves the offer and the Receive sheet under it.
     private func dismissOffer() {
-        let header = app.navigationBars["Reusable Invoice"]
-        header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        tapWhenReady(app.navigationBars["Reusable Invoice"].buttons["Close"])
         XCTAssertTrue(screen("receive-lightning-screen").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["wallet-action-receive"].waitUntilEnabledAndHittable(timeout: 10),
+                      "Closing the offer should return to the wallet")
     }
 
     /// The Description row, or the badge that adds one while there is none.
@@ -195,6 +196,10 @@ final class LiveBolt12DescriptionUITests: UITestBase {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
         }
         field.typeText(draft)
+        // Typing puts the software keyboard away; it returns a moment later and
+        // lifts the sheet, and Save with it.
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Live BOLT12 description editor"
         attachment.lifetime = .keepAlways
@@ -205,7 +210,7 @@ final class LiveBolt12DescriptionUITests: UITestBase {
 
     private func assertDescription(_ text: String) {
         let updated = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", text), object: descriptionRow)
+            predicate: NSPredicate(format: "value CONTAINS %@", text), object: descriptionRow)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 30), .completed)
     }
 
@@ -217,7 +222,7 @@ final class LiveBolt12DescriptionUITests: UITestBase {
 
     private func assertAmount(_ row: XCUIElement) {
         let updated = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", "21"), object: row)
+            predicate: NSPredicate(format: "value CONTAINS %@", "21"), object: row)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 30), .completed)
     }
 }

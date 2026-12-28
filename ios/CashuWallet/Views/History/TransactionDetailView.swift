@@ -627,7 +627,6 @@ struct TransactionReceiptAmountPair: View {
 /// doesn't fit on that line goes under the label, with Read more when cut.
 struct DescriptionDetailRow: View {
     let description: String
-    @Environment(\.compactPaymentDetails) private var compactPaymentDetails
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var fullHeight: CGFloat = 0
@@ -636,7 +635,7 @@ struct DescriptionDetailRow: View {
     @Environment(\.isActivityPage) private var isActivityPage
 
     private var previewLines: Int {
-        compactPaymentDetails || verticalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize ? 1 : 3
+        verticalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize ? 1 : 3
     }
 
     var body: some View {

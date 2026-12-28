@@ -424,10 +424,16 @@ Ecash stacked sheets on top of it.
 - Live incoming Lightning invoices, reusable offers, Bitcoin addresses and
   Cashu Requests opened from History or Home push as pages showing the same live
   request (QR, rows, Copy, menu); the stored quote is resolved before the push,
-  so the page never opens blank. From the Receive button they stay sheets that
-  fit their content, with a visible drag handle and no close/back-to-input
-  control. Amount entry and payment completion keep their full-height flow
-  presentation. Long request content remains scrollable.
+  so the page never opens blank. Long request content remains scrollable.
+- **Made in Receive, they are the same pages** *(invoices and Bitcoin addresses
+  since 2026-12-28; before that a sheet that fit its content)*. One look for a
+  request wherever it is opened, never a bottom sheet. A request just made ends
+  the Receive flow, so it has Close where one from History has Back, and Close
+  or Done goes to the wallet. Only what comes before it is a sheet: the amount,
+  the wait for the mint, and a request that couldn't be made. On iPhone the page
+  covers the sheet, which holds as it was until both close together. On Android
+  the page is in place first and the sheet slides off it, so making an invoice
+  never stops at Home on the way; the tab bar stays, as on every page.
 - History reopens the exact stored quote, preserving its mint and unit for edits.
   Missing quotes and settled one-shot payments fall back to receipts. Receipt QR
   rendering remains necessary for outgoing payments, pending sent ecash, and
@@ -1595,16 +1601,16 @@ Top to bottom, under the unchanged bar (close, "Cashu Request", Share):
 ### On-chain receive status
 
 *Added 2026-10-02; rebuilt 2026-11-29.* An on-chain deposit takes minutes to
-hours, so unlike the instant rails its sheet says, quietly and in place, what
+hours, so unlike the instant rails its page says, quietly and in place, what
 is happening. Reviewers read the old "In mempool" Status value as a payment
 that had arrived, and a single confirmation as money in the wallet when the
-mint still wanted more, so the sheet now says "Pending" until the ecash lands.
+mint still wanted more, so the page now says "Pending" until the ecash lands.
 
 - **Waiting:** the address QR, then Address, Mint and the explorer
   link. No Status row and no waiting label. **Copy Address** is the primary
   button.
 - **Seen:** once a deposit is seen, the amount takes the QR's place, in the
-  same square so the sheet keeps its height, at the confirm amount size
+  same square so nothing under it moves, at the confirm amount size
   (`AmountLockup` `.amountConfirm` on iOS, `CashuTheme.type.amountConfirm` on
   Android). Under it, in body text and secondary colour, two lines: the stage,
   with a small spinner hanging to its left so both lines share one centre, and
@@ -1628,18 +1634,18 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   needs attention. The "…" menu gains **Show QR Code**, which brings the
   address back with its Copy button, and **Show Payment** to return.
 - **Expired:** an address past its quote expiry with nothing paid keeps a
-  Status row reading "Expired". It is the only Status row left on the sheet.
+  Status row reading "Expired". It is the only Status row left on the page.
 - The mint's counters outrank the block explorer, and a sighting outranks
   expiry. Each change is announced once (VoiceOver announcement, TalkBack
   polite live region) as one element: amount, stage, count. One model,
-  `OnchainDepositStatus` on both platforms, feeds the sheet, the Home and
+  `OnchainDepositStatus` on both platforms, feeds the page, the Home and
   History rows and the receipt.
 - **Rows and receipt:** the row titles "Receiving Bitcoin" and shows "Pending"
   (or "Couldn’t add it yet") where its time sits; the receipt shows the same
   amount, stage and count, with no Status row, and **Retry Now** when it needs
   attention.
-- **The QR never resizes** from in-place changes: `PaymentDetailContent` latches
-  its size per quote; later growth scrolls.
+- **The QR never resizes** from in-place changes: `PaymentDetailContent` takes
+  its size from the width alone; content that grows scrolls.
 - **Address** shows the address in the standard 8…6 cut so it can be checked
   against the sender's screen; tapping copies the full address.
 - **Created** is not on the request pages (2026-12-20): when a request was
@@ -1648,7 +1654,7 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
 - **Reuse:** Receive hands out the newest address at the mint that the mint has
   not credited and that has not expired; once money arrives, the next Receive
   gets a fresh address. A deposit still in the mempool does not block reuse —
-  the sheet then opens on the payment, and **New address** in the menu gives a
+  the page then opens on the payment, and **New address** in the menu gives a
   fresh one.
 - **Lightning** keeps its own status line under the amount (unchanged by the
   2026-11-29 on-chain rebuild): "Adding to wallet…" in flight, "Payment
@@ -2232,6 +2238,8 @@ code must be).
    discriminator. Use this whenever a sheet has two faces of the same task;
    the alternative (push navigation, modal stacking) breaks the "the sheet is
    the unit of intent" principle in docs/product/PRODUCT.md.
+   *(2026-12-28: a request made in Receive is the exception. It outlives the
+   flow that made it, so it is a page: see Activity detail pages.)*
 6. **Payment-received celebration** — completed payments use the shared status
    screen: the fixed spinner slot becomes the green check with one restrained
    bounce and one success haptic. The title and amount fade in together; receipt

@@ -36,24 +36,22 @@ enum ReceiveMintSelection {
     }
 }
 
-/// The scroll body and pinned action report in either order. A partial height
-/// would give the sheet an intermediate stop on its way to the request.
-struct RequestSheetSize {
-    var body: CGFloat = 0
-    var action: CGFloat = 0
-
-    var height: CGFloat? {
-        guard body > 0, action > 0 else { return nil }
-        return body + action
-    }
-}
-
 struct ReceiveLightningView: View {
-    private let opensOnRequest: Bool
-    /// Pushed from a History or Home row as a page on that tab's stack, rather
-    /// than presented as Receive's own sheet: no stack, close button or detent
-    /// of its own, and its nested Details push onto the same stack.
-    private let isPushedPage: Bool
+    /// Where the view is shown. Receive's sheet asks for the amount, and the
+    /// request it makes opens full screen over it, as a new Cashu Request does.
+    private enum Host {
+        /// Receive's own sheet: the method, the keypad, and what went wrong.
+        case sheet
+        /// A request just made, with its own stack and close button.
+        case fullScreen
+        /// A stored request, pushed from a History or Home row on that tab's
+        /// stack: Back leaves it, and its Details push onto the same stack.
+        case page
+    }
+
+    private let host: Host
+    /// Leaves Receive from the full screen, the sheet under it included.
+    private let onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
@@ -68,6 +66,8 @@ struct ReceiveLightningView: View {
     @State private var showMethodPicker = false
     @State private var showLightningAddress = false
     @State private var mintQuote: MintQuoteInfo?
+    /// The request the sheet has just made, open full screen over it.
+    @State private var openedRequest: MintQuoteInfo?
     @State private var isCreatingRequest = false
     @State private var isMinting = false
     @State private var isCheckingPayment = false
@@ -109,7 +109,7 @@ struct ReceiveLightningView: View {
     @State private var monitoredQuoteId: String?
     /// On-chain quotes abandoned via "Use new address" — a payment may already
     /// be racing toward the old address, so keep checking them for the life of
-    /// the sheet (Android parity). Mint-status checks only; no explorer polling.
+    /// the page (Android parity). Mint-status checks only; no explorer polling.
     @State private var abandonedOnchainQuoteIds: [String] = []
     @State private var abandonedQuoteTask: Task<Void, Never>?
 
@@ -118,9 +118,9 @@ struct ReceiveLightningView: View {
     @State private var selectedReceiveUnit: String?
     @State private var showUnitPicker = false
 
-    init(quote: MintQuoteInfo? = nil, pushed: Bool = false) {
-        opensOnRequest = quote != nil
-        isPushedPage = pushed && quote != nil
+    init(quote: MintQuoteInfo? = nil, pushed: Bool = false, onClose: (() -> Void)? = nil) {
+        host = quote == nil ? .sheet : (pushed ? .page : .fullScreen)
+        self.onClose = onClose
         _mintQuote = State(initialValue: quote)
         _selectedMethod = State(initialValue: quote?.paymentMethod ?? .bolt11)
         _isAmountless = State(initialValue: quote?.isAmountless ?? false)
@@ -136,46 +136,37 @@ struct ReceiveLightningView: View {
         walletManager.transactions.first { $0.quoteId == quote.id || $0.id == quote.id }
     }
 
-    @State private var requestSize = RequestSheetSize()
-
-    // A stored request opens compact. From the keypad or loading face, keep
-    // the current detent until we can animate directly to the measured one.
-    private var usesRequestDetent: Bool {
-        showsCompactRequest && (opensOnRequest || requestSize.height != nil)
-    }
-
-    private var showsCompactRequest: Bool {
-        mintQuote != nil && !isPaid && requestFailure == nil
-    }
-
     var body: some View {
-        if isPushedPage {
+        switch host {
+        case .page:
             screen
                 .accessibilityIdentifier("receive-lightning-screen")
                 .activityPageChrome(title: screenTitle)
-        } else {
+        case .fullScreen:
             NavigationStack { screen }
                 .accessibilityIdentifier("receive-lightning-screen")
-                .walletSheetSurface(fillsScreen: !showsCompactRequest)
-                .contentFitDetent(
-                    requestSize.height ?? 0,
-                    enabled: usesRequestDetent,
-                    estimate: 580,
-                    navigationBar: true,
-                    stabilizeOpening: opensOnRequest,
-                    // Keypad to request is a step change, as in Send: the sheet moves
-                    // from full height to the request's height with the face swap.
-                    // Flipping `enabled` alone asks UIKit to snap off `.large`, which
-                    // it ignores, leaving the request on a full-height sheet.
-                    step: usesRequestDetent,
-                    stepResize: SharedAxis.duration
-                )
-                .presentationDragIndicator(showsCompactRequest ? .visible : .automatic)
-                .accessibilityAction(.escape) { dismiss() }
+                // The buttons keep the fills they have on the sheet and the page.
+                .environment(\.bottomSheetSurfaceStyle, .compact)
+                .canvasSheetBackground()
+                .accessibilityAction(.escape, close)
+        case .sheet:
+            NavigationStack { screen }
+                .accessibilityIdentifier("receive-lightning-screen")
+                .walletSheetSurface(fillsScreen: true)
+                .presentationDetents([.large])
+                .fullScreenCover(item: $openedRequest) { quote in
+                    ReceiveLightningView(quote: quote, onClose: close)
+                        .environmentObject(walletManager)
+                }
+                .accessibilityAction(.escape, close)
         }
     }
 
-    /// The faces and their toolbar, shared by the sheet and the pushed page.
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
+    }
+
+    /// The faces and their toolbar, shared by every host.
     private var screen: some View {
             Group {
                 // Every face stops taking touches as it leaves: Copy and Share
@@ -224,9 +215,9 @@ struct ReceiveLightningView: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 // A pushed page leaves by Back, even once its payment lands.
-                if !showsCompactRequest && !isPushedPage {
+                if host != .page {
                     ToolbarItem(placement: .cancellationAction) {
-                        SheetCloseButton()
+                        SheetCloseButton(action: close)
                     }
                 }
 
@@ -577,6 +568,13 @@ struct ReceiveLightningView: View {
         selectedMethod == .bolt12 && isAmountless
     }
 
+    /// The mint has not answered yet. Over once the request opens: the sheet
+    /// stays as it was behind the page, and a spinner there would turn unseen
+    /// for as long as the request is on screen.
+    private var isWaitingForMint: Bool {
+        isCreatingRequest && openedRequest == nil
+    }
+
     private var canCreateRequest: Bool {
         guard !isCreatingRequest else { return false }
         if isAmountlessOffer { return true }
@@ -636,7 +634,7 @@ struct ReceiveLightningView: View {
             Button(action: createRequest) {
                 LoadingButtonLabel(
                     title: selectedMethod.createActionTitle,
-                    isLoading: isCreatingRequest
+                    isLoading: isWaitingForMint
                 )
             }
             // Quiet tonal fill, matching Android's gray keypad CTA — the white
@@ -644,7 +642,7 @@ struct ReceiveLightningView: View {
             .flatSheetSecondaryButton()
             .accessibilityIdentifier("receive-lightning-create-request")
             .accessibilityLabel(selectedMethod.createActionTitle)
-            .accessibilityValue(isCreatingRequest ? "In progress" : "")
+            .accessibilityValue(isWaitingForMint ? "In progress" : "")
             .disabled(!canCreateRequest)
             .padding(.horizontal)
             .padding(.top, 16)
@@ -694,15 +692,20 @@ struct ReceiveLightningView: View {
     }
 
     /// Shown while auto-creating a request (amountless BOLT12 or onchain address),
-    /// between the picker dismissing and the QR sliding in.
+    /// between the picker dismissing and the request opening over the sheet.
     private var creatingOverlay: some View {
         let label = selectedMethod == .onchain ? "Generating address" : "Creating reusable invoice"
-        return VStack(spacing: 16) {
-            ProgressView()
-                .controlSize(.large)
-            Text(label)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+        return ZStack {
+            if isWaitingForMint {
+                VStack(spacing: 16) {
+                    ProgressView()
+                        .controlSize(.large)
+                    Text(label)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .transition(.opacity)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
@@ -727,9 +730,9 @@ struct ReceiveLightningView: View {
     @ViewBuilder
     private func requestDisplayView(quote: MintQuoteInfo) -> some View {
         VStack(spacing: 0) {
-            PaymentDetailContent(fitsContent: true) { qrSize in
+            PaymentDetailContent { qrSize in
                 // Once a deposit is seen its amount takes the QR's place, in
-                // the same square, so the sheet keeps its height.
+                // the same square, so the rows under it stay where they are.
                 let showsDeposit = showsDepositFace(for: quote)
                 ZStack {
                     PaymentCodeCard(
@@ -828,22 +831,21 @@ struct ReceiveLightningView: View {
                     }
                 }
             }
-            .contentFitMeasured { requestSize.body = $0 }
 
             Button(action: { primaryAction(for: quote) }) {
                 Text(primaryActionTitle(for: quote))
             }
             .flatSheetSecondaryButton()
             .disabled(isCreatingRequest)
-            // Arrives where the amount's Create button was, so it waits out
-            // the swap before taking a tap.
+            // Arrives where the amount's Create button was, and where Done is
+            // on a reusable invoice's receipt, so it waits out the swap before
+            // taking a tap.
             .settlesBeforeTaps()
             .padding(.horizontal)
             .padding(.bottom, 16)
             .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { requestSize.action = $0 }
         }
-        .activityNestedSurface(isPresented: $showTechnicalDetails, pushes: isPushedPage) {
+        .activityNestedSurface(isPresented: $showTechnicalDetails, pushes: host == .page) {
             if let request = CashuRequestStore.shared.intent(forQuoteId: quote.id) {
                 RequestTechnicalDetailsView(request: request)
             } else if let transaction = detailTransaction(for: quote) {
@@ -958,7 +960,7 @@ struct ReceiveLightningView: View {
         if depositStatus(for: quote).needsAttention {
             retryPendingMintQuote()
         } else {
-            dismiss()
+            close()
         }
     }
 
@@ -975,7 +977,7 @@ struct ReceiveLightningView: View {
     }
 
     /// Looks for the deposit every 30 s until the mint credits it, starting
-    /// from the last stored sighting so a reopened sheet is current at once.
+    /// from the last stored sighting so a reopened address is current at once.
     /// A new sighting (or confirmation) asks the mint straight away, since the
     /// mint credits on its own confirmation threshold.
     private func startOnchainObservation(for quote: MintQuoteInfo) {
@@ -1018,7 +1020,7 @@ struct ReceiveLightningView: View {
                 if quote.paymentMethod == .bolt12 {
                     isPaid = false
                 } else {
-                    dismiss()
+                    close()
                 }
             },
             onRetry: {}
@@ -1276,6 +1278,28 @@ struct ReceiveLightningView: View {
         createRequest(method: selectedMethod, amountless: isAmountlessOffer)
     }
 
+    /// Shows a request the mint has just answered with. From the sheet it opens
+    /// full screen over it, and the sheet keeps its face, with nothing left to
+    /// tap, since closing the request closes both. On a request already open (a
+    /// new address, another amount) it takes the place of the one on screen.
+    private func show(_ quote: MintQuoteInfo) async {
+        guard !Task.isCancelled else { return }
+        // `createMintQuote` reloads History (published, unanimated) right
+        // before it returns; landing in that run-loop pass folds this animated
+        // write into the unanimated update and the swap renders as a cut. Give
+        // the landing a pass of its own.
+        try? await Task.sleep(for: .milliseconds(1))
+        guard !Task.isCancelled else { return }
+        if host == .sheet {
+            withAnimation(CashuMotion.crossFade) { openedRequest = quote }
+        } else {
+            withAnimation(CashuMotion.reflow) {
+                mintQuote = quote
+                isCreatingRequest = false
+            }
+        }
+    }
+
     /// Persist a receive-intent for the quote so it appears in History as a
     /// first-class, re-openable row — exactly like a Cashu Request. Reusable
     /// BOLT12 offers aggregate their payments and keep collecting; the one-shot
@@ -1340,7 +1364,6 @@ struct ReceiveLightningView: View {
         quoteStatusTask?.cancel()
 
         requestCreationTask = Task { @MainActor in
-            defer { if !Task.isCancelled { isCreatingRequest = false } }
             do {
                 guard let requestedMintURL else { throw WalletError.notInitialized }
                 let quote = try await walletManager.createMintQuote(
@@ -1350,23 +1373,10 @@ struct ReceiveLightningView: View {
                     unit: requestedUnit,
                     description: advertisedOfferDescription
                 )
-                guard !Task.isCancelled else { return }
-                // `createMintQuote` reloads History (published, unanimated)
-                // right before it returns; landing in that run-loop pass folds
-                // this animated write into the unanimated update and the swap
-                // renders as a cut. Give the landing a pass of its own.
-                try? await Task.sleep(for: .milliseconds(1))
-                guard !Task.isCancelled else { return }
-                // The face swap carries `.transition(.opacity)`; it only plays
-                // when every body-read change of the landing is inside one
-                // animation, including the flag the Task's `defer` would
-                // otherwise clear outside it a moment later.
-                withAnimation(CashuMotion.reflow) {
-                    mintQuote = quote
-                    isCreatingRequest = false
-                }
+                await show(quote)
             } catch {
                 guard !Task.isCancelled else { return }
+                isCreatingRequest = false
                 requestFailure = ReceiveRequestFailure(
                     title: requestFailureTitle(for: .bolt12),
                     message: error.userFacingWalletMessage,
@@ -1443,7 +1453,6 @@ struct ReceiveLightningView: View {
         expiryTimer?.invalidate()
 
         requestCreationTask = Task { @MainActor in
-            defer { if !Task.isCancelled { isCreatingRequest = false } }
             do {
                 let quote: MintQuoteInfo
                 guard let requestedMintURL else { throw WalletError.notInitialized }
@@ -1463,16 +1472,10 @@ struct ReceiveLightningView: View {
                         description: advertisedOfferDescription
                     )
                 }
-                guard !Task.isCancelled else { return }
-                // Own run-loop pass for the landing; see the BOLT11 path above.
-                try? await Task.sleep(for: .milliseconds(1))
-                guard !Task.isCancelled else { return }
-                withAnimation(CashuMotion.reflow) {
-                    mintQuote = quote
-                    isCreatingRequest = false
-                }
+                await show(quote)
             } catch {
                 guard !Task.isCancelled else { return }
+                isCreatingRequest = false
                 requestFailure = ReceiveRequestFailure(
                     title: requestFailureTitle(for: .bolt12),
                     message: error.userFacingWalletMessage,
@@ -1519,7 +1522,6 @@ struct ReceiveLightningView: View {
         expiryTimer?.invalidate()
 
         requestCreationTask = Task { @MainActor in
-            defer { if !Task.isCancelled { isCreatingRequest = false } }
             do {
                 let quote: MintQuoteInfo
                 if !forceNew,
@@ -1535,16 +1537,10 @@ struct ReceiveLightningView: View {
                         description: requestMethod == .bolt12 ? advertisedOfferDescription : nil
                     )
                 }
-                guard !Task.isCancelled else { return }
-                // Own run-loop pass for the landing; see the BOLT11 path above.
-                try? await Task.sleep(for: .milliseconds(1))
-                guard !Task.isCancelled else { return }
-                withAnimation(CashuMotion.reflow) {
-                    mintQuote = quote
-                    isCreatingRequest = false
-                }
+                await show(quote)
             } catch {
                 guard !Task.isCancelled else { return }
+                isCreatingRequest = false
                 requestFailure = ReceiveRequestFailure(
                     title: requestFailureTitle(for: requestMethod),
                     message: error.userFacingWalletMessage,
@@ -1673,7 +1669,7 @@ struct ReceiveLightningView: View {
 
     /// The websocket is an accelerator, not the only path to "paid": a socket
     /// can stay connected while a proxy, NAT or mobile network silently stops
-    /// delivering its frames. A slow poll beside it keeps the sheet making
+    /// delivering its frames. A slow poll beside it keeps the page making
     /// progress in that case (Android `ReceiveLightningScreen` parity, which
     /// always polls next to the subscription). Whichever loop finishes first
     /// (paid, expired, quote replaced) cancels the other.
@@ -1850,7 +1846,7 @@ struct ReceiveLightningView: View {
 
 }
 
-/// The on-chain sheet's Status row: always mounted, one line, and only its
+/// The on-chain request's Status row: always mounted, one line, and only its
 /// value changes — so a deposit's progress never moves the rows below it or
 /// resizes the QR. Each change is announced once (DESIGN.md → On-chain
 /// receive status).
@@ -1921,7 +1917,7 @@ struct OnchainDepositStatusRow: View {
 
 /// What a seen deposit is waiting on, under its amount: a spinning "Pending"
 /// and, on its own line, the confirmation count against what the mint asks
-/// for. Shared by the Receive sheet and the receipt (see On-chain
+/// for. Shared by the live request and the receipt (see On-chain
 /// receive status in DESIGN.md). The count's line keeps its height while empty, so
 /// nothing moves when it arrives.
 struct OnchainDepositProgress: View {

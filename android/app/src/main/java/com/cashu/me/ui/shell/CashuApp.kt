@@ -32,6 +32,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +74,7 @@ import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.rememberWalletHaptics
+import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Views.Components.ScannerView
 import com.cashu.me.Views.Components.ScannerDefaultPrompt
 import com.cashu.me.Views.Send.ContactlessPayView
@@ -99,6 +101,7 @@ import com.cashu.me.ui.navigation.Routes
 import com.cashu.me.ui.navigation.TopTab
 import com.cashu.me.ui.navigation.cashuRequestDetailRouteFor
 import com.cashu.me.ui.navigation.navigateToTab
+import com.cashu.me.ui.navigation.receiveRequestRouteFor
 import com.cashu.me.ui.navigation.shellBackAction
 import com.cashu.me.ui.receive.ReceiveEcashDetailScreen
 import com.cashu.me.ui.receive.ReceiveEcashScreen
@@ -138,6 +141,7 @@ import androidx.compose.runtime.setValue
  * Scanner and Contactless render as full-screen overlays driven by shell state;
  * the money flows (Send / Send Ecash / Receive Ecash / Receive Lightning) are
  * native modal bottom sheets hosted by [WalletFlowSheetHost] (iOS sheet parity).
+ * The requests the receive flows make open as pages in the `NavHost`.
  */
 @Composable
 fun CashuApp(containerFlow: StateFlow<AppContainer?>) {
@@ -359,6 +363,8 @@ private fun AuthenticatedShell(container: AppContainer) {
     }
     var isFlowBackdropVisible by remember { mutableStateOf(false) }
     val flowHandoff = remember { WalletFlowHandoffCoordinator() }
+    // The live requests' quotes their pages open with (see CashuNavHost).
+    val resolvedQuotes = remember { mutableStateMapOf<String, MintQuoteInfo?>() }
     var pendingSendScan by remember { mutableStateOf<String?>(null) }
     var pendingMintScan by remember { mutableStateOf<String?>(null) }
     // P2PK key scanned for Send Ecash's lock, plus the entry state parked while
@@ -640,6 +646,7 @@ private fun AuthenticatedShell(container: AppContainer) {
                 openFromBehindSheet(FlowHandoffDestination.ReceiveDetail(token)) { openReceiveDetail(token) }
             },
             homeArrival = homeArrival,
+            resolvedQuotes = resolvedQuotes,
             navController = navController,
             // A full-screen overlay (the scanner, the Receive claim page)
             // covers the tabs completely; keep what it hides out of reach of
@@ -922,7 +929,18 @@ private fun AuthenticatedShell(container: AppContainer) {
                 settingsManager = container.settingsManager,
                 priceService = container.priceService,
                 onClose = close,
-                onCompactSheetChanged = { flowUsesCompactSheet = it },
+                // The invoice or address is a page, as a Cashu Request is. The
+                // sheet slides off it, so making one never stops at Home.
+                onOpenRequest = { quote ->
+                    flowHandoff.reveal(
+                        open = {
+                            resolvedQuotes[quote.id] = quote
+                            navController.navigate(receiveRequestRouteFor(quote.id)) { launchSingleTop = true }
+                        },
+                        close = close,
+                    )
+                },
+                sheetClosing = flowHandoff.sheetClosing,
             )
 
             WalletFlow.Send -> UnifiedSendScreen(

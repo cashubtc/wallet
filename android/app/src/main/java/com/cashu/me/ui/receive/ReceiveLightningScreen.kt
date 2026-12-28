@@ -57,6 +57,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -126,18 +127,19 @@ import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.PaymentDetailContent
+import com.cashu.me.ui.components.DetailActionFooter
 import com.cashu.me.ui.components.DetailBadge
 import com.cashu.me.ui.components.DetailBadges
 import com.cashu.me.ui.components.DescriptionDetailRow
 import com.cashu.me.ui.components.QrCard
+import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.SheetHeader
 import com.cashu.me.ui.components.ActivityDetailTopBar
-import com.cashu.me.ui.components.LocalActivityDetailPage
 import com.cashu.me.ui.components.TwoFaceScreen
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.UnitPickerSheet
-import com.cashu.me.ui.components.neutralActionButtonColors
 import com.cashu.me.ui.components.openInBrowser
+import com.cashu.me.ui.components.settlesBeforePresses
 import com.cashu.me.ui.components.shareText
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.CapsuleShape
@@ -272,12 +274,17 @@ fun ReceiveLightningScreen(
     settingsManager: SettingsManager,
     priceService: PriceService,
     onClose: () -> Unit,
+    // The request to show, as a page. Without one this is Receive's sheet: it
+    // asks for the amount, and hands the request it makes to [onOpenRequest].
     initialQuote: MintQuoteInfo? = null,
-    onCompactSheetChanged: (Boolean) -> Unit = {},
-    // Reopened from Home or History, a live request is a page: Back in its
-    // top bar, its buttons pinned to the bottom, and Details pushed as a page
-    // through these two. From Receive it stays the sheet.
-    asPage: Boolean = LocalActivityDetailPage.current,
+    onOpenRequest: (MintQuoteInfo) -> Unit = {},
+    // The sheet is on its way down: a request made just now waits, so a close
+    // stands and a sheet pulled back up opens it then.
+    sheetClosing: Boolean = false,
+    // Reopened from Home or History the page wears Back, and its Details push
+    // a page through these two. A request just made keeps Close, and its
+    // Details stay a sheet, as a new Cashu Request's do.
+    fromHistory: Boolean = false,
     onOpenRequestDetails: ((CashuRequest) -> Unit)? = null,
     onOpenTransactionDetails: ((WalletTransaction) -> Unit)? = null,
 ) {
@@ -292,13 +299,21 @@ fun ReceiveLightningScreen(
     val context = LocalContext.current
     val copyAction = rememberCopyAction()
 
+    val isPage = initialQuote != null
     var face: ReceiveLnFace by remember { mutableStateOf(initialQuote?.let { ReceiveLnFace.Display(it) } ?: ReceiveLnFace.Input) }
     var amount by remember { mutableStateOf("") }
     var method by remember { mutableStateOf(initialQuote?.paymentMethod ?: PaymentMethodKind.Bolt11) }
     var creating by remember { mutableStateOf(false) }
+    // The request the sheet has just made. The sheet holds as it was, still
+    // busy, while it slides away for the request's page.
+    var madeRequest by remember { mutableStateOf<MintQuoteInfo?>(null) }
+    val openRequest by rememberUpdatedState(onOpenRequest)
+    LaunchedEffect(madeRequest, sheetClosing) {
+        madeRequest?.takeUnless { sheetClosing }?.let(openRequest)
+    }
     var errorText by remember { mutableStateOf<String?>(null) }
-    // When a payment lands the body crossfades to the shared receipt while the
-    // sheet header stays mounted, matching iOS ReceiveLightningView.
+    // When a payment lands the body crossfades to the shared receipt under the
+    // same header, matching iOS ReceiveLightningView.
     var successInfo by remember { mutableStateOf<ReceiveSuccessInfo?>(null) }
     val displayedQuote = (face as? ReceiveLnFace.Display)?.quote
     // Owned outside the animated body: returning from success must retain the
@@ -308,7 +323,7 @@ fun ReceiveLightningScreen(
     }
     // On-chain quotes abandoned via "Use new address": a payment may already be
     // racing toward the old address, so keep checking them for the life of the
-    // sheet (mint-status checks only — no extra explorer polling). Set
+    // page (mint-status checks only — no extra explorer polling). Set
     // semantics dedupe repeated presses.
     var abandonedOnchainQuoteIds by remember { mutableStateOf(setOf<String>()) }
     var selectedReceiveUnit by remember { mutableStateOf<String?>(null) }
@@ -507,7 +522,7 @@ fun ReceiveLightningScreen(
             onSuccess = { quote ->
                 // createMintQuote (and the reuse path) already carry the
                 // description on the returned quote; no face-level copy.
-                face = ReceiveLnFace.Display(quote)
+                if (isPage) face = ReceiveLnFace.Display(quote) else madeRequest = quote
             },
             onFailure = { t ->
                 face = ReceiveLnFace.Failure(
@@ -653,11 +668,10 @@ fun ReceiveLightningScreen(
         previousAmountEntryContext = amountEntryContext
     }
 
-// Dismissal contract: system back = swipe = abandon to the wallet — the
-    // sheet handles it at every face. Waiting for an invoice to be paid is a
+    // Dismissal contract: system back abandons to the wallet at every face (a
+    // swipe too, on the sheet). Waiting for an invoice to be paid is a
     // freely-dismissible phase: the global pending-quote sweep and quote-keyed
     // monitors credit a later payment, surfaced via the home delta/History.
-    // The header chevron owns the internal Display → Input step-back.
     // Failure terminal uses the header close affordance (and Try Again).
 
     // Keep outgoing addresses in the shared reconciliation lane, including
@@ -690,16 +704,13 @@ fun ReceiveLightningScreen(
                         ?: activeMint?.name,
                     method = refreshed?.paymentMethod ?: PaymentMethodKind.Onchain,
                 )
-                return@LaunchedEffect // terminal owns the sheet now
+                return@LaunchedEffect // terminal owns the page now
             }
             delay(30_000)
         }
     }
 
-    val compactRequest = face is ReceiveLnFace.Display && successInfo == null
-    LaunchedEffect(compactRequest) { onCompactSheetChanged(compactRequest) }
-
-    // The paid terminal replaces the sheet body while retaining the same header
+    // The paid terminal replaces the page's body while retaining the same header
     // and explicit Done action as iOS. Standard swap pair (not a bare
     // Crossfade, whose slower symmetric tween buried the terminal's staged
     // celebration): the waiting face exits fast, the terminal fades in and
@@ -718,13 +729,10 @@ fun ReceiveLightningScreen(
                 .testTag(UiTestTags.ReceiveLightningScreen)
                 .then(inertWhileLeaving()),
         ) {
-            if (asPage) {
-                ActivityDetailTopBar(title = receiveRequestHeaderTitle(terminal.method), onBack = onClose)
-            } else SheetHeader(
+            ActivityDetailTopBar(
                 title = receiveRequestHeaderTitle(terminal.method),
-                navigationIcon = Icons.Outlined.Close,
-                navigationContentDescription = "Close",
-                onNavigationClick = onClose,
+                onBack = onClose,
+                closes = !fromHistory,
             )
             ReceiveSuccessTerminal(
                 info = terminal,
@@ -741,7 +749,7 @@ fun ReceiveLightningScreen(
       } else {
         Column(
             modifier = Modifier
-                .then(if (compactRequest && !asPage) Modifier.fillMaxWidth() else Modifier.fillMaxHeight())
+                .fillMaxHeight()
                 .testTag(UiTestTags.ReceiveLightningScreen)
                 .then(inertWhileLeaving()),
         ) {
@@ -866,34 +874,26 @@ fun ReceiveLightningScreen(
                 }
             }
         }
-        if (asPage) {
-            // Back, not Close: the page sits on the back stack over the list.
-            ActivityDetailTopBar(title = headerTitle, onBack = onClose, actions = headerActions)
-        } else SheetHeader(
-            title = headerTitle,
-            // Existing requests use the same dismissible sheet from Receive and History.
-            // A back-to-input control would expose a different flow from History.
-            navigationIcon = when (face) {
-                ReceiveLnFace.Input -> Icons.Outlined.Close
-                is ReceiveLnFace.Display -> null
-                is ReceiveLnFace.Failure -> Icons.Outlined.Close
-            },
-            navigationContentDescription = when (face) {
-                ReceiveLnFace.Input -> "Close"
-                is ReceiveLnFace.Display -> "Close"
-                is ReceiveLnFace.Failure -> "Close"
-            },
-            onNavigationClick = when (face) {
-                ReceiveLnFace.Input -> onClose
-                is ReceiveLnFace.Display -> onClose
-                is ReceiveLnFace.Failure -> onClose
-            },
-            actions = headerActions,
-        )
+        if (isPage) {
+            ActivityDetailTopBar(
+                title = headerTitle,
+                onBack = onClose,
+                closes = !fromHistory,
+                actions = headerActions,
+            )
+        } else {
+            SheetHeader(
+                title = headerTitle,
+                navigationIcon = Icons.Outlined.Close,
+                navigationContentDescription = "Close",
+                onNavigationClick = onClose,
+                actions = headerActions,
+            )
+        }
         TwoFaceScreen(
             targetState = face,
             modifier = Modifier
-                .weight(1f, fill = !compactRequest || asPage)
+                .weight(1f)
                 .fillMaxWidth(),
             // Display → Display (fresh on-chain address) also slides forward.
             forward = { _, target ->
@@ -903,10 +903,11 @@ fun ReceiveLightningScreen(
         ) { current ->
             when (current) {
                 ReceiveLnFace.Input -> {
+                    val busy = creating || madeRequest != null
                     // Amountless rails auto-create (BOLT12 reusable / on-chain).
                     // iOS shows a dedicated "Creating…" overlay instead of the
                     // keypad while that request is in flight.
-                    if (creating && !method.requiresMintAmount) {
+                    if (busy && !method.requiresMintAmount) {
                         CreatingOverlay(method = method)
                     } else {
                         InputFace(
@@ -916,7 +917,7 @@ fun ReceiveLightningScreen(
                             amount = amount,
                             onAmountChange = { amount = it; errorText = null },
                             selectedMethod = method,
-                            creating = creating,
+                            creating = busy,
                             mint = activeMint,
                             mintBalanceText = activeMint?.let {
                                 formatter.formatWalletSats(it.balance, settings.useBitcoinSymbol)
@@ -1094,8 +1095,8 @@ fun ReceiveLightningScreen(
                             }
                         }
 
-                    // Runs on WalletManager's app-lifetime scope so dismissing
-                    // the sheet cannot cancel a paid quote midway through
+                    // Runs on WalletManager's app-lifetime scope so leaving
+                    // the page cannot cancel a paid quote midway through
                     // issuance. The local flag describes only a real
                     // check/issue operation; durable retry truth comes from the
                     // scheduler record returned with the result.
@@ -1314,9 +1315,9 @@ fun ReceiveLightningScreen(
                         },
                         onOpenExplorer = explorerUrl?.let { url -> { context.openInBrowser(url) } },
                         onDetails = when {
-                            asPage && detailRequest != null && onOpenRequestDetails != null ->
+                            detailRequest != null && onOpenRequestDetails != null ->
                                 { -> onOpenRequestDetails(detailRequest) }
-                            asPage && detailTransaction != null && onOpenTransactionDetails != null ->
+                            detailTransaction != null && onOpenTransactionDetails != null ->
                                 { -> onOpenTransactionDetails(detailTransaction) }
                             detailRequest != null || detailTransaction != null -> { -> technicalDetailsOpen = true }
                             else -> null
@@ -1644,17 +1645,16 @@ private fun DisplayFace(
     )
     val reduceMotion = rememberReducedMotion()
     val depositAmountFormatter = remember { AmountFormatter() }
-    // As a page the content takes the room above the buttons, so Copy sits at
-    // the bottom of the screen rather than under the last row.
-    val asPage = LocalActivityDetailPage.current
     Column(modifier = Modifier.fillMaxWidth()) {
         PaymentDetailContent(
-            modifier = Modifier.weight(1f, fill = asPage),
+            // Takes the room above the buttons, so Copy sits at the bottom of
+            // the page rather than under the last row.
+            modifier = Modifier.weight(1f),
             fitsContent = true,
-            endsAboveButtons = asPage,
+            endsAboveButtons = true,
             hero = { qrSize ->
                 // Once a deposit is seen its amount stands in the QR's square,
-                // so the sheet keeps its height (see On-chain receive status in DESIGN.md).
+                // so nothing under it moves (see On-chain receive status in DESIGN.md).
                 Crossfade(
                     targetState = showsPayment && depositStatus != null,
                     animationSpec = if (reduceMotion) snap() else tween(200),
@@ -1832,23 +1832,19 @@ private fun DisplayFace(
                 }
             }
         }
-        Column(
-            modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
-            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
-        ) {
-            // Copy is a secondary convenience, not a primary action — quiet
-            // neutral tonal fill (iOS gray .glassButton() parity on every rail).
+        DetailActionFooter {
+            // Copy is a secondary convenience, not a primary action: the same
+            // quiet capsule as on the Cashu Request page and the receipts.
             if (showsPayment && depositStatus != null) {
                 // Nothing to copy once the money is on its way.
-                PrimaryButton(
+                SecondaryButton(
                     text = if (depositStatus.needsAttention) "Retry Now" else "Done",
                     onClick = if (depositStatus.needsAttention) onRetryPendingMint else onDone,
-                    colors = neutralActionButtonColors(),
+                    compact = true,
                 )
             } else {
-                PrimaryButton(
+                SecondaryButton(
                     text = quote.paymentMethod.copyActionTitle,
-                    enabled = !creating,
                     onClick = {
                         onCopy()
                         confirmationToastController?.show(
@@ -1859,11 +1855,14 @@ private fun DisplayFace(
                             },
                         )
                     },
-                    colors = neutralActionButtonColors(),
+                    // Back where Done was tapped on a reusable invoice's
+                    // receipt, so it settles first.
+                    modifier = Modifier.settlesBeforePresses(),
+                    enabled = !creating,
+                    compact = true,
                 )
             }
         }
-        if (asPage) Spacer(Modifier.height(CashuTheme.spacing.comfortable))
         Spacer(Modifier.navigationBarsPadding())
     }
 }
@@ -2015,7 +2014,7 @@ private fun MintQuoteSettlementStatus(
 }
 
 /**
- * The on-chain sheet's Status row: always mounted, one line, and only its
+ * The on-chain request's Status row: always mounted, one line, and only its
  * value changes — so a deposit's progress never moves the rows below it or
  * resizes the QR. Each change is announced once (iOS `OnchainDepositStatusRow`
  * parity; DESIGN.md → On-chain receive status).
@@ -2388,7 +2387,7 @@ private fun ExpiryCaption(expirySeconds: Long?, nowSeconds: Long) {
 }
 
 /** Success-row data lifted out of the paid quote so the terminal renders even
- *  after the sheet body crossfades away. */
+ *  after the request crossfades away. */
 private data class ReceiveSuccessInfo(
     val amountLabel: String?,
     val mintName: String?,

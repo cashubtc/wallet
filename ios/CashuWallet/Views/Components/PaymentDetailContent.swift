@@ -1,7 +1,6 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    @Entry var compactPaymentDetails = false
     /// Set by `DetailRowGroup`: the row is one of a screen's detail rows, so it
     /// fills their column and takes their type and measures.
     @Entry var inDetailRowGroup = false
@@ -370,16 +369,15 @@ struct PaymentExplorerLink: View {
     }
 }
 
-/// Fits the QR around the receipt's actual text, keeping related details together.
-/// Scrolling remains available when accessibility text needs more than one screen.
+/// A live request: its code, then what it says, scrolling when the text needs
+/// more than the screen. The code keeps its full size; only a window too narrow
+/// for it makes it smaller.
 struct PaymentDetailContent<Hero: View, Details: View>: View {
-    /// Content-fit sheets measure the natural QR and rows instead of filling the viewport.
-    var fitsContent = false
     @ViewBuilder let hero: (CGFloat) -> Hero
     @ViewBuilder let details: () -> Details
-    @State private var detailsHeight: CGFloat = 0
+
     var body: some View {
-        if fitsContent {
+        ScrollView {
             VStack(spacing: 16) {
                 ViewThatFits(in: .horizontal) {
                     hero(280)
@@ -390,33 +388,10 @@ struct PaymentDetailContent<Hero: View, Details: View>: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-        } else {
-            adaptiveContent
         }
-    }
-
-    private var adaptiveContent: some View {
-        GeometryReader { geometry in
-            let qrSize = max(120, min(280, geometry.size.width - 64,
-                                      geometry.size.height - detailsHeight - 64))
-            ScrollView {
-                VStack(spacing: 16) {
-                    hero(qrSize)
-                    details()
-                        .environment(\.compactPaymentDetails, geometry.size.height < 600)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                            detailsHeight = height
-                        }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-        }
+        .scrollBounceBehavior(.basedOnSize)
     }
 }
-
 
 /// A receipt or stored request pushed on Home's or History's stack. Each body
 /// keeps its adaptive QR, status cues and pinned actions; the page adds the

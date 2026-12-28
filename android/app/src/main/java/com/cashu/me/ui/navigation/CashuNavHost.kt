@@ -56,7 +56,6 @@ import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.ui.history.HistoryScreen
 import com.cashu.me.Models.liveDetail
 import com.cashu.me.ui.components.DescriptionReaderPage
-import com.cashu.me.ui.components.LocalActivityDetailPage
 import com.cashu.me.ui.components.LocalDescriptionReader
 import com.cashu.me.ui.history.PendingEcashPage
 import com.cashu.me.ui.history.RequestTechnicalDetailsPage
@@ -89,13 +88,13 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 /**
- * The NavHost. Tabs + pushed destinations, including every activity detail
- * opened from Home or History: a transaction's receipt (or its live request),
- * a stored request, and the Details, description and pending ecash pages they
- * push on the same back stack. The money flows
- * (Send, Send Ecash, Receive Ecash, Receive Lightning) are native modal
- * bottom sheets hosted by the shell (see `ui.shell.WalletFlowSheetHost`),
- * and Scanner/Contactless are shell overlays.
+ * The NavHost. Tabs + pushed destinations, including the requests Receive has
+ * just made and every activity detail opened from Home or History: a
+ * transaction's receipt (or its live request), a stored request, and the
+ * Details, description and pending ecash pages they push on the same back
+ * stack. The money flows (Send, Send Ecash, Receive Ecash, Receive Lightning)
+ * are native modal bottom sheets hosted by the shell (see
+ * `ui.shell.WalletFlowSheetHost`), and Scanner/Contactless are shell overlays.
  */
 @Composable
 fun CashuNavHost(
@@ -111,6 +110,11 @@ fun CashuNavHost(
     onPendingMintScanConsumed: () -> Unit,
     onClaimReceiveToken: (String) -> Unit,
     homeArrival: HomeArrivalCoordinator,
+    // A live request's stored quote, read (or, from Receive, just made) before
+    // its page is pushed, so the page arrives showing the request rather than
+    // a blank frame that then gives way to it. Keyed by quote id; null means
+    // the mint no longer has it and the receipt shows instead.
+    resolvedQuotes: MutableMap<String, MintQuoteInfo?>,
     modifier: Modifier = Modifier,
 ) {
     // The row a receipt was opened from. A page finds its transaction in the
@@ -118,11 +122,6 @@ fun CashuNavHost(
     // quote, a held token) until the wallet lists them, and keeps the last
     // copy if the wallet drops the row while its page is open.
     val openedTransactions = remember { mutableStateMapOf<String, WalletTransaction>() }
-    // A live request's stored quote, read before its page is pushed, so the
-    // page arrives showing the request rather than a blank frame that then
-    // gives way to it. Keyed by quote id; null means the mint no longer has
-    // it and the receipt shows instead.
-    val resolvedQuotes = remember { mutableStateMapOf<String, MintQuoteInfo?>() }
     val scope = rememberCoroutineScope()
     // Each tap takes the next number. A live row's push waits for its quote,
     // so a later tap (or leaving the list) must win over a read still running.
@@ -253,6 +252,26 @@ fun CashuNavHost(
                 )
             } else {
                 requestPage()
+            }
+        }
+        page(
+            route = Routes.RECEIVE_REQUEST,
+            arguments = listOf(navArgument("quoteId") { type = NavType.StringType }),
+            // In place at once: Receive's sheet slides off it (see
+            // WalletFlowHandoffCoordinator.reveal).
+            enterTransition = { EnterTransition.None },
+            popEnterTransition = popEnter,
+        ) { entry ->
+            val close: () -> Unit = { navController.popIfCurrent(entry) }
+            StoredReceivePage(
+                quoteId = entry.arguments?.getString("quoteId"),
+                resolvedQuotes = resolvedQuotes,
+                container = container,
+                onClose = close,
+                fromHistory = false,
+            ) {
+                // Restored once the request had been paid: Home shows the money.
+                LaunchedEffect(Unit) { close() }
             }
         }
         page(
@@ -538,6 +557,8 @@ internal fun cashuRequestDetailRouteFor(requestId: String, fromHistory: Boolean 
 /** A reusable BOLT12 offer's quote: History reopens it as its live request. */
 private val CashuRequest.reusableOfferQuoteId: String?
     get() = quoteId?.takeIf { quoteKind.equals("bolt12", ignoreCase = true) }
+
+internal fun receiveRequestRouteFor(quoteId: String): String = "receive/${Uri.encode(quoteId)}"
 
 internal fun requestTechnicalDetailsRouteFor(requestId: String): String = "request/${Uri.encode(requestId)}/details"
 
@@ -835,9 +856,9 @@ internal val tabExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> Ex
 }
 
 /**
- * A receipt or request reopened from Home or History: the live request screen
- * while the mint still holds the quote (the same screen Receive shows as a
- * sheet, here as a page), else [fallback], the receipt.
+ * A live request's page: one Receive has just made, or, [fromHistory], a
+ * receipt or request reopened from Home or History while the mint still holds
+ * the quote. Without it, [fallback].
  */
 @Composable
 private fun StoredReceivePage(
@@ -845,18 +866,20 @@ private fun StoredReceivePage(
     resolvedQuotes: Map<String, MintQuoteInfo?>,
     container: AppContainer,
     onClose: () -> Unit,
-    onOpenRequestDetails: (CashuRequest) -> Unit,
-    onOpenTransactionDetails: (WalletTransaction) -> Unit,
-    onReadMore: (label: String, description: String) -> Unit,
+    fromHistory: Boolean = true,
+    onOpenRequestDetails: ((CashuRequest) -> Unit)? = null,
+    onOpenTransactionDetails: ((WalletTransaction) -> Unit)? = null,
+    onReadMore: ((label: String, description: String) -> Unit)? = null,
     fallback: @Composable () -> Unit,
 ) {
     // Read before the push; a page restored after the process was killed
-    // reads it here instead.
+    // reads it here instead, once the wallet is open.
+    val walletState by container.walletManager.state.collectAsState()
     val resolved = quoteId == null || resolvedQuotes.containsKey(quoteId)
     var quote by remember(quoteId) { mutableStateOf(quoteId?.let { resolvedQuotes[it] }) }
     var loaded by remember(quoteId) { mutableStateOf(resolved) }
-    LaunchedEffect(quoteId) {
-        if (resolved) return@LaunchedEffect
+    LaunchedEffect(quoteId, walletState.isRuntimeReady) {
+        if (loaded || !walletState.isRuntimeReady) return@LaunchedEffect
         quote = container.walletManager.storedReceiveQuote(quoteId)
         loaded = true
     }
@@ -866,10 +889,7 @@ private fun StoredReceivePage(
         // Only after a restore: the canvas holds for the local read rather
         // than flashing a receipt that gives way to the request.
         stored == null -> Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
-        else -> CompositionLocalProvider(
-            LocalActivityDetailPage provides true,
-            LocalDescriptionReader provides onReadMore,
-        ) {
+        else -> CompositionLocalProvider(LocalDescriptionReader provides onReadMore) {
             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 ReceiveLightningScreen(
                     walletManager = container.walletManager,
@@ -879,7 +899,7 @@ private fun StoredReceivePage(
                     priceService = container.priceService,
                     onClose = onClose,
                     initialQuote = stored,
-                    asPage = true,
+                    fromHistory = fromHistory,
                     onOpenRequestDetails = onOpenRequestDetails,
                     onOpenTransactionDetails = onOpenTransactionDetails,
                 )

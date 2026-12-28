@@ -152,6 +152,12 @@ like a port, make the Android-native choice instead.
   slides away. Repeated taps cannot dispatch twice and interruption cancels
   the pending action. Activity receipts are pages, not sheets
   *(since 2026-12-21)*: they push on the navigation stack and leave with Back.
+  An invoice or address made on Receive's keypad is a page too *(since
+  2026-12-28)*. It doesn't wait for the hide, whose spring settles for most of
+  a second after the sheet has left the screen: the page is put in place under
+  the full-height sheet with no transition of its own, and the sheet slides off
+  it (`WalletFlowHandoffCoordinator.reveal`). A compact sheet can't do this,
+  since the page would appear above it in one frame.
 - **Sheets that open the keyboard** (2026-12-22): a compact sheet that is there
   to be typed in (Nearby name, Description, Payment limit) uses
   `KeyboardBottomSheet`, so the sheet and the keyboard rise and leave as one
@@ -174,7 +180,7 @@ like a port, make the Android-native choice instead.
   failures stay deliberately still; reduce-motion collapses the stage to a
   flat fade. **Every** completion routes through the shared
   `PaymentStatusScreen` — including Receive Lightning (paid invoice) and a
-  fresh Cashu Request's first payment, which swap the sheet body to the
+  fresh Cashu Request's first payment, which swap the page's body to the
   terminal with the standard `fadeIn(200)/fadeOut(150)` pair and keep an
   explicit Done (both platforms; an older note claimed a ~1.8s auto-dismiss
   carve-out that never shipped). A Cashu Request opened from *history* stays

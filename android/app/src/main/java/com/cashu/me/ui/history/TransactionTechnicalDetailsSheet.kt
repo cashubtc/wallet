@@ -57,7 +57,7 @@ import androidx.compose.runtime.setValue
  * `TransactionTechnicalDetailsView` parity). Reads local snapshots only.
  *
  * From a receipt page it is a page of its own ([TransactionTechnicalDetailsPage]);
- * from a live request in the Receive sheet it stays a nested full-height sheet,
+ * from a request just made in Receive it is a full-height sheet over that page,
  * the description reader precedent, so the request stays put underneath.
  */
 @OptIn(ExperimentalMaterial3Api::class)
