@@ -1,11 +1,14 @@
 package com.cashu.me.Core.Bitchat
 
 import android.Manifest
+import android.app.Activity
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 
@@ -33,6 +36,14 @@ object BitchatPermissions {
         requiredPermissions().all { permission ->
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
         }
+
+    /** After a refusal: whether Android would still show its question, or only the settings are left. */
+    fun canAskAgain(context: Context): Boolean {
+        val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>()
+            .firstOrNull() ?: return false
+        return requiredPermissions().any { ActivityCompat.shouldShowRequestPermissionRationale(activity, it) }
+    }
 
     fun hasBleHardware(context: Context): Boolean =
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
