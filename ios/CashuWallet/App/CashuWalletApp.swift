@@ -94,7 +94,7 @@ struct CashuWalletApp: App {
                 ComponentCatalogView(
                     page: .init(rawValue: AppRuntime.current.test.componentCatalogPage)
                 )
-                .environmentObject(walletManager)
+                .wallet(walletManager)
             } else {
                 root
             }
@@ -110,7 +110,7 @@ struct CashuWalletApp: App {
     private var root: some View {
             ZStack {
                 ContentView()
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
                     .environmentObject(navigationManager)
                     .environmentObject(appLockManager)
                     .task {

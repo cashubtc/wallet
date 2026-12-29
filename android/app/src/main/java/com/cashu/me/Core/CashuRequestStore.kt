@@ -22,6 +22,10 @@ interface CashuRequestPersistence {
     var currentCashuRequestId: String?
 }
 
+/**
+ * Requests change on the main thread and, when history is read, off it. Every
+ * change starts from the list the last one left, so changes run one at a time.
+ */
 class CashuRequestStore(
     private val walletStore: CashuRequestPersistence,
 ) {
@@ -48,6 +52,7 @@ class CashuRequestStore(
     @Synchronized
     fun isWatching(requestId: String): Boolean = requestId in watchedRequestCounts
 
+    @Synchronized
     fun createNew(
         id: String = CashuRequest.newId(),
         amount: Long? = null,
@@ -69,6 +74,7 @@ class CashuRequestStore(
         return request
     }
 
+    @Synchronized
     fun upsert(request: CashuRequest, makeCurrent: Boolean = true): CashuRequest {
         val updated = listOf(request) + mutableState.value.requests.filterNot { it.id == request.id }
         persist(updated, if (makeCurrent) request.id else mutableState.value.currentRequestId)
@@ -81,6 +87,7 @@ class CashuRequestStore(
      * does [asNew]: the old request stays in History with what it was paid.
      * Encoding must succeed before either intent is persisted.
      */
+    @Synchronized
     fun update(
         id: String,
         amount: Long?,
@@ -107,6 +114,7 @@ class CashuRequestStore(
         return updatedRequest
     }
 
+    @Synchronized
     fun upsertQuoteIntent(
         id: String = CashuRequest.newId(),
         quoteId: String,
@@ -142,6 +150,7 @@ class CashuRequestStore(
         )
     }
 
+    @Synchronized
     fun attachPayment(requestId: String, transactionId: String, amount: Long, mintUrl: String? = null) {
         val current = mutableState.value
         val updated = current.requests.map { request ->
@@ -162,6 +171,7 @@ class CashuRequestStore(
     }
 
     /** Remember reuse separately from creation so clearing a memo survives reopening. */
+    @Synchronized
     fun markQuotePresented(quoteId: String) {
         val request = mutableState.value.requests.firstOrNull { it.quoteId == quoteId } ?: return
         upsert(request.copy(lastPresentedAtEpochMillis = System.currentTimeMillis()), makeCurrent = false)
@@ -178,6 +188,7 @@ class CashuRequestStore(
      * requests. A reusable BOLT12 offer stays as one history item while each
      * incoming payment is attached to it by its stable transaction id.
      */
+    @Synchronized
     fun reconcileIncomingQuotePayments(transactions: List<WalletTransaction>) {
         val current = mutableState.value
         val incomingByQuoteId = transactions
@@ -223,6 +234,7 @@ class CashuRequestStore(
         if (changed) persist(updated, current.currentRequestId)
     }
 
+    @Synchronized
     fun delete(id: String) {
         val current = mutableState.value
         val updated = current.requests.filterNot { it.id == id }
@@ -233,6 +245,7 @@ class CashuRequestStore(
     fun request(id: String): CashuRequest? =
         mutableState.value.requests.firstOrNull { it.id == id }
 
+    @Synchronized
     fun reload() {
         mutableState.value = loadState()
     }
@@ -242,6 +255,7 @@ class CashuRequestStore(
         reset()
     }
 
+    @Synchronized
     fun reset() {
         persist(emptyList(), null)
     }

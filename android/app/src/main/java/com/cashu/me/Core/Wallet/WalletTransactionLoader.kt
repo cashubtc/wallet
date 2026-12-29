@@ -6,7 +6,6 @@ import com.cashu.me.Models.MintQuoteInfo
 import com.cashu.me.Models.MintQuoteRetryState
 import com.cashu.me.Models.MintTransferRecord
 import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
@@ -19,7 +18,14 @@ import kotlinx.coroutines.coroutineScope
 
 internal data class WalletTransactionLoadResult(
     val transactions: List<WalletTransaction>,
-    val pendingReceiveTokens: List<PendingReceiveToken>,
+    /**
+     * The rows from before transfers are folded into single rows. A failed
+     * read falls back to these, so a folded row is never folded twice.
+     */
+    val cachedRows: List<WalletTransaction>,
+    val mintQuoteTimestamps: Map<String, Long>,
+    /** Sent tokens found again in their send saga, by transaction id. */
+    val recoveredTokens: Map<String, String>,
 )
 
 /**
@@ -38,7 +44,8 @@ internal class WalletTransactionLoader(
     private val observeOnchainPayment: suspend (String, String?, Long, Long) -> OnchainPaymentObservation? =
         OnchainExplorer::observePayment,
 ) {
-    suspend fun load(
+    /** Stores nothing: the caller decides whether the result is still wanted, and hands it to [save]. */
+    suspend fun read(
         mints: List<MintInfo>,
         includeRemoteObservations: Boolean = true,
         observingQuoteId: String? = null,
@@ -77,6 +84,7 @@ internal class WalletTransactionLoader(
         // A sent token's string survives in the send saga until the token is
         // claimed. Backfill rows that predate the transaction-id-keyed token
         // store (e.g. sends recorded by an older app version) from the saga.
+        val recoveredTokens = mutableMapOf<String, String>()
         val remoteWithTokens = remoteWithSavedTokens.map { transaction ->
             if (
                 transaction.kind == TransactionKind.Ecash &&
@@ -88,7 +96,7 @@ internal class WalletTransactionLoader(
                 val token = runCatching { gateway.pendingSendTokenFromSaga(transaction.sagaId) }
                     .getOrNull()
                 if (token != null) {
-                    walletStore.saveSavedTokens(savedTokens + (transaction.id to token))
+                    recoveredTokens[transaction.id] = token
                     transaction.copy(token = token)
                 } else {
                     transaction
@@ -171,15 +179,21 @@ internal class WalletTransactionLoader(
             .distinctBy { it.id }
             .let(MintReceiptProjection::project)
             .sortedByDescending { it.dateEpochMillis }
-        // The cache keeps the rows from before transfers are folded into
-        // single rows. A failed read falls back to these, so a folded row is
-        // never folded twice.
-        walletStore.saveTransactions(merged)
-        walletStore.saveMintQuoteTimestamps(pruneMintQuoteTimestamps(merged, mintQuoteTimestamps))
         return WalletTransactionLoadResult(
             transactions = foldingTransfers(merged, transfers, mints),
-            pendingReceiveTokens = pendingReceiveTokens,
+            cachedRows = merged,
+            mintQuoteTimestamps = pruneMintQuoteTimestamps(merged, mintQuoteTimestamps),
+            recoveredTokens = recoveredTokens,
         )
+    }
+
+    /** Runs in [WalletStateLane.change], so tokens sent during the read are kept. */
+    fun save(result: WalletTransactionLoadResult) {
+        if (result.recoveredTokens.isNotEmpty()) {
+            walletStore.saveSavedTokens(walletStore.loadSavedTokens() + result.recoveredTokens)
+        }
+        walletStore.saveTransactions(result.cachedRows)
+        walletStore.saveMintQuoteTimestamps(result.mintQuoteTimestamps)
     }
 
     /**
@@ -264,7 +278,7 @@ internal class WalletTransactionLoader(
         return observed
     }
 
-    /** The cached history as [load] would show it, before the wallet runtime is up. */
+    /** The cached history as [read] would show it, before the wallet runtime is up. */
     fun cached(mints: List<MintInfo>): List<WalletTransaction> =
         // The persisted cache can predate id dedupe; it is shown before any refresh.
         foldingTransfers(walletStore.loadTransactions().distinctBy { it.id }, walletStore.loadMintTransfers(), mints)

@@ -4,6 +4,8 @@ import CoreNFC
 struct SendView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
+    @Environment(WalletBalances.self) private var walletBalances
     @ObservedObject private var settings = SettingsManager.shared
 
     @State private var typedAmount = AmountEntry()
@@ -161,7 +163,7 @@ struct SendView: View {
                     minimumAmount: amountSats > 0 ? amountSats : nil,
                     onSelect: selectSendMint
                 )
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
             }
             .sheet(isPresented: $showUnitPicker) {
                 UnitSelectorSheet(
@@ -181,7 +183,7 @@ struct SendView: View {
                     promptText: "Scan a public key to lock to",
                     quickFills: lockQuickFills
                 )
-                .environmentObject(walletManager)
+                .wallet(walletManager)
                 .canvasSheetBackground()
             }
             .onDisappear {
@@ -350,7 +352,7 @@ struct SendView: View {
     /// same source as the home hero) since non-sat per-mint balances load async.
     private func unitHasSpendableBalance(_ unit: String, mint: MintInfo) -> Bool {
         if unit.lowercased() == "sat" { return mint.balance > 0 }
-        return (walletManager.balancesByUnit[unit] ?? 0) > 0
+        return (walletBalances.byUnit[unit] ?? 0) > 0
     }
 
     /// Which balance pays: the mint's own, or a unit account's.
@@ -364,7 +366,7 @@ struct SendView: View {
 
     /// One mint means nothing to choose between, so the row drops its chevron
     /// and stops opening a picker that would list a single row.
-    private var canChangeMint: Bool { walletManager.mints.count > 1 }
+    private var canChangeMint: Bool { walletMints.all.count > 1 }
 
     /// The mint-row balance line, in the active unit ("…" while non-sat loads).
     private var sendBalanceText: String {
@@ -423,8 +425,8 @@ struct SendView: View {
     }
 
     private var availableSendMints: [MintInfo] {
-        var mints = walletManager.mints
-        if let activeMint = walletManager.activeMint,
+        var mints = walletMints.all
+        if let activeMint = walletMints.active,
            !mints.contains(where: { $0.id == activeMint.id }) {
             mints.insert(activeMint, at: 0)
         }
@@ -464,7 +466,7 @@ struct SendView: View {
             candidates = availableSendMints
         }
 
-        if let activeMint = walletManager.activeMint,
+        if let activeMint = walletMints.active,
            let activeCandidate = candidates.first(where: { $0.id == activeMint.id }) {
             return activeCandidate
         }
@@ -648,7 +650,7 @@ struct SendView: View {
                             detailRow(label: "Fiat", value: fiatValue)
                         }
                         if let mintURL = generatedTokenMintURL {
-                            detailRow(label: "Mint", value: MintInfo.displayName(for: mintURL, in: walletManager.mints))
+                            detailRow(label: "Mint", value: MintInfo.displayName(for: mintURL, in: walletMints.all))
                         }
                     }
                     .padding(.top, 8)
@@ -719,7 +721,7 @@ struct SendView: View {
         if let mintURL = generatedTokenMintURL {
             rows.append(.init(
                 label: "Mint",
-                value: MintInfo.displayName(for: mintURL, in: walletManager.mints)
+                value: MintInfo.displayName(for: mintURL, in: walletMints.all)
             ))
         }
         return rows
@@ -778,12 +780,6 @@ struct SendView: View {
                     mintUrl: mint.url,
                     unit: unit
                 )
-                // `sendTokens` refreshes the balance and history (published,
-                // unanimated) right before it returns. Landing in that same
-                // run-loop pass folds this animated write into the unanimated
-                // update and the keypad → token swap renders as a one-frame
-                // cut, so give the landing a pass of its own first.
-                try? await Task.sleep(for: .milliseconds(1))
                 // Every body-read change of the landing goes inside one
                 // animation. `isGenerating` cleared after the do/catch landed
                 // outside it in the same update and cut the swap as well.
@@ -916,10 +912,7 @@ struct SendView: View {
                     // Flipping `tokenClaimed` swaps the body to the full-screen
                     // success (owns its own success haptic on appear, so don't
                     // buzz here). It stays until the user taps Done. Both flags
-                    // change inside one animation, on a run-loop pass of their
-                    // own (the claim check publishes wallet state as it returns),
-                    // or the swap renders as a cut.
-                    try? await Task.sleep(for: .milliseconds(1))
+                    // change inside one animation, or the swap renders as a cut.
                     guard !Task.isCancelled else { break }
                     withAnimation(CashuMotion.reflow) {
                         tokenClaimed = true
@@ -961,12 +954,6 @@ struct SendView: View {
 
                 // The checking flag clears inside the same animation as the
                 // claimed swap; a `defer` would clear it outside and cut the swap.
-                // Same run-loop hop as the polling path above.
-                try? await Task.sleep(for: .milliseconds(1))
-                guard !Task.isCancelled else {
-                    isCheckingClaim = false
-                    return
-                }
                 withAnimation(CashuMotion.reflow) {
                     manualClaimCheckResult = outcome
                     if case .claimed = outcome {
@@ -1104,6 +1091,8 @@ struct UnifiedSendView: View {
     private let startedAtConfirm: Bool
 
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
+    @Environment(WalletBalances.self) private var walletBalances
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
@@ -1253,7 +1242,7 @@ struct UnifiedSendView: View {
         // After Try Again the notice is still about the mint that fell short,
         // even when the request can now be paid from another.
         let shortMint = currentCreq == nil ? nil : creqPayingMint.flatMap { paying in
-            walletManager.mints.first { $0.id == paying.id }
+            walletMints.all.first { $0.id == paying.id }
         }
         guard let mint = shortMint ?? currentAmountMint else { return nil }
         return "You have \(AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol)) in \(mint.name)."
@@ -1506,7 +1495,7 @@ struct UnifiedSendView: View {
             }
             .sheet(isPresented: $showingScanner) {
                 ScannerWrapperView(onScanned: handleScannedDestination)
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
                     .canvasSheetBackground()
             }
             .sheet(isPresented: $showingMintPicker) { mintPickerSheet }
@@ -1514,7 +1503,7 @@ struct UnifiedSendView: View {
                 CashuTopUpInvoiceSheet(context: context, onComplete: {
                     paidByTopUp(context)
                 })
-                .environmentObject(walletManager)
+                .wallet(walletManager)
                 .flatBottomSheetSurface()
             }
             .task(id: awaitedMeltQuoteID) {
@@ -1614,9 +1603,9 @@ struct UnifiedSendView: View {
 
     @ViewBuilder
     private var inputContent: some View {
-        if walletManager.mints.isEmpty {
+        if walletMints.all.isEmpty {
             noMintsState
-        } else if !walletManager.hasAnyBalance {
+        } else if !walletBalances.hasAny {
             noBalanceState
         } else {
             inputForm
@@ -2661,9 +2650,9 @@ struct UnifiedSendView: View {
     }
 
     private var availableMeltMints: [MintInfo] {
-        walletManager.mints.isEmpty
-            ? (walletManager.activeMint.map { [$0] } ?? [])
-            : walletManager.mints
+        walletMints.all.isEmpty
+            ? (walletMints.active.map { [$0] } ?? [])
+            : walletMints.all
     }
 
     private var meltPaymentMethod: PaymentMethodKind {
@@ -2710,15 +2699,15 @@ struct UnifiedSendView: View {
             return mint.balance >= minimumAmount
         }
         let candidates = affordable.isEmpty ? compatible : affordable
-        if let active = walletManager.activeMint, candidates.contains(where: { $0.id == active.id }) {
+        if let active = walletMints.active, candidates.contains(where: { $0.id == active.id }) {
             return active
         }
         return MintSelection.sorted(candidates).first
     }
 
     private func mintInfo(for quote: MeltQuoteInfo) -> MintInfo? {
-        walletManager.mints.first { $0.url == quote.mintUrl }
-            ?? (walletManager.activeMint?.url == quote.mintUrl ? walletManager.activeMint : nil)
+        walletMints.all.first { $0.url == quote.mintUrl }
+            ?? (walletMints.active?.url == quote.mintUrl ? walletMints.active : nil)
     }
 
     private func hasSufficientBalance(for quote: MeltQuoteInfo) -> Bool {
@@ -2762,7 +2751,7 @@ struct UnifiedSendView: View {
                     if step == .confirm { fetchMeltQuote() }
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
         case .cashuRequest:
             MintSelectorSheet(
                 selectedMint: $selectedMint,
@@ -2773,7 +2762,7 @@ struct UnifiedSendView: View {
                     errorMessage = nil
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
         case nil:
             EmptyView()
         }
@@ -2855,7 +2844,7 @@ struct UnifiedSendView: View {
                         runCreqAcquireAndPay(targetMintURL: mintURL, amount: amount)
                     }
                 }
-                .environmentObject(walletManager)
+                .wallet(walletManager)
             }
         }
     }
@@ -3019,7 +3008,7 @@ struct UnifiedSendView: View {
 
     private var candidateMints: [MintInfo] {
         guard let creq = currentCreq else { return [] }
-        return MintSelection.matching(walletManager.mints, requestedURLs: creq.mints)
+        return MintSelection.matching(walletMints.all, requestedURLs: creq.mints)
     }
 
     private var selectedPaymentMint: MintInfo? {
@@ -3038,7 +3027,7 @@ struct UnifiedSendView: View {
         } else {
             candidates = candidateMints
         }
-        if let active = walletManager.activeMint, let match = candidates.first(where: { $0.id == active.id }) {
+        if let active = walletMints.active, let match = candidates.first(where: { $0.id == active.id }) {
             return match
         }
         return MintSelection.sorted(candidates).first
@@ -3071,7 +3060,7 @@ struct UnifiedSendView: View {
     private var acquireTargetName: String? {
         guard let url = acquireTargetURL else { return nil }
         let target = MintURLIdentity.normalized(url)
-        if let mint = walletManager.mints.first(where: { MintURLIdentity.normalized($0.url) == target }),
+        if let mint = walletMints.all.first(where: { MintURLIdentity.normalized($0.url) == target }),
            !mint.name.isEmpty {
             return mint.name
         }
@@ -3155,7 +3144,7 @@ struct UnifiedSendView: View {
     /// neither is known yet.
     private var creqStatusMintRow: PaymentStatusView.DetailRow {
         if let paidTopUp {
-            return .init(label: "Mint", value: paidTopUp.mintName(in: walletManager.mints))
+            return .init(label: "Mint", value: paidTopUp.mintName(in: walletMints.all))
         }
         if let mint = creqPayingMint ?? selectedPaymentMint {
             return .init(label: "Mint", value: mint.name)
@@ -3431,7 +3420,7 @@ struct UnifiedSendView: View {
             context: .send,
             route: $connectMintRoute,
             onAdd: addMint,
-            existingURLs: Set(walletManager.mints.map(\.url)),
+            existingURLs: Set(walletMints.all.map(\.url)),
             discoveryAvailable: settings.useWebsockets,
             errorMessage: addMintError,
             onHeightChange: { newHeight in
@@ -3584,6 +3573,7 @@ struct UnitSelectorSheet: View {
 struct MintSelectorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @Binding private var selectedMint: MintInfo?
     private let mints: [MintInfo]?
     private let paymentMethod: PaymentMethodKind?
@@ -3666,7 +3656,7 @@ struct MintSelectorSheet: View {
     }
 
     private var sourceMints: [MintInfo] {
-        mints ?? walletManager.mints
+        mints ?? walletMints.all
     }
 
     private var mintListView: some View {
@@ -3996,5 +3986,5 @@ struct CashuTokenShareSheet: UIViewControllerRepresentable {
 
 #Preview {
     SendView()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
 }

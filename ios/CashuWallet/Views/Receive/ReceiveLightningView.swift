@@ -56,9 +56,12 @@ struct ReceiveLightningView: View {
     private let isPushedPage: Bool
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
+    @Environment(WalletHistory.self) private var walletHistory
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @ObservedObject private var npcService = NPCService.shared
+    @ObservedObject private var requestStore = CashuRequestStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var typedAmount = AmountEntry()
@@ -130,7 +133,7 @@ struct ReceiveLightningView: View {
     @State private var showTechnicalDetails = false
 
     private func detailTransaction(for quote: MintQuoteInfo) -> WalletTransaction? {
-        walletManager.transactions.first { $0.quoteId == quote.id || $0.id == quote.id }
+        walletHistory.transactions.first { $0.quoteId == quote.id || $0.id == quote.id }
     }
 
     @State private var requestSize = RequestSheetSize()
@@ -338,7 +341,7 @@ struct ReceiveLightningView: View {
                     ),
                     onSelect: { pickedMintURL = $0.url }
                 )
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
             }
             .fullScreenCover(isPresented: $showLightningAddress) {
                 LightningAddressReceiveView(address: npcService.lightningAddress)
@@ -415,9 +418,9 @@ struct ReceiveLightningView: View {
     /// mint. A request on screen always speaks for its own quote's mint.
     private var receiveMint: MintInfo? {
         ReceiveMintSelection.mint(
-            in: walletManager.mints,
+            in: walletMints.all,
             pickedURL: pickedMintURL,
-            defaultMint: walletManager.activeMint
+            defaultMint: walletMints.active
         )
     }
 
@@ -431,7 +434,7 @@ struct ReceiveLightningView: View {
     /// get a Description row / description minting.
     private var mintSupportsBolt12Description: Bool {
         if let mintQuote {
-            return walletManager.mints.first { $0.url == mintQuote.mintURL }?.supportsBolt12MintDescription == true
+            return walletMints.all.first { $0.url == mintQuote.mintURL }?.supportsBolt12MintDescription == true
         }
         return receiveMint?.supportsBolt12MintDescription == true
     }
@@ -660,7 +663,7 @@ struct ReceiveLightningView: View {
             mint: mint,
             // One mint means nothing to choose between, so the row drops its
             // chevron and stops opening a picker that would list a single row.
-            onChooseMint: walletManager.mints.count > 1 ? { showMintPicker = true } : nil
+            onChooseMint: walletMints.all.count > 1 ? { showMintPicker = true } : nil
         )
     }
 
@@ -736,7 +739,7 @@ struct ReceiveLightningView: View {
                         PaymentMetadataRow(label: "Mint", value: mintDisplayValue(for: quote) ?? "Unknown mint")
                         if quote.paymentMethod == .bolt12 && mintSupportsBolt12Description {
                             // With nothing written yet the row is the action itself.
-                            let written = CashuRequestStore.shared.intent(forQuoteId: quote.id)?.memo ?? quote.description
+                            let written = requestStore.intent(forQuoteId: quote.id)?.memo ?? quote.description
                             let description = written?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
                                 ? written : nil
                             PaymentMetadataRow(
@@ -747,7 +750,7 @@ struct ReceiveLightningView: View {
                             )
                             .disabled(isCreatingRequest)
                             .opacity(isCreatingRequest ? 0.5 : 1)
-                        } else if let description = CashuRequestStore.shared.intent(forQuoteId: quote.id)?.displayDescription
+                        } else if let description = requestStore.intent(forQuoteId: quote.id)?.displayDescription
                             ?? MintQuoteDomain.normalizedOfferDescription(quote.description) {
                             DescriptionDetailRow(description: description)
                         }
@@ -770,7 +773,7 @@ struct ReceiveLightningView: View {
                         if let explorerURL = blockExplorerURL(for: quote) {
                             PaymentExplorerLink(label: blockExplorerLabel(for: quote), url: explorerURL)
                         }
-                        if CashuRequestStore.shared.intent(forQuoteId: quote.id) != nil || detailTransaction(for: quote) != nil {
+                        if requestStore.intent(forQuoteId: quote.id) != nil || detailTransaction(for: quote) != nil {
                             PaymentDetailsButton { showTechnicalDetails = true }
                         }
                     }
@@ -792,7 +795,7 @@ struct ReceiveLightningView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { requestSize.action = $0 }
         }
         .activityNestedSurface(isPresented: $showTechnicalDetails, pushes: isPushedPage) {
-            if let request = CashuRequestStore.shared.intent(forQuoteId: quote.id) {
+            if let request = requestStore.intent(forQuoteId: quote.id) {
                 RequestTechnicalDetailsView(request: request)
             } else if let transaction = detailTransaction(for: quote) {
                 TransactionTechnicalDetailsView(transaction: transaction)
@@ -815,7 +818,7 @@ struct ReceiveLightningView: View {
         .sheet(isPresented: $showReusableDescriptionEditor) {
             if mintSupportsBolt12Description {
                 ReusableOfferDescriptionSheet(
-                    currentDescription: CashuRequestStore.shared.intent(forQuoteId: quote.id)?.memo
+                    currentDescription: requestStore.intent(forQuoteId: quote.id)?.memo
                         ?? quote.description,
                     onDone: { setReusableOfferDescription($0) }
                 )
@@ -866,7 +869,7 @@ struct ReceiveLightningView: View {
     private func requiredConfirmations(for mintURL: String?) -> Int? {
         guard let mintURL else { return nil }
         let normalized = MintURLIdentity.normalized(mintURL)
-        return walletManager.mints.first { MintURLIdentity.normalized($0.url) == normalized }?
+        return walletMints.all.first { MintURLIdentity.normalized($0.url) == normalized }?
             .onchainMintConfirmations
     }
 
@@ -902,7 +905,7 @@ struct ReceiveLightningView: View {
     /// mint even if the user changes the wallet's active mint later.
     private func mintDisplayValue(for quote: MintQuoteInfo) -> String? {
         guard let mintURL = quote.mintURL else { return nil }
-        guard let mint = walletManager.mints.first(where: { $0.url == mintURL }) else {
+        guard let mint = walletMints.all.first(where: { $0.url == mintURL }) else {
             return extractMintHost(mintURL)
         }
         return mint.name.isEmpty ? extractMintHost(mintURL) : mint.name
@@ -1245,12 +1248,6 @@ struct ReceiveLightningView: View {
                     description: advertisedOfferDescription
                 )
                 guard !Task.isCancelled else { return }
-                // `createMintQuote` reloads History (published, unanimated)
-                // right before it returns; landing in that run-loop pass folds
-                // this animated write into the unanimated update and the swap
-                // renders as a cut. Give the landing a pass of its own.
-                try? await Task.sleep(for: .milliseconds(1))
-                guard !Task.isCancelled else { return }
                 // The face swap carries `.transition(.opacity)`; it only plays
                 // when every body-read change of the landing is inside one
                 // animation, including the flag the Task's `defer` would
@@ -1357,9 +1354,6 @@ struct ReceiveLightningView: View {
                     )
                 }
                 guard !Task.isCancelled else { return }
-                // Own run-loop pass for the landing; see the BOLT11 path above.
-                try? await Task.sleep(for: .milliseconds(1))
-                guard !Task.isCancelled else { return }
                 withAnimation(CashuMotion.reflow) {
                     mintQuote = quote
                     isCreatingRequest = false
@@ -1427,7 +1421,10 @@ struct ReceiveLightningView: View {
                     )
                 }
                 guard !Task.isCancelled else { return }
-                // Own run-loop pass for the landing; see the BOLT11 path above.
+                // A request that is already on screen looks its payment up in
+                // the history, which `createMintQuote` reloads right before it
+                // returns. That redraws unanimated and would cut this swap in
+                // the same run-loop pass, so the landing takes one of its own.
                 try? await Task.sleep(for: .milliseconds(1))
                 guard !Task.isCancelled else { return }
                 withAnimation(CashuMotion.reflow) {
@@ -1567,10 +1564,11 @@ struct ReceiveLightningView: View {
     /// Swap the request for its receipt, for ecash that has been issued.
     @MainActor
     private func showReceipt(for quote: MintQuoteInfo, amount: UInt64) async {
-        // The wallet published its balance and history right before this. Every
-        // observed change of the swap must sit inside one animation, or the QR
-        // face's fast exit renders as a single-frame cut, so the swap first
-        // takes a run-loop pass of its own.
+        // The wallet may have attached this payment to its stored request right
+        // before this, which redraws this screen unanimated. Every observed
+        // change of the swap must sit inside one animation, or the QR face's
+        // fast exit renders as a single-frame cut, so the swap first takes a
+        // run-loop pass of its own.
         try? await Task.sleep(for: .milliseconds(1))
         guard !Task.isCancelled, !isPaid else { return }
         expiryTimer?.invalidate()
@@ -1731,5 +1729,5 @@ struct ReusableMintPaymentObservation {
 
 #Preview {
     ReceiveLightningView()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
 }

@@ -2,7 +2,7 @@ import SwiftUI
 
 struct CashuRequestMintPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
 
     /// The currently-selected mint URL for the request, or `nil` for "Any mint".
     let currentMintUrl: String?
@@ -33,11 +33,11 @@ struct CashuRequestMintPickerSheet: View {
                 .listRowBackground(Color.clear)
                 .buttonStyle(.plain)
 
-                ForEach(walletManager.mints) { mint in
+                ForEach(walletMints.all) { mint in
                     Button(action: { select(mint.url) }) {
                         MintPickerRow(mint: mint, subtitle: SettingsManager.shared.formatAmountBalance(mint.balance) + " sat", isSelected: currentMintUrl == mint.url,
                                       subtitleIsAmount: true,
-                                      address: MintInfo.distinguishingAddress(for: mint, among: walletManager.mints))
+                                      address: MintInfo.distinguishingAddress(for: mint, among: walletMints.all))
                     }
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)

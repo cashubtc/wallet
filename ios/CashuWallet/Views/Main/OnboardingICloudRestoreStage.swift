@@ -104,7 +104,7 @@ final class OnboardingICloudRestoreModel {
 }
 
 struct OnboardingICloudRestoreStage: View {
-    @EnvironmentObject private var walletManager: WalletManager
+    @Environment(WalletBalances.self) private var walletBalances
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let iCloud: OnboardingICloudRestoreModel
     let onBack: () -> Void
@@ -242,7 +242,7 @@ struct OnboardingICloudRestoreStage: View {
         if !ICloudRestoreState.pendingMintURLs().isEmpty {
             return "Your wallet is ready. Some funds may still need to be recovered."
         }
-        if walletManager.balance > 0 {
+        if walletBalances.sat > 0 {
             return "Across \(mintCount) mint\(mintCount == 1 ? "" : "s")."
         }
         return "No funds on your \(mintCount) mint\(mintCount == 1 ? "" : "s")."
@@ -275,12 +275,12 @@ struct OnboardingICloudRestoreStage: View {
             // Hero — echoes MainWalletView's balance treatment exactly; the
             // one element held at full opacity while the chrome recedes,
             // until the curtain covers it.
-            Text(SettingsManager.shared.formatBalanceWithUnit(walletManager.balance))
+            Text(SettingsManager.shared.formatBalanceWithUnit(walletBalances.sat))
                 .font(.system(size: 44, weight: .bold))
                 .monospacedDigit()
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)
-                .contentTransition(.numericText(value: Double(walletManager.balance)))
+                .contentTransition(.numericText(value: Double(walletBalances.sat)))
                 .foregroundStyle(.primary)
                 // Gutter belongs to the elements that need it — the header
                 // carries its own, and stacking a second one indented the

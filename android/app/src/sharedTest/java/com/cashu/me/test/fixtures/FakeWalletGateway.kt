@@ -67,6 +67,8 @@ class FakeWalletGateway(
     var pendingMelt: PendingMelt? = null
     var beforeSagaRecovery: suspend (mintUrl: String) -> Unit = {}
     var onRepositoryClosed: () -> Unit = {}
+    /** The repository does not open while this is set. */
+    var openFailure: Throwable? = null
     /** Override the settled fee to exercise refunds of the quote reserve. */
     var meltFeePaidOverride: Long? = null
     var beforeSend: suspend () -> Unit = {}
@@ -102,6 +104,8 @@ class FakeWalletGateway(
     var metadataFailure: Throwable? = null
     var onMetadataFetch: (() -> Unit)? = null
     var beforeStoredAccountBalance: (suspend () -> Unit)? = null
+    /** Called each time the wallet goes through the accounts it was given, once it has read their balances. */
+    var onStoredAccountsUsed: (() -> Unit)? = null
     var nextFailure: Throwable? = null
     var nextCloseFailure: Throwable? = null
     var removeWalletFailure: Throwable? = null
@@ -152,6 +156,7 @@ class FakeWalletGateway(
         mnemonic.trim().split(Regex("\\s+")).size in setOf(12, 24)
 
     override suspend fun openWalletRepository(mnemonic: String, databasePath: String) {
+        openFailure?.let { throw it }
         repositoryOpen = true
     }
 
@@ -215,12 +220,21 @@ class FakeWalletGateway(
         )
     }
 
-    override suspend fun storedAccounts() = walletUnits.flatMap { (url, units) ->
-        units.map { com.cashu.me.Core.CDK.WalletAccountReference(url, it) }
-    } + transactions.mapNotNull { tx -> tx.mintUrl?.let { com.cashu.me.Core.CDK.WalletAccountReference(it, tx.unit) } }
+    override suspend fun storedAccounts(): List<com.cashu.me.Core.CDK.WalletAccountReference> {
+        val accounts = walletUnits.flatMap { (url, units) ->
+            units.map { com.cashu.me.Core.CDK.WalletAccountReference(url, it) }
+        } + transactions.mapNotNull { tx -> tx.mintUrl?.let { com.cashu.me.Core.CDK.WalletAccountReference(it, tx.unit) } }
+        readsBalances = false
+        return object : List<com.cashu.me.Core.CDK.WalletAccountReference> by accounts {
+            override fun iterator() = accounts.iterator().also { if (readsBalances) onStoredAccountsUsed?.invoke() }
+        }
+    }
+
+    private var readsBalances = false
 
     override suspend fun storedAccountBalance(account: com.cashu.me.Core.CDK.WalletAccountReference): Long {
         beforeStoredAccountBalance?.invoke()
+        readsBalances = true
         return unitBalance(account.mintUrl, account.unit)
     }
 
@@ -528,9 +542,10 @@ class FakeWalletGateway(
     override suspend fun checkTokenSpendable(token: String, mintUrl: String): Boolean =
         if (lastSentAmount != null) pendingSendClaimed else true
 
+    var afterListTransactions: suspend () -> Unit = {}
     override suspend fun listTransactions(
         unitsByMint: Map<String, List<String>>,
-    ): List<WalletTransaction> = transactions.toList()
+    ): List<WalletTransaction> = transactions.toList().also { afterListTransactions() }
 
     override suspend fun listPendingSendOperationIds(mintUrl: String, unit: String): List<String> = emptyList()
 

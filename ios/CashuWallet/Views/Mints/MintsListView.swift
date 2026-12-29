@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MintsListView: View {
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject private var settings = SettingsManager.shared
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -20,9 +21,9 @@ struct MintsListView: View {
                         InlineNotice(message: removalError, severity: .error)
                     }
                 }
-                if !walletManager.mints.isEmpty {
+                if !walletMints.all.isEmpty {
                     Section {
-                        ForEach(walletManager.mints) { mint in
+                        ForEach(walletMints.all) { mint in
                             mintRow(mint: mint)
                         }
                     }
@@ -57,16 +58,16 @@ struct MintsListView: View {
             .backdropSheet(isPresented: $showAddMintSheet) {
                 // Detents live inside AddMintSheet so it hugs the form.
                 AddMintSheet()
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
             }
             .backdropSheet(isPresented: $showDiscoverySheet) {
                 MintDiscoverySheet()
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
                     .walletSheetSurface(fillsScreen: true)
             }
             .backdropSheet(item: $transfer) { presentation in
                 MintTransferView(openedFromMintURL: presentation.mintURL)
-                    .environmentObject(walletManager)
+                    .wallet(walletManager)
             }
             .refreshable {
                 await walletManager.refreshMintInfo(force: true)
@@ -136,10 +137,10 @@ struct MintsListView: View {
         let mintURL: String?
     }
 
-    private var canTransfer: Bool { walletManager.mints.count >= 2 }
+    private var canTransfer: Bool { walletMints.all.count >= 2 }
 
     private var isActive: (MintInfo) -> Bool {
-        { mint in walletManager.activeMint?.url == mint.url }
+        { mint in walletMints.active?.url == mint.url }
     }
 
     private func mintRow(mint: MintInfo) -> some View {
@@ -346,5 +347,5 @@ private struct BalanceBesideOrBelow: Layout {
 
 #Preview {
     MintsListView()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
 }

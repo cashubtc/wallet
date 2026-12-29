@@ -36,6 +36,7 @@ struct ReceiveTokenDetailView: View {
     var secondaryActionTitle: String? = nil
     var onSecondaryAction: (() -> Void)? = nil
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @Environment(\.dismiss) var dismiss
     @ObservedObject private var settings = SettingsManager.shared
 
@@ -273,7 +274,7 @@ struct ReceiveTokenDetailView: View {
                         }
                         .transition(feeSlotTransition)
                     }
-                    detailRow(label: "Mint", value: MintInfo.displayName(for: mintUrl, in: walletManager.mints))
+                    detailRow(label: "Mint", value: MintInfo.displayName(for: mintUrl, in: walletMints.all))
                     if let memo = reviewPresentation.memo {
                         memoRow(memo)
                     }
@@ -376,7 +377,7 @@ struct ReceiveTokenDetailView: View {
         if !mintUrl.isEmpty {
             rows.append(.init(
                 label: "Mint",
-                value: MintInfo.displayName(for: mintUrl, in: walletManager.mints)
+                value: MintInfo.displayName(for: mintUrl, in: walletMints.all)
             ))
         }
         return rows

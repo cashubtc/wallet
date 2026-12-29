@@ -493,7 +493,6 @@ extension WalletManager {
     ) async {
         await transactionService.loadTransactions(includeRemoteObservations: includeRemoteObservations)
         reconcileQuoteIntents()
-        objectWillChange.send()
     }
 
     /// Attach freshly-loaded incoming Lightning / on-chain transactions to the

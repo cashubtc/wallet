@@ -37,7 +37,7 @@ final class RestoreFlowModelTests: XCTestCase {
         let model = makeModel()
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(
-            rootView: OnboardingRestoreInputStage(restore: model, onBack: {}).environmentObject(WalletManager())
+            rootView: OnboardingRestoreInputStage(restore: model, onBack: {}).wallet(WalletManager())
         )
         window.makeKeyAndVisible()
         defer {

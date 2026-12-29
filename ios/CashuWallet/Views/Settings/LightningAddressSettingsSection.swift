@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LightningAddressSettingsSection: View {
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject var npcService = NPCService.shared
     @ObservedObject private var settings = SettingsManager.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,7 +34,7 @@ struct LightningAddressSettingsSection: View {
                         .padding(.horizontal, 4)
                         .padding(.vertical, 14)
 
-                    if !walletManager.mints.isEmpty {
+                    if !walletMints.all.isEmpty {
                         receivingMintRow
                     }
                 }
@@ -99,7 +100,7 @@ struct LightningAddressSettingsSection: View {
             // continuation of the tap rather than a new context.
             MintPickerSheet(
                 title: "Receiving mint",
-                mints: walletManager.mints,
+                mints: walletMints.all,
                 selectedMintUrl: $npcService.selectedMintUrl,
                 onSelect: { mintUrl in
                     Task {
@@ -228,7 +229,7 @@ struct LightningAddressSettingsSection: View {
 
     private var selectedMintDisplayName: String {
         if let url = npcService.selectedMintUrl,
-           let mint = walletManager.mints.first(where: { $0.url == url }) {
+           let mint = walletMints.all.first(where: { $0.url == url }) {
             return mint.name
         }
         return "Select a mint"

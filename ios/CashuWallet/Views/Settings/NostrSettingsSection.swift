@@ -402,7 +402,7 @@ struct NostrRelaysSettingsSection: View {
 /// and a footer carrying the last backup time. Self-contained — owns its own
 /// error state, mirroring the other sections in this file.
 struct NostrMintBackupSettingsSection: View {
-    @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject var settings = SettingsManager.shared
     @ObservedObject private var backupService = NostrMintBackupService.shared
 
@@ -445,8 +445,8 @@ struct NostrMintBackupSettingsSection: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(backupService.isBackingUp || walletManager.mints.isEmpty)
-                .opacity(walletManager.mints.isEmpty ? 0.5 : 1)
+                .disabled(backupService.isBackingUp || walletMints.all.isEmpty)
+                .opacity(walletMints.all.isEmpty ? 0.5 : 1)
             }
 
             if let backupError {
@@ -465,7 +465,7 @@ struct NostrMintBackupSettingsSection: View {
     }
 
     private var footerText: String {
-        guard !walletManager.mints.isEmpty else {
+        guard !walletMints.all.isEmpty else {
             return "Add a mint to back up. The list is encrypted to your seed and published to your relays."
         }
         if let date = backupService.lastBackupDate {

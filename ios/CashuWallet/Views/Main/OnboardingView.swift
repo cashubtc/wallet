@@ -581,6 +581,6 @@ struct OnboardingView: View {
 
 #Preview {
     OnboardingView()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
         .environmentObject(OnboardingHandoffCoordinator())
 }
