@@ -59,9 +59,6 @@ Both wallets need test sats at `https://mutiny.cashudevkit.org`; 5,000 on each
 phone is enough for one run. The runner refuses to pay from any mint that is not
 a test mint.
 
-The iPhone's mint sheet cannot be read by the runner (NB-05), so `lab.py` picks
-the mint by its position. Set `IOS_MINT_ROWS` to the rows on your iPhone first.
-
 ## 4. Order of a full run
 
 Every step runs in both directions, once with `AI` and once with `IA`.

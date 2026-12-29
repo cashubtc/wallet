@@ -138,7 +138,7 @@ components:
     typography: "iOS footnote / Android bodyMedium"
     trailingHintSymbol: "pencil"
     leadingSymbol: null
-    note: "Cashu Request detail. Label + value only, no leading field icon (Iconless-Row Rule). Tap opens a medium-detent sub-sheet."
+    note: "Cashu Request detail. Label + value only, no leading field icon (Iconless-Row Rule). Tap opens a full-height sub-sheet on iOS."
   divider-canvas:
     backgroundColor: "{colors.separator-hair}"
     height: "0.5px"
@@ -216,7 +216,7 @@ What this system explicitly rejects, pulled verbatim from docs/product/PRODUCT.m
   celebration, active progress, and route swap. Nothing decorative beyond that.
 - One inspector pattern for editable detail rows (Cashu Request → Mint, Amount):
   secondary label + trailing value (regular weight, adaptive wrapping) + trailing
-  `pencil` hint glyph. Tap opens a `.medium`-detent sub-sheet rather than pushing
+  `pencil` hint glyph. Tap opens a sub-sheet (full height on iOS) rather than pushing
   a screen. No leading field icon — see The Iconless-Row Rule, §5.
   *(2026-12-20)* An editable row with nothing set reads as what it does, not
   as a value: "Set an amount", "Add a description" or "Choose a mint" in the
@@ -1437,8 +1437,12 @@ Presentation styles:
   confirmation surfaces (`AuthorizingOverlay`). Pair with
   `.presentationBackgroundInteraction(.disabled)` to lock the underlying canvas.
 - **Sub-sheets on a sheet**: `CashuRequestDetailView` opens
-  `CashuRequestMintPickerSheet` and `CashuRequestAmountPickerSheet` as nested
-  sheets at `.presentationDetents([.medium])`. The parent stays put; the
+  its mint, unit and amount pickers and the Nearby name sheet as nested sheets
+  at `.presentationDetents([.large])`, each with an X. *(2026-12-29: they were
+  `.medium` or fitted to their content. On a device, iOS leaves a sheet of less
+  than full height out of the accessibility tree when it opens over a
+  `.fullScreenCover`, as this page is, so screen readers can't reach it. Any
+  sheet opened from a cover is `.large`.)* The parent stays put; the
   sub-sheet is a transient editor and dismisses on selection. Transient
   value-returning editors (mint/unit/amount pickers, in-flow scanners) are the
   one sanctioned exception to "never stack" — they return to the step beneath,
@@ -1644,7 +1648,7 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
   longer applies.
 
 - **Editable inspector rows** (Mint, Amount): see `row-inspector-editable`
-  in the YAML frontmatter. Tap opens the appropriate `.medium`-detent
+  in the YAML frontmatter. Tap opens the appropriate full-height
   sub-sheet. Selecting a value calls back into the parent which regenerates
   the request: the QR changes. Mint and Amount edits keep the request's id and
   its payments; a new Unit starts a new request, and the prior one stays in
@@ -2495,8 +2499,8 @@ drags still scroll, so it adds nothing to either path's cost.
   of intent; cross-fade keeps the unit intact. Push navigation is for
   content-detail relationships.
 - **Do** open small attribute editors (mint, amount on a Cashu Request) as
-  nested sheets at `.presentationDetents([.medium])` and dismiss on selection.
-  The parent's context never leaves the screen.
+  nested sheets that dismiss on selection: `.large` from a page in a
+  `.fullScreenCover` (see Sheets, §5), a compact detent elsewhere.
 - **Do** promote the parent sheet's detent programmatically when its content
   outgrows the current size (e.g. flipping from a paste-token form at
   `.medium` to a freshly-built Cashu Request at `.large`). The detent serves
@@ -2557,8 +2561,8 @@ drags still scroll, so it adds nothing to either path's cost.
   navigation inside a sheet is reserved for content-detail relationships
   (a history row opening its transaction detail).
 - **Don't** spawn a new sheet, full-screen cover, or alert for an attribute
-  edit that fits in three rows. The right pattern is a `.medium`-detent
-  sub-sheet that closes itself on selection.
+  edit that fits in three rows. The right pattern is a sub-sheet
+  that closes itself on selection.
 - **Don't** echo the anti-references from docs/product/PRODUCT.md: no gamified crypto-app
   confetti, no neon-on-black "crypto default" palette, no mascots, no
   signature gradients, no holographic borders, no glowing rings. Money is not

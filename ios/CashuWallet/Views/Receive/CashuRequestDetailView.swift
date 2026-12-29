@@ -212,8 +212,6 @@ struct CashuRequestDetailView: View {
                 }
             )
             .environmentObject(walletManager)
-            .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showAmountPicker) {
             CashuRequestAmountPickerSheet(
@@ -231,7 +229,6 @@ struct CashuRequestDetailView: View {
                     currentUnit: request.unit,
                     onSelect: { unit in regenerate(unit: unit) }
                 )
-                .presentationDetents([.medium])
             }
         }
         .onChange(of: request?.receivedPayments) {

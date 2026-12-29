@@ -48,8 +48,6 @@ struct CashuRequestCatalogView: View {
             CashuRequestCatalogPage(fixture: Fixture.named("any-nearby"))
                 .sheet(isPresented: .constant(true)) {
                     CashuRequestMintPickerSheet(currentMintUrl: nil, onSelect: { _ in })
-                        .presentationDetents([.medium])
-                        .presentationDragIndicator(.visible)
                 }
         } else {
             CashuRequestCatalogPage(fixture: Fixture.named(base))
