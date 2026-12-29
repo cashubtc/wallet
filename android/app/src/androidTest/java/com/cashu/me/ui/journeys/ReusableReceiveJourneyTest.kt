@@ -84,7 +84,7 @@ class ReusableReceiveJourneyTest {
         robot.pressSystemBack().awaitText("Payment received", timeoutMillis = 20_000)
             .awaitDescription("Amount: 21 sats")
             .tapText("Done").awaitText("Ready for another payment")
-            .tapText("Details").awaitTag(UiTestTags.RequestDetailsSheet)
+            .tapTagScrolledTo(UiTestTags.HistoryTransactionDetails).awaitTag(UiTestTags.RequestDetailsSheet)
             .pressSystemBack().awaitText("Ready for another payment")
         compose.onNodeWithText("Payment received").assertDoesNotExist()
         assertEquals(21L, runBlocking { fake.totalBalance(FakeWalletGateway.TestMintUrl) })
