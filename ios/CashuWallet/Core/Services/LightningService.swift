@@ -153,7 +153,7 @@ func largestPayableMeltAmount(
 /// Service responsible for Lightning Network operations (NUT-04/NUT-05).
 /// Handles minting (receiving via Lightning) and melting (paying via Lightning).
 @MainActor
-class LightningService: ObservableObject {
+class LightningService {
     // Admit owners before wallet services start, or after preparation has returned a failure.
     var abandonedReservationOwners: Set<String> = []
     var walletDatabaseForReservationRecovery: WalletSqliteDatabase? { walletDatabase() }
@@ -170,11 +170,6 @@ class LightningService: ObservableObject {
         static let localNeverExpiresSentinel: UInt64 = 253_402_300_799
     }
 
-    // MARK: - Published Properties
-    
-    /// Whether an operation is in progress
-    @Published var isLoading = false
-    
     // MARK: - Dependencies
     
     private let walletRepository: () -> WalletRepository?
@@ -201,7 +196,6 @@ class LightningService: ObservableObject {
     }
 
     func clearState() {
-        isLoading = false
         mintQuotesInFlight.removeAll()
         abandonedReservationOwners = []
     }
@@ -233,9 +227,6 @@ class LightningService: ObservableObject {
         guard let activeMint = getActiveMint() else {
             throw WalletError.notInitialized
         }
-
-        isLoading = true
-        defer { isLoading = false }
 
         if method.requiresMintAmount {
             guard let amount, amount > 0 else {
@@ -411,9 +402,6 @@ class LightningService: ObservableObject {
             mintQuotesInFlight.remove(quoteId)
         }
         
-        isLoading = true
-        defer { isLoading = false }
-
         let mintUrl: MintUrl
         let amountSplitTarget: SplitTarget
         // Redeem into the quote's own unit wallet (also makes resuming a
@@ -498,9 +486,6 @@ class LightningService: ObservableObject {
             throw WalletError.notInitialized
         }
         
-        isLoading = true
-        defer { isLoading = false }
-
         guard let metadata = await CdkRuntime.shared.lightningMetadata(from: request) else {
             if PaymentRequestParser.isBitcoinAddress(request) {
                 throw WalletError.networkError("On-chain payments require an amount before requesting a quote.")
@@ -552,14 +537,6 @@ class LightningService: ObservableObject {
         }
     }
     
-    /// Backward-compatible wrapper for older bolt11-specific call sites.
-    func createMeltQuote(
-        invoice: String,
-        preferredMintURL: String? = nil
-    ) async throws -> MeltQuoteInfo {
-        try await createMeltQuote(request: invoice, amount: nil, preferredMintURL: preferredMintURL)
-    }
-    
     /// Create a melt quote for paying a human-readable address.
     ///
     /// Resolves the address as a Lightning Address (LUD-16 / LNURL-pay) first. If the
@@ -577,9 +554,6 @@ class LightningService: ObservableObject {
         guard let repo = walletRepository() else {
             throw WalletError.notInitialized
         }
-
-        isLoading = true
-        defer { isLoading = false }
 
         guard amount <= UInt64.max / 1000 else {
             throw WalletError.networkError("Amount is too large.")
@@ -679,9 +653,6 @@ class LightningService: ObservableObject {
         guard let repo = walletRepository() else {
             throw WalletError.notInitialized
         }
-
-        isLoading = true
-        defer { isLoading = false }
 
         let normalizedAddress = PaymentRequestParser.normalizeBitcoinRequest(address)
         let candidates = meltQuoteCandidateMints(
@@ -983,9 +954,6 @@ class LightningService: ObservableObject {
             throw WalletError.notInitialized
         }
 
-        isLoading = true
-        defer { isLoading = false }
-
         let storedMeltQuote = try await walletDatabase()?.getMeltQuote(quoteId: quoteId)
         guard let mintURLString = preferredMintUrl ?? storedMeltQuote?.mintUrl?.url ?? getActiveMint()?.url else {
             throw WalletError.notInitialized
@@ -1208,9 +1176,6 @@ class LightningService: ObservableObject {
         guard let repo = walletRepository() else {
             throw WalletError.notInitialized
         }
-
-        isLoading = true
-        defer { isLoading = false }
 
         let source = try await repo.getWallet(mintUrl: MintUrl(url: sourceMintURL), unit: .sat)
         let destination = try await repo.getWallet(mintUrl: MintUrl(url: destinationMintURL), unit: .sat)
@@ -1695,25 +1660,19 @@ enum LightningAddressResolver {
     ) async throws -> T {
         do { return try await lnurl() }
         catch {
-            guard case let FfiError.Cdk(_, message) = error,
-                  isMissingEndpoint(message) else { throw error }
+            guard case FfiError.Cdk = error,
+                  error.walletFailureKind == .lightningAddressNotFound else { throw error }
             return try await bip353()
         }
     }
 
-    // CDK 0.18.2 flattens resolver errors into FFI detail strings. Require the
-    // discovery-stage prefix; callback/mint errors must never trigger fallback.
-    static func isMissingEndpoint(_ message: String) -> Bool {
-        [404, 410].contains { message.hasPrefix("\(discoveryPrefix)\($0)):") }
-    }
-
     static func isRecipientError(_ error: Error) -> Bool {
-        guard case let FfiError.Cdk(_, message) = error else { return false }
-        return message.hasPrefix("Failed to request invoice from Lightning address service:")
-            || message.hasPrefix("Failed to parse Lightning address:")
+        guard case FfiError.Cdk = error else { return false }
+        switch error.walletFailureKind {
+        case .lightningAddressNotFound, .lightningAddressServiceFailed, .invalidLightningAddress: return true
+        default: return false
+        }
     }
-
-    private static let discoveryPrefix = "Failed to request invoice from Lightning address service: Failed to fetch pay request data: Http transport error Some("
 }
 
 private extension PaymentMethodKind {

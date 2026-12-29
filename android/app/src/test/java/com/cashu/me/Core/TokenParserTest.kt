@@ -1,25 +1,23 @@
 package com.cashu.me.Core
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TokenParserTest {
     @Test
-    fun normalizedTokenStripsCashuSchemesAndWhitespace() {
-        assertEquals("cashuAabc", TokenParser.normalizedToken("  cashu:cashuAabc  "))
-        assertEquals("cashuBabc", TokenParser.normalizedToken("cashu://cashuBabc"))
-        assertEquals("CASHUCabc", TokenParser.normalizedToken("CASHU:CASHUCabc"))
+    fun extractingATokenStripsCashuSchemesAndWhitespace() {
+        assertEquals("cashuAabc", TokenParser.extractToken("  cashu:cashuAabc  "))
+        assertEquals("cashuBabc", TokenParser.extractToken("cashu://cashuBabc"))
+        assertEquals("CASHUCabc", TokenParser.extractToken("CASHU:CASHUCabc"))
     }
 
     @Test
     fun tokenRecognitionIsCaseInsensitiveAndRejectsOtherPayloads() {
-        assertTrue(TokenParser.isCashuToken("cashu://CASHUAabc"))
-        assertTrue(TokenParser.isCashuToken("cashuBabc"))
-        assertFalse(TokenParser.isCashuToken("lnbc1invoice"))
-        assertFalse(TokenParser.isCashuToken("creqArequest"))
+        assertEquals("CASHUAabc", TokenParser.extractToken("cashu://CASHUAabc"))
+        assertEquals("cashuBabc", TokenParser.extractToken("cashuBabc"))
+        assertNull(TokenParser.extractToken("lnbc1invoice"))
+        assertNull(TokenParser.extractToken("creqArequest"))
     }
 
     @Test

@@ -40,12 +40,6 @@ object AppLogger {
         fun error(message: String, throwable: Throwable? = null) = Log.e("$prefix.Network", privacySafeError(message, throwable))
     }
 
-    object ui {
-        fun info(message: String) = Log.i("$prefix.UI", privacySafeMessage(message))
-        fun debug(message: String) = Log.d("$prefix.UI", privacySafeMessage(message))
-        fun error(message: String, throwable: Throwable? = null) = Log.e("$prefix.UI", privacySafeError(message, throwable))
-    }
-
     internal fun privacySafeMessage(message: String): String {
         return message
             .replace(nostrSecretPattern, "<redacted-nsec>")

@@ -10,24 +10,16 @@ import org.junit.Test
 class CurrencyProtocolTest {
     @Test
     fun currencyAmountsFormatWithSwiftCompatibleSymbolsAndGrouping() {
-        assertEquals("₿1,234", CurrencyAmount.sats(1_234).formatted())
-        assertEquals("$12.34", CurrencyAmount.usdCents(1_234).formatted())
-        assertEquals("€12.34", CurrencyAmount.eurCents(1_234).formatted())
-        assertEquals("12.34", CurrencyAmount.usdCents(1_234).formatted(showSymbol = false))
+        assertEquals("₿1,234", CurrencyAmount(1_234, WalletCurrencies.Satoshi).formatted())
+        assertEquals("$12.34", CurrencyAmount(1_234, WalletCurrencies.Usd).formatted())
+        assertEquals("€12.34", CurrencyAmount(1_234, WalletCurrencies.Eur).formatted())
+        assertEquals("12.34", CurrencyAmount(1_234, WalletCurrencies.Usd).formatted(showSymbol = false))
     }
 
     @Test
     fun displayValueUsesCurrencyDecimals() {
-        assertEquals(1_234.0, CurrencyAmount.sats(1_234).displayValue, 0.0)
-        assertEquals(12.34, CurrencyAmount.usdCents(1_234).displayValue, 0.0)
-    }
-
-    @Test
-    fun registryLooksUpCodesCaseInsensitively() {
-        assertEquals(WalletCurrencies.Satoshi, CurrencyRegistry.currencyForCode("sat"))
-        assertEquals(WalletCurrencies.Usd, CurrencyRegistry.currencyForCode(" USD "))
-        assertEquals(WalletCurrencies.Eur, CurrencyRegistry.currencyForCode("eur"))
-        assertNull(CurrencyRegistry.currencyForCode("gbp"))
+        assertEquals(1_234.0, CurrencyAmount(1_234, WalletCurrencies.Satoshi).displayValue, 0.0)
+        assertEquals(12.34, CurrencyAmount(1_234, WalletCurrencies.Usd).displayValue, 0.0)
     }
 
     @Test
@@ -35,6 +27,13 @@ class CurrencyProtocolTest {
         assertEquals(WalletCurrencies.Satoshi, CurrencyRegistry.currencyForMintUnit("satoshis"))
         assertEquals(WalletCurrencies.Usd, CurrencyRegistry.currencyForMintUnit("dollars"))
         assertEquals(WalletCurrencies.Eur, CurrencyRegistry.currencyForMintUnit("euros"))
+    }
+
+    @Test
+    fun registryIgnoresCaseAndSurroundingSpaceInMintUnits() {
+        assertEquals(WalletCurrencies.Satoshi, CurrencyRegistry.currencyForMintUnit("SAT"))
+        assertEquals(WalletCurrencies.Usd, CurrencyRegistry.currencyForMintUnit(" USD "))
+        assertEquals(WalletCurrencies.Eur, CurrencyRegistry.currencyForMintUnit("eur"))
     }
 
     @Test
@@ -50,11 +49,7 @@ class CurrencyProtocolTest {
         val display = AmountFormatter().displayMintUnitAmount(
             amount = 500,
             unit = "usd",
-            preferredPrimary = "fiat",
-            showFiat = true,
-            btcPrice = 20_000.0,
-            currencyCode = "EUR",
-            useBitcoinSymbol = false,
+            display = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 20_000.0, currencyCode = "EUR"),
         )
 
         assertEquals("\$5.00", display.primary)
@@ -67,11 +62,7 @@ class CurrencyProtocolTest {
             val display = AmountFormatter().displayMintUnitAmount(
                 amount = 300_000,
                 unit = unit,
-                preferredPrimary = "fiat",
-                showFiat = true,
-                btcPrice = 20_000.0,
-                currencyCode = "USD",
-                useBitcoinSymbol = false,
+                display = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 20_000.0),
             )
 
             assertEquals("Failed for unit: $unit", "\$60.00", display.primary)

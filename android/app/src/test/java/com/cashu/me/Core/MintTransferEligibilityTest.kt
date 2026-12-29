@@ -113,42 +113,6 @@ class MintTransferEligibilityTest {
         assertFalse(MintTransferEligibility.canReceive(paused))
     }
 
-    @Test
-    fun amountRangeIntersectsDestinationMintAndSourceMeltLimits() {
-        val source = mint("https://a.example", capability = capable(meltMin = 10, meltMax = 250_000))
-        val destination = mint("https://b.example", capability = capable(mintMin = 100, mintMax = 500_000))
-
-        assertEquals(100L..250_000L, MintTransferEligibility.amountRange(source, destination))
-    }
-
-    /**
-     * The other mint's limits are irrelevant: a source's mint limits and a
-     * destination's melt limits do not constrain this direction.
-     */
-    @Test
-    fun amountRangeIgnoresTheOppositeDirectionsLimits() {
-        val source = mint("https://a.example", capability = capable(mintMin = 5_000, mintMax = 6_000))
-        val destination = mint("https://b.example", capability = capable(meltMin = 7_000, meltMax = 8_000))
-
-        assertEquals(1L..Long.MAX_VALUE, MintTransferEligibility.amountRange(source, destination))
-    }
-
-    @Test
-    fun amountRangeIsOpenWhenLimitsAreUnknown() {
-        assertEquals(
-            1L..Long.MAX_VALUE,
-            MintTransferEligibility.amountRange(mint("https://a.example"), mint("https://b.example")),
-        )
-    }
-
-    @Test
-    fun amountRangeIsNullWhenLimitsDoNotOverlap() {
-        val source = mint("https://a.example", capability = capable(meltMax = 50))
-        val destination = mint("https://b.example", capability = capable(mintMin = 100))
-
-        assertNull(MintTransferEligibility.amountRange(source, destination))
-    }
-
     private fun mint(
         url: String,
         balance: Long = 1_000,
@@ -158,9 +122,5 @@ class MintTransferEligibilityTest {
     private fun capable(
         canMint: Boolean = true,
         canMelt: Boolean = true,
-        mintMin: Long? = null,
-        mintMax: Long? = null,
-        meltMin: Long? = null,
-        meltMax: Long? = null,
-    ) = Bolt11SatCapability(canMint, canMelt, mintMin, mintMax, meltMin, meltMax)
+    ) = Bolt11SatCapability(canMint, canMelt)
 }

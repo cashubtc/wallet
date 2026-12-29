@@ -1,6 +1,9 @@
 package com.cashu.me.ui.components
 
+import com.cashu.me.Core.displayEntry
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountDisplayPrimary
+import com.cashu.me.Core.AmountEntry
 import com.cashu.me.Core.AmountFormatter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -13,14 +16,7 @@ class AmountFlipEntryDisplayTest {
 
     @Test
     fun fiatPrimaryKeepsMintUnitSatsVisibleAsSecondary() {
-        val display = formatter.entryDisplayText(
-            entryRaw = "12.50",
-            amountSats = 25_000L,
-            preferredPrimary = AmountDisplayPrimary.Fiat,
-            btcPrice = 50_000.0,
-            currencyCode = "USD",
-            useBitcoinSymbol = false,
-        )
+        val display = formatter.displayEntry(AmountEntry("12.50", display = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 50_000.0)))
 
         assertEquals(AmountDisplayPrimary.Fiat, display.effectivePrimary)
         assertEquals("$12.50", display.primary)
@@ -29,14 +25,7 @@ class AmountFlipEntryDisplayTest {
 
     @Test
     fun satsPrimaryKeepsFiatVisibleAsSecondary() {
-        val display = formatter.entryDisplayText(
-            entryRaw = "25000",
-            amountSats = 25_000L,
-            preferredPrimary = AmountDisplayPrimary.Sats,
-            btcPrice = 50_000.0,
-            currencyCode = "USD",
-            useBitcoinSymbol = false,
-        )
+        val display = formatter.displayEntry(AmountEntry("25000", display = AmountDisplayContext(AmountDisplayPrimary.Sats, btcPrice = 50_000.0)))
 
         assertEquals(AmountDisplayPrimary.Sats, display.effectivePrimary)
         assertEquals("25,000 sat", display.primary)
@@ -46,14 +35,7 @@ class AmountFlipEntryDisplayTest {
 
     @Test
     fun emptyFiatEntryStillExposesMintUnitAlternate() {
-        val display = formatter.entryDisplayText(
-            entryRaw = "",
-            amountSats = 0L,
-            preferredPrimary = AmountDisplayPrimary.Fiat,
-            btcPrice = 50_000.0,
-            currencyCode = "USD",
-            useBitcoinSymbol = false,
-        )
+        val display = formatter.displayEntry(AmountEntry("", display = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 50_000.0)))
 
         assertEquals(AmountDisplayPrimary.Fiat, display.effectivePrimary)
         // Whole-number-first: an untouched pad has no fraction to show yet.
@@ -63,17 +45,39 @@ class AmountFlipEntryDisplayTest {
 
     @Test
     fun unavailablePriceFallsBackToMintUnitOnly() {
-        val display = formatter.entryDisplayText(
-            entryRaw = "12500",
-            amountSats = 12_500L,
-            preferredPrimary = AmountDisplayPrimary.Fiat,
-            btcPrice = 0.0,
-            currencyCode = "USD",
-            useBitcoinSymbol = false,
-        )
+        val display = formatter.displayEntry(AmountEntry("12500", display = AmountDisplayContext(AmountDisplayPrimary.Fiat)))
 
         assertEquals(AmountDisplayPrimary.Sats, display.effectivePrimary)
         assertEquals("12,500 sat", display.primary)
+        assertEquals(null, display.secondary)
+    }
+
+    @Test
+    fun aHeldAmountStandsBesideTextThatOnlyComesCloseToIt() {
+        // Max quoted 1,234 sats; the closest typeable fiat is worth 1,240.
+        val typed = AmountEntry("0.62", display = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 50_000.0))
+
+        val display = formatter.displayEntry(typed, amount = 1_234)
+
+        assertEquals("$0.62", display.primary)
+        assertEquals("1,234 sat", display.secondary)
+    }
+
+    @Test
+    fun aSmallTypedAmountKeepsItsFiatLine() {
+        val display = formatter.displayEntry(AmountEntry("1", display = AmountDisplayContext(btcPrice = 50_000.0)))
+
+        assertEquals("1 sat", display.primary)
+        assertEquals("$0.00", display.secondary)
+    }
+
+    @Test
+    fun aMintsOwnUnitHasNoConversion() {
+        val display = formatter.displayEntry(
+            AmountEntry("12.5", unit = "eur", display = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 50_000.0)),
+        )
+
+        assertEquals("12.5 EUR", display.primary)
         assertEquals(null, display.secondary)
     }
 }

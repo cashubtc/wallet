@@ -9,16 +9,8 @@ import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.PaymentRequestDecodeResult
 import com.cashu.me.Core.TokenParser
 
-sealed class CashuRoute(val route: String) {
-    data object Main : CashuRoute("main")
-    data object Receive : CashuRoute("receive")
-    data object Send : CashuRoute("send")
-    data object History : CashuRoute("history")
-    data object Mints : CashuRoute("mints")
-    data object Settings : CashuRoute("settings")
-    data object Scanner : CashuRoute("scanner")
-    data object Contactless : CashuRoute("contactless")
-}
+/** Where a `cashu:` link leads. */
+enum class CashuRoute { Receive, Send }
 
 data class DeepLinkResult(
     val route: CashuRoute,

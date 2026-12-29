@@ -3,7 +3,9 @@ package com.cashu.me.Core
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import com.cashu.me.Core.CDK.CdkWalletGateway
+import com.cashu.me.Core.CDK.MintBackupGateway
+import com.cashu.me.Core.Wallet.WalletFailureKind
+import com.cashu.me.Core.Wallet.walletFailureKind
 
 data class NostrMintBackupState(
     val isBackingUp: Boolean = false,
@@ -28,7 +30,7 @@ sealed class NostrMintBackupException(message: String) : IllegalStateException(m
 class NostrMintBackupService(
     private val settingsManager: SettingsManager,
     private val settingsStore: SettingsStore,
-    private val gateway: CdkWalletGateway,
+    private val gateway: MintBackupGateway,
 ) {
     private val mutableState = MutableStateFlow(
         NostrMintBackupState(lastBackupDateEpochMillis = settingsStore.nostrMintBackupLastBackupDate),
@@ -87,7 +89,7 @@ class NostrMintBackupService(
             // rather than an empty result. Fold it into the documented empty
             // return so call sites keep a single friendly "nothing found"
             // path instead of surfacing a raw FFI dump.
-            if (t.message?.contains("no backup event found", ignoreCase = true) == true) {
+            if (t.walletFailureKind == WalletFailureKind.MintBackupNotFound) {
                 emptyList()
             } else {
                 throw t

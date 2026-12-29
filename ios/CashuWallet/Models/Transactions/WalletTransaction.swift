@@ -215,13 +215,6 @@ struct WalletTransaction: Identifiable {
     enum TransactionType {
         case incoming   // Mint or receive
         case outgoing   // Send or melt
-        
-        var icon: String {
-            switch self {
-            case .incoming: return "arrow.down.circle.fill"
-            case .outgoing: return "arrow.up.circle.fill"
-            }
-        }
     }
     
     /// Kind of transaction - distinguishes between Ecash and Lightning
@@ -229,14 +222,6 @@ struct WalletTransaction: Identifiable {
         case ecash      // Ecash token send/receive
         case lightning  // Lightning invoice mint/melt
         case onchain    // On-chain address mint/melt
-        
-        var displayName: String {
-            switch self {
-            case .ecash: return "Ecash"
-            case .lightning: return "Lightning"
-            case .onchain: return "On-chain"
-            }
-        }
     }
     
     enum TransactionStatus {

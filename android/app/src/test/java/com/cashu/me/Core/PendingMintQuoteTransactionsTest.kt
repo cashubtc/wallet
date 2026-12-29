@@ -194,25 +194,6 @@ class PendingMintQuoteTransactionsTest {
     }
 
     @Test
-    fun detectsPendingMintQuoteRows() {
-        assertTrue(
-            isPendingMintQuoteTransaction(
-                transaction(kind = TransactionKind.Onchain, status = TransactionStatus.Pending, invoice = "bc1q"),
-            ),
-        )
-        assertFalse(
-            isPendingMintQuoteTransaction(
-                transaction(kind = TransactionKind.Ecash, status = TransactionStatus.Pending, invoice = "cashu"),
-            ),
-        )
-        assertFalse(
-            isPendingMintQuoteTransaction(
-                transaction(kind = TransactionKind.Lightning, status = TransactionStatus.Completed, invoice = "lnbc"),
-            ),
-        )
-    }
-
-    @Test
     fun prunesTimestampsForMissingQuoteRows() {
         val kept = transaction(
             id = "kept",

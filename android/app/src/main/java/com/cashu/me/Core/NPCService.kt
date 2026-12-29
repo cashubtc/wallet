@@ -272,10 +272,7 @@ class NPCService internal constructor(
     suspend fun resetForWalletBoundary() = withContext(scope.coroutineContext.minusKey(Job)) {
         disconnect()
         val committed = prefs.edit()
-            .remove(StorageKeys.npcEnabled)
-            .remove(StorageKeys.npcAutomaticClaim)
-            .remove(StorageKeys.npcSelectedMint)
-            .remove(StorageKeys.npcLastCheck)
+            .apply { walletScopedKeys.forEach(::remove) }
             .commit()
         check(committed) { "npub.cash settings could not be cleared." }
         mutableState.value = NPCState()
@@ -283,9 +280,7 @@ class NPCService internal constructor(
         nostrPublicKey = null
     }
 
-    internal fun snapshotWalletScopedData(): PreferenceSnapshot = prefs.snapshot(setOf(
-        StorageKeys.npcEnabled, StorageKeys.npcAutomaticClaim, StorageKeys.npcSelectedMint, StorageKeys.npcLastCheck,
-    ))
+    internal fun snapshotWalletScopedData(): PreferenceSnapshot = prefs.snapshot(walletScopedKeys)
 
     internal suspend fun pauseForWalletBoundary() = withContext(scope.coroutineContext.minusKey(Job)) {
         val jobs = listOfNotNull(refreshJob, paymentCheckJob, connectionAttempt)
@@ -591,6 +586,14 @@ class NPCService internal constructor(
     }
 
     companion object {
+        /** Reset with the wallet. */
+        internal val walletScopedKeys = setOf(
+            StorageKeys.npcEnabled,
+            StorageKeys.npcAutomaticClaim,
+            StorageKeys.npcSelectedMint,
+            StorageKeys.npcLastCheck,
+        )
+
         internal fun fromCdkQuote(quote: NpubCashQuote): NPCQuote = NPCQuote(
             id = quote.id,
             amount = quote.amount.toLong(),

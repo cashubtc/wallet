@@ -26,8 +26,8 @@ fills it, and a fee that couldn't be found keeps it. Never "0 sat", "Free" or
 "No fee" as a fee value.
 
 - iOS: `ReceiveTokenDetailView` review, the Cashu Request pay confirm and
-  status rows in `SendView` and `ScannerWrapperView`, and the Lightning pay
-  confirm's Network fee when the reserve is exactly zero.
+  status rows in `SendView`, and the Lightning pay confirm's Network fee when
+  the reserve is exactly zero.
 - Android: `ReceiveTokenReview`, `CashuRequestFeeEstimate` (no row for
   `NoFee`), and the `SendPaymentDetailRows` fee rows with amount 0.
 
@@ -195,7 +195,8 @@ Rules this generalizes to:
   to a dead screen with no pointer.
 
 Both platforms hold these strings in one place (`RestoreMints*` constants in
-`RestoreWalletFlow.kt`; `emptyMintListNotice` in `OnboardingView.swift`).
+`RestoreWalletFlow.kt`; `emptyMintListNotice` in
+`OnboardingRestoreMintsStage.swift`).
 
 ## Seed entry, word by word
 

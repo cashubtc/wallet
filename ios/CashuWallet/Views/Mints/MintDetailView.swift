@@ -59,10 +59,6 @@ struct MintDetailView: View {
         walletManager.activeMint?.url == liveMint.url
     }
 
-    private var showFiat: Bool {
-        settings.showFiatBalance && priceService.btcPriceUSD > 0
-    }
-
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -243,7 +239,10 @@ struct MintDetailView: View {
             Text(AmountFormatter.sats(liveMint.balance, useBitcoinSymbol: settings.useBitcoinSymbol))
                 .monospacedDigit()
                 .modifier(WholeAmountLine(fitted: fitted))
-            if showFiat, let fiatBalance = priceService.formatSatsAsFiat(liveMint.balance) {
+            if let fiatBalance = AmountFormatter.fiatText(
+                amount: liveMint.balance,
+                display: AmountDisplayContext(settings: settings, price: priceService)
+            ) {
                 Text(fiatBalance)
                     .font(.caption)
                     .monospacedDigit()
@@ -259,7 +258,7 @@ struct MintDetailView: View {
     private func unitBalanceRow(_ unit: String) -> some View {
         let label = "Balance (\(unit.uppercased()))"
         let amount = unitBalances[unit].map {
-            CurrencyAmount(value: $0, currency: CurrencyRegistry.currency(forMintUnit: unit)).formatted()
+            AmountFormatter.mintUnitText($0, unit: unit, useBitcoinSymbol: settings.useBitcoinSymbol)
         } ?? "…"
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline) {
@@ -913,13 +912,13 @@ struct MintDetailView: View {
         Task {
             isRemovingMint = true
             actionError = nil
-            let removed = await walletManager.removeMint(mint)
-            isRemovingMint = false
-            if removed {
+            defer { isRemovingMint = false }
+            do {
+                try await walletManager.removeMint(mint)
                 dismiss()
-            } else if !Task.isCancelled {
-                actionError = walletManager.errorMessage
-                    ?? "The mint could not be removed. Keep it connected and try again."
+            } catch {
+                guard !Task.isCancelled else { return }
+                actionError = error.mintRemovalMessage
             }
         }
     }

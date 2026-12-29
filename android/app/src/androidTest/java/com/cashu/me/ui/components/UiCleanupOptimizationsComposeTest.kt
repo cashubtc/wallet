@@ -16,7 +16,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.AmountDisplayPrimary
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.Wallet.ReceiveFeeFailure
 import com.cashu.me.Models.TokenInfo
@@ -185,10 +185,7 @@ class UiCleanupOptimizationsComposeTest {
                 review = review,
                 isLoadingFee = isLoadingFee,
                 formatter = AmountFormatter(Locale.US),
-                fiatPrice = 68_859.23,
-                currencyCode = "USD",
-                useBitcoinSymbol = true,
-                amountPrimary = AmountDisplayPrimary.Sats,
+                display = AmountDisplayContext(useBitcoinSymbol = true, btcPrice = 68_859.23),
                 onFlipPrimary = {},
                 mintTrust = ReceiveMintTrust(host = "mint.coinos.io", mintKnown = false),
                 mintName = "mint.coinos.io",

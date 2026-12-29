@@ -1,5 +1,6 @@
 package com.cashu.me.ui.history
 
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.CashuRequestPayment
@@ -7,7 +8,7 @@ import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
-import com.cashu.me.ui.components.requestRowAmount
+import com.cashu.me.ui.components.requestRowDisplay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -42,6 +43,11 @@ class NfcRequestHistoryTest {
 
         assertEquals(1, items.size)
         assertTrue(items.single() is HistoryItem.Req)
-        assertEquals("96 sat", requestRowAmount(request, AmountFormatter(), useBitcoinSymbol = false))
+        val amount = requestRowDisplay(
+            request = request,
+            formatter = AmountFormatter(),
+            display = AmountDisplayContext(),
+        )
+        assertEquals("96 sat", amount?.primary)
     }
 }

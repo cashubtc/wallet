@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.displayText
@@ -28,7 +29,7 @@ class BalanceStatusLineComposeTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private val shown = AmountFormatter(Locale.US).displayText(15_296L, "sats", true, 100_000.0, "USD", true)
+    private val shown = AmountFormatter(Locale.US).displayText(15_296L, AmountDisplayContext(useBitcoinSymbol = true, btcPrice = 100_000.0))
     private var amount by mutableStateOf<AmountDisplayText>(shown)
 
     @Test

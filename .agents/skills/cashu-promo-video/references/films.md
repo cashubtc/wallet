@@ -24,15 +24,15 @@ Every line, and where its claim comes from:
 |---|---|
 | Copy it. | The token screen's **Copy** button, and its "Copied ecash token" toast (`Views/Send/SendView.swift`) |
 | Send it. | README Features: tokens move as "copyable strings" |
-| Paste it. It's yours. | "Paste a Cashu token" (`Views/Receive/ReceiveView.swift`); bearer: "Whoever holds it, owns it." (`Views/Main/OnboardingView.swift`) |
+| Paste it. It's yours. | "Paste a Cashu token" (`Views/Receive/ReceiveView.swift`); bearer: "Whoever holds it, owns it." (`Views/Main/OnboardingInfoSheets.swift`) |
 | The message is the money. | The maintainer's line; README "copyable strings" |
-| Send it like cash. | "Ecash is bearer cash for Bitcoin." (`OnboardingView.swift`) |
-| Whoever holds it, owns it. | `OnboardingView.swift`, verbatim |
+| Send it like cash. | "Ecash is bearer cash for Bitcoin." (`OnboardingInfoSheets.swift`) |
+| Whoever holds it, owns it. | `OnboardingInfoSheets.swift`, verbatim |
 | Post it in any chat. | README "copyable strings" |
 | Copy your recovery phrase. | The **Copy Recovery Phrase** button (`Views/Settings/SettingsView.swift`) |
 | Delete the wallet. | **Delete Wallet** (`SettingsView.swift`) |
 | Restore from the phrase. | **Restore Wallet** → **Use Seed Phrase** (`OnboardingView.swift`) |
-| Find your mints. | **Find my mints** (`OnboardingView.swift`) |
+| Find your mints. | **Find my mints** (`OnboardingRestoreMintsStage.swift`) |
 | Your balance comes back. | "Recovered: 5,000 sats" (`SettingsView.swift`, `RestoreMintResult.swift`) |
 
 The paths are under `ios/CashuWallet/`. Cite the file and the string, not a

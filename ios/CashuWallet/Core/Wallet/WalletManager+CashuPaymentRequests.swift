@@ -86,7 +86,7 @@ enum CashuRequestRouteExplanation: Equatable, Sendable {
 /// Progress checkpoints for the "Add mint & pay" flow, driven back to the
 /// confirm screen's overlay so the user sees what's happening.
 enum AddMintPayStage: Equatable {
-    case addingMint, preparingTransfer, waitingForPayment, minting, paying
+    case addingMint, preparingTransfer, waitingForPayment, minting
 }
 
 /// Thrown by the acquire-then-pay flow when no held mint can bankroll the
@@ -155,12 +155,6 @@ enum CashuRequestTopUp {
         let sum = requested.addingReportingOverflow(feeBuffer)
         let needed = sum.overflow ? UInt64.max : sum.partialValue
         return needed > heldBalance ? needed - heldBalance : 0
-    }
-
-    static func mintAmount(requested: UInt64, inputFeePpk: UInt64, heldBalance: UInt64) -> UInt64 {
-        // A mint can't issue zero, and the route only funds a mint whose
-        // balance falls short, so at least one sat is always minted.
-        return max(1, shortfall(requested: requested, inputFeePpk: inputFeePpk, heldBalance: heldBalance))
     }
 }
 
@@ -243,7 +237,7 @@ extension WalletManager {
             resourceID: selectedMint.url,
             protectsBackgroundExecution: true,
             defaultFailureOutcome: .ambiguousFailure
-        ) {
+        ) { lease in
             let wallet = try await walletRepository.getWallet(
                 mintUrl: MintUrl(url: selectedMint.url), unit: .sat
             )
@@ -254,7 +248,7 @@ extension WalletManager {
                     inspect: { ids in
                         var current = context
                         current.operationIDs = ids
-                        return try await self.sendRecoverySnapshot(wallet: wallet, context: current)
+                        return try await self.sendRecoverySnapshot(holding: lease, wallet: wallet, context: current)
                     },
                     recover: { _ = try await wallet.recoverIncompleteSagas() },
                     prepare: {
@@ -266,12 +260,12 @@ extension WalletManager {
                     reclaim: { _ = try await wallet.revokeSend(operationId: $0) }
                 )
             } catch {
-                await self.refreshBalanceAssumingWalletOperationLease()
-                await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
+                await self.refreshBalance(holding: lease)
+                await self.loadTransactions(holding: lease, includeRemoteObservations: false)
                 throw error
             }
-            await self.refreshBalanceAssumingWalletOperationLease()
-            await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
+            await self.refreshBalance(holding: lease)
+            await self.loadTransactions(holding: lease, includeRemoteObservations: false)
         }
     }
 
@@ -288,7 +282,7 @@ extension WalletManager {
                 kind: .feeEstimate,
                 resourceID: mintURL,
                 defaultFailureOutcome: .ambiguousFailure
-            ) {
+            ) { _ in
                 let wallet = try await walletRepository.getWallet(mintUrl: MintUrl(url: mintURL), unit: .sat)
                 let keysets = try await wallet.keysets(policy: .refresh)
                 let active = keysets.first(where: { $0.active == true }) ?? keysets.first
@@ -314,7 +308,7 @@ extension WalletManager {
             return try await operationCoordinator.perform(
                 kind: .feeEstimate,
                 resourceID: mintURL
-            ) {
+            ) { lease in
                 do {
                     let wallet = try await walletRepository.getWallet(mintUrl: MintUrl(url: mintURL), unit: .sat)
                     let options = SendOptions(
@@ -334,12 +328,13 @@ extension WalletManager {
                     try await prepared.cancel()
                     return fee
                 } catch {
-                    await self.captureWalletFailureDiagnostics(kind: .feeEstimate)
-                    await self.recoverWalletStateAfterFailureAssumingWalletOperationLease(
+                    await self.captureWalletFailureDiagnostics(holding: lease, kind: .feeEstimate)
+                    await self.recoverWalletStateAfterFailure(
+                        holding: lease,
                         kind: .feeEstimate,
                         preferredMintURL: mintURL
                     )
-                    await self.captureWalletFailureDiagnostics(kind: .feeEstimate)
+                    await self.captureWalletFailureDiagnostics(holding: lease, kind: .feeEstimate)
                     throw error
                 }
             }
@@ -370,13 +365,6 @@ extension WalletManager {
             .max { $0.balance < $1.balance }
     }
 
-    /// Whether some held mint could fund an `amount`-sat transfer into `targetMintURL`.
-    /// Lets the confirm screen choose between the cross-mint path and a top-up QR
-    /// (and word the fee row) before committing.
-    func hasFundingSource(excluding targetMintURL: String, amount: UInt64) -> Bool {
-        fundingSourceMint(excluding: targetMintURL, amount: amount) != nil
-    }
-
     /// Add the required mint, acquire `amount` sats of ecash there, then pay the
     /// request. Funds the target by transferring from a held mint over Lightning
     /// (cross-mint swap). If no held mint can fund it, throws `NeedsExternalTopUp`
@@ -395,7 +383,7 @@ extension WalletManager {
         try await operationCoordinator.perform(
             kind: .addMint,
             resourceID: targetMintURL
-        ) {
+        ) { _ in
             await self.mintService.ensureMintTracked(url: targetMintURL)
         }
 

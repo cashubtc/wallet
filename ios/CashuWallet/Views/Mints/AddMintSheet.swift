@@ -185,7 +185,7 @@ struct AddMintFormView: View {
         let candidates = raw.components(separatedBy: separators).filter { !$0.isEmpty }
         for rawCandidate in candidates {
             var candidate = rawCandidate.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-            if let scheme = RestoreFlowState.explicitScheme(in: candidate) {
+            if let scheme = RestoreFlowModel.explicitScheme(in: candidate) {
                 guard scheme == "http" || scheme == "https" else { continue }
             } else {
                 candidate = "https://" + candidate

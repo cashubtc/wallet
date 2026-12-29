@@ -40,8 +40,11 @@ class PaymentRequestDecoderTest {
 
     @Test
     fun rawAndSchemedBolt12PrefixesAreRecognizedByLightningParser() {
-        assertTrue(LightningRequestParser.isBolt12(AmountlessBolt12Offer))
-        assertTrue(LightningRequestParser.isBolt12("lightning://$AmountlessBolt12Offer"))
+        assertEquals(AmountlessBolt12Offer, LightningRequestParser.parseBolt12Offer(AmountlessBolt12Offer)?.request)
+        assertEquals(
+            AmountlessBolt12Offer,
+            LightningRequestParser.parseBolt12Offer("lightning://$AmountlessBolt12Offer")?.request,
+        )
         assertEquals(
             PaymentMethodKind.Bolt12,
             LightningRequestParser.parse("lightning:$AmountlessBolt12Offer").method,
@@ -148,7 +151,7 @@ class PaymentRequestDecoderTest {
             null,
             PaymentRequestDecoder.encodedLightningRequest("L${AmountlessBolt12Offer.drop(1)}"),
         )
-        assertTrue(!LightningRequestParser.isBolt12("lno1ptest"))
+        assertNull(LightningRequestParser.parseBolt12Offer("lno1ptest"))
     }
 
     @Test

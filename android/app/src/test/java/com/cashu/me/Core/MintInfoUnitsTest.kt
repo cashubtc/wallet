@@ -20,14 +20,6 @@ class MintInfoUnitsTest {
     }
 
     @Test
-    fun resolvedUnitFallsBackWhenUnknown() {
-        val m = mint(units = listOf("sat", "usd"))
-        assertEquals("usd", m.resolvedUnit("usd"))
-        assertEquals("sat", m.resolvedUnit("eur"))
-        assertEquals("sat", m.resolvedUnit(null))
-    }
-
-    @Test
     fun effectiveMintUnitsFallsBackToFullUnitSetForOldRecords() {
         // Records stored before multi-unit landed have no mintUnits.
         val legacy = mint(units = listOf("sat", "eur"))
@@ -44,6 +36,7 @@ class MintInfoUnitsTest {
         val m = mint(units = listOf("sat", "eur", "usd"), mintUnits = listOf("sat", "usd"))
         assertEquals("usd", m.resolvedMintUnit("usd"))
         assertEquals("sat", m.resolvedMintUnit("eur"))
+        assertEquals("sat", m.resolvedMintUnit(null))
         assertEquals("sat", m.defaultMintUnit)
     }
 

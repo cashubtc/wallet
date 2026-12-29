@@ -464,13 +464,7 @@ struct CashuRequestDetailView: View {
     // MARK: - Value formatters
 
     private func formatAmount(_ amount: UInt64, unit: String) -> String {
-        if unit.lowercased() == "sat" {
-            return AmountFormatter.sats(amount, useBitcoinSymbol: settings.useBitcoinSymbol)
-        }
-        return CurrencyAmount(
-            value: amount,
-            currency: CurrencyRegistry.currency(forMintUnit: unit)
-        ).formatted()
+        AmountFormatter.mintUnitText(amount, unit: unit, useBitcoinSymbol: settings.useBitcoinSymbol)
     }
 
     // MARK: - Actions

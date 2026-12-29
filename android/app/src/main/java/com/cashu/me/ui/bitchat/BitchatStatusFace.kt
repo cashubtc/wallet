@@ -24,7 +24,7 @@ internal fun BitchatStatusFace(
 ) {
     val receiver = state.confirmedOffer ?: state.selectedRequest
     val amountLabel = state.paidAmount?.takeIf { it > 0L }?.let {
-        BitchatPresentation.formatAmount(it, state.paidUnit, context.formatter, context.useBitcoinSymbol)
+        context.formatter.mintUnitText(it, state.paidUnit, context.display.useBitcoinSymbol)
     }
     val mintName = state.paidMintUrl?.let { mintDisplayName(it, context.mints) }
     val failed = state.phase == BitchatSendPhase.Failure

@@ -6,8 +6,6 @@ import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
 
 data class TransactionDetailField(
     val label: String,
@@ -200,11 +198,7 @@ object TransactionDisplay {
         if (value.length > 16) "${value.take(8)}…${value.takeLast(6)}" else value
 
     internal fun formatNativeAmount(amount: Long, unit: String): String =
-        if (CurrencyRegistry.isSatoshiUnit(unit)) {
-            AmountFormatter().formatSats(amount, includeUnit = true, useBitcoinSymbol = false)
-        } else {
-            CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
-        }
+        AmountFormatter().mintUnitText(amount, unit, useBitcoinSymbol = false)
 
     // "Dec 30, 2026 at 2:09 PM", on the phone's clock (iOS TransactionDetailView).
     private fun formatDetailDate(epochMillis: Long): String = DateDisplay().dateAndTime(epochMillis)

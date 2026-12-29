@@ -95,21 +95,6 @@ struct CurrencyAmount: Equatable {
         self.currency = currency
     }
     
-    /// Create satoshi amount (convenience)
-    static func sats(_ value: UInt64) -> CurrencyAmount {
-        CurrencyAmount(value: value, currency: SatoshiCurrency())
-    }
-    
-    /// Create USD amount from cents
-    static func usdCents(_ cents: UInt64) -> CurrencyAmount {
-        CurrencyAmount(value: cents, currency: USDCurrency())
-    }
-    
-    /// Create EUR amount from cents
-    static func eurCents(_ cents: UInt64) -> CurrencyAmount {
-        CurrencyAmount(value: cents, currency: EURCurrency())
-    }
-    
     /// The display value (e.g., 1000 cents = 10.00)
     var displayValue: Double {
         if currency.decimals == 0 {
@@ -286,23 +271,11 @@ enum HomeBalanceCycle {
 
 // MARK: - Currency Registry
 
-/// Registry for looking up currencies by code
+/// Registry for looking up currencies by mint unit
 enum CurrencyRegistry {
     private static let satoshiUnitNames: Set<String> = [
         "sat", "sats", "satoshi", "satoshis"
     ]
-
-    /// All supported currencies
-    static let supportedCurrencies: [any Currency] = [
-        SatoshiCurrency(),
-        USDCurrency(),
-        EURCurrency()
-    ]
-    
-    /// Get currency by code
-    static func currency(forCode code: String) -> (any Currency)? {
-        supportedCurrencies.first { $0.code.uppercased() == code.uppercased() }
-    }
 
     /// Whether a mint unit represents Bitcoin's satoshi account. History can
     /// receive legacy aliases from persisted requests and tokens, so display

@@ -2,6 +2,7 @@ package com.cashu.me.Core
 
 import org.cashudevkit.NostrInboxEvent
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -139,7 +140,7 @@ class CashuRequestListener(
             retiringClients.toList()
         }
         clients.forEach { it.stop() }
-        clients.forEach { it.stopAndJoin() }
+        clients.forEach { it.cancelAndJoin() }
         synchronized(this) {
             retiringClients.removeAll(clients.toSet())
         }
@@ -207,7 +208,7 @@ class CashuRequestListener(
             return holdForApproval(payload, info, eventId, generation)
         }
         return runCatching {
-            val amount = walletManager.receiveCashuRequestPayment(
+            walletManager.receiveCashuRequestPayment(
                 tokenString = payload.token,
                 requestId = payload.requestId,
                 processedId = eventId,
@@ -219,14 +220,6 @@ class CashuRequestListener(
                     ReceiveConfirmationOwner.Home
                 },
             )
-            if (amount > 0 && !payload.requestId.isNullOrBlank()) {
-                cashuRequestStore.attachPayment(
-                    requestId = payload.requestId,
-                    transactionId = eventId,
-                    amount = amount,
-                    mintUrl = info.mint,
-                )
-            }
             ClaimOutcome.Claimed
         }.getOrElse { error ->
             AppLogger.wallet.error(
@@ -334,6 +327,8 @@ class CashuRequestListener(
                         }
                     }
                     .onFailure {
+                        // The rest are this wallet's too; it may just have been replaced.
+                        if (it is CancellationException) throw it
                         AppLogger.wallet.error(
                             "CashuRequestListener: held-payment claim failed; leaving it in History",
                             it,

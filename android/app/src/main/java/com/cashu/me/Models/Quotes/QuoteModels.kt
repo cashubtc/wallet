@@ -102,10 +102,6 @@ data class MeltQuoteInfo(
     val paymentProof: String? = null,
 ) {
     val totalAmount: Long get() = amount + feeReserve
-    val isExpired: Boolean
-        get() = expiryEpochSeconds != null &&
-            expiryEpochSeconds > 0 &&
-            System.currentTimeMillis() / 1000 > expiryEpochSeconds
 }
 
 @Serializable

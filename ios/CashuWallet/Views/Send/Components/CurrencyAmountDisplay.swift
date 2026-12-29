@@ -4,109 +4,116 @@ import SwiftUI
 ///
 /// Renders the active amount in either fiat or sats as the primary (large) line,
 /// with the alternate unit underneath. Tapping either line flips which side is
-/// primary and persists the choice. A note about the amount being entered
-/// takes the alternate unit's line while it shows.
+/// primary and persists the choice. An amount in a mint's own unit has no
+/// conversion, so it stands alone with nothing to flip. A note about the amount
+/// being entered takes the alternate unit's line while it shows.
 struct CurrencyAmountDisplay: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    let sats: UInt64
-    @Binding var primary: AmountDisplayPrimary
+    private let amount: UInt64
+    private let unit: String
+    /// The amount while it is still being typed; nil shows a settled one.
+    private let entry: AmountEntry?
+    @Binding private var primary: AmountDisplayPrimary
     /// The rung of the amount ladder this instance sits on. A role, never a
     /// point size: six sizes serving this one job is how the same number ended
     /// up rendering in two typefaces on adjacent screens.
-    var role: CashuTextRole = .amountHero
-    /// Live-entry mode: the raw typed string. When set, the primary line renders
-    /// the typed value verbatim (partial decimals included) instead of deriving
-    /// from `sats`; the secondary line still shows `sats` converted. Display-only
-    /// call sites omit this and are unchanged.
-    var entryRaw: String? = nil
+    private let role: CashuTextRole
     /// Dims the primary amount (e.g. while the typed value exceeds spendable balance).
-    var isDimmed: Bool = false
+    private let isDimmed: Bool
     /// A note about the amount, said in the conversion line's place: the line
     /// is there already, so the note costs no room.
-    var note: AmountNote? = nil
-    /// Holds the conversion line's height when there is no price to show, so
-    /// a note appearing never moves the amount. For screens that pass `note`.
-    var holdsNoteLine: Bool = false
+    private let note: AmountNote?
+    /// Holds the conversion line's height when there is no conversion to show,
+    /// so a note appearing never moves the amount. For screens that pass `note`.
+    private let holdsNoteLine: Bool
     /// Announce the note to VoiceOver as it changes. A screen that offers
     /// several of these to a `ViewThatFits` announces once itself instead: the
     /// candidates it is not showing still see the note change, so each would
     /// announce it.
-    var announcesNote: Bool = true
+    private let announcesNote: Bool
+    /// What VoiceOver calls the amount ("Request amount").
+    private let accessibilityPrefix: String?
 
     @ObservedObject private var priceService = PriceService.shared
     @ObservedObject private var settings = SettingsManager.shared
 
-    /// Display-mode fiat string; nil when no price is loaded or the amount
-    /// converts to under one cent (sub-cent fiat is never displayed).
-    private var displayFiat: String? {
-        priceService.formatSatsAsFiat(sats)
+    /// A settled amount, in the base units of `unit`.
+    init(
+        amount: UInt64,
+        unit: String = "sat",
+        primary: Binding<AmountDisplayPrimary>,
+        role: CashuTextRole = .amountHero,
+        accessibilityPrefix: String? = nil
+    ) {
+        self.amount = amount
+        self.unit = unit
+        self.entry = nil
+        self._primary = primary
+        self.role = role
+        self.isDimmed = false
+        self.note = nil
+        self.holdsNoteLine = false
+        self.announcesNote = true
+        self.accessibilityPrefix = accessibilityPrefix
     }
 
-    private var fiatAvailable: Bool {
-        // Entry mode only needs a live price — the primary unit and flip control
-        // must stay put while the user types through small values. Display
-        // mode also drops fiat for sub-cent amounts.
-        if entryRaw != nil { return priceService.btcPriceUSD > 0 }
-        return displayFiat != nil
+    /// An amount being typed: the primary line follows the typed text, partial
+    /// decimals included.
+    ///
+    /// - Parameter amount: the amount itself, where the text can only come
+    ///   close to it (a Max quoted in sats while fiat is typed).
+    init(
+        entry: AmountEntry,
+        amount: UInt64? = nil,
+        primary: Binding<AmountDisplayPrimary>,
+        role: CashuTextRole = .amountHero,
+        isDimmed: Bool = false,
+        note: AmountNote? = nil,
+        holdsNoteLine: Bool = false,
+        announcesNote: Bool = true,
+        accessibilityPrefix: String? = nil
+    ) {
+        self.amount = amount ?? entry.baseUnits
+        self.unit = entry.unit
+        self.entry = entry
+        self._primary = primary
+        self.role = role
+        self.isDimmed = isDimmed
+        self.note = note
+        self.holdsNoteLine = holdsNoteLine
+        self.announcesNote = announcesNote
+        self.accessibilityPrefix = accessibilityPrefix
     }
 
-    private var effectivePrimary: AmountDisplayPrimary {
-        // If user picked fiat but price isn't loaded yet, fall back to sats so we
-        // never show "$0.00" as the headline number.
-        if primary == .fiat && !fiatAvailable { return .sats }
-        return primary
+    private var display: AmountDisplayContext {
+        entry?.display ?? AmountDisplayContext(settings: settings, price: priceService, preferredPrimary: primary)
     }
 
-    private var primaryParts: AmountParts {
-        if let entryRaw {
-            return AmountFormatter.entryPrimaryParts(
-                raw: entryRaw,
-                unit: effectivePrimary,
-                useBitcoinSymbol: settings.useBitcoinSymbol
-            )
-        }
-        let satsParts = AmountFormatter.satsParts(sats, useBitcoinSymbol: settings.useBitcoinSymbol)
-        switch effectivePrimary {
-        case .fiat: return displayFiat.map(AmountParts.parse) ?? satsParts
-        case .sats: return satsParts
-        }
+    private var text: AmountDisplayText {
+        if let entry { return AmountFormatter.displayEntry(entry, amount: amount) }
+        return AmountFormatter.displayText(amount: amount, unit: unit, display: display)
     }
-
-    private var primaryText: String { primaryParts.joined }
 
     /// Matches Home's transition driver: the animated value follows whichever
     /// unit is currently primary rather than staying fixed in sats.
     private var primaryNumericValue: Double {
-        switch effectivePrimary {
-        case .fiat: priceService.satsToFiat(sats)
-        case .sats: Double(sats)
-        }
-    }
-
-    private var secondaryText: String {
-        switch effectivePrimary {
-        case .fiat: return AmountFormatter.sats(sats, useBitcoinSymbol: settings.useBitcoinSymbol)
-        case .sats:
-            // Entry mode keeps the raw conversion (even "$0.00") so the control
-            // doesn't blink in and out while typing through small values.
-            return displayFiat ?? AmountFormatter.fiat(priceService.satsToFiat(sats), currencyCode: priceService.currencyCode)
-        }
+        text.effectivePrimary == .fiat ? display.fiatValue(sats: amount) ?? 0 : Double(amount)
     }
 
     var body: some View {
         VStack(spacing: AmountPairMetrics.spacing) {
             Group {
-                if fiatAvailable {
+                if let secondary = text.secondary {
                     Button(action: flip) {
                         amountPair
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Amount: \(primaryText)")
-                    .accessibilityHint("Double tap to make \(secondaryText) primary")
+                    .accessibilityLabel("\(accessibilityPrefix ?? "Amount"): \(text.primaryParts.spoken)")
+                    .accessibilityHint("Double tap to make \(secondary) primary")
                     .sensoryFeedback(.selection, trigger: primary)
                 } else {
                     amountPair
@@ -119,7 +126,7 @@ struct CurrencyAmountDisplay: View {
             if let note {
                 AmountNoteLine(note: note, announces: announcesNote)
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
-            } else if holdsNoteLine && !fiatAvailable {
+            } else if holdsNoteLine && text.secondary == nil {
                 AmountNoteLine.placeholder
             }
         }
@@ -128,19 +135,22 @@ struct CurrencyAmountDisplay: View {
     private var amountPair: some View {
         VStack(spacing: AmountPairMetrics.spacing) {
             AmountLockup(
-                parts: primaryParts,
+                parts: text.primaryParts,
                 role: role,
                 value: primaryNumericValue,
                 isDimmed: isDimmed,
-                isEntry: entryRaw != nil
+                accessibilityPrefix: accessibilityPrefix,
+                // A mint's own unit is drawn settled ("$21.00") while it is
+                // typed, so its digits roll rather than arrive one by one.
+                isEntry: entry?.isSat == true
             )
             .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.flip, value: isDimmed)
 
             // The whole pair is the toggle, matching Home. Keeping the support
             // line visually plain avoids implying that only the smaller value
             // can be tapped.
-            if fiatAvailable && note == nil {
-                Text(secondaryText)
+            if let secondary = text.secondary, note == nil {
+                Text(secondary)
                     // One line, never split mid-number ("₿123,456,78" / "6"): at the
                     // accessibility sizes a long conversion scales down to fit
                     // instead. Only there, since scaling and the digit roll
@@ -154,7 +164,7 @@ struct CurrencyAmountDisplay: View {
                     // rolling: mid-roll the digits report a tiny width and the
                     // scale factor shrinks the line toward its floor and back.
                     .contentTransition(
-                        typeSize.isAccessibilitySize ? .opacity : .numericText(value: Double(sats))
+                        typeSize.isAccessibilitySize ? .opacity : .numericText(value: Double(amount))
                     )
                     .foregroundStyle(.secondary)
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
@@ -164,7 +174,6 @@ struct CurrencyAmountDisplay: View {
     }
 
     private func flip() {
-        guard fiatAvailable else { return }
         withAnimation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.flip) {
             primary.toggle()
         }

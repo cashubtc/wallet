@@ -237,7 +237,6 @@ final class AppLockManager: ObservableObject {
     private let gracePeriod: TimeInterval = 30
 
     private let enabled: @MainActor () -> Bool
-    private let available: @MainActor () -> Bool
     private let now: () -> Date
     private let evaluation: ((String) async -> Bool)?
     private var isEnabled: Bool { enabled() }
@@ -249,7 +248,6 @@ final class AppLockManager: ObservableObject {
         evaluation: ((String) async -> Bool)? = nil
     ) {
         self.enabled = enabled
-        self.available = available
         self.now = now
         self.evaluation = evaluation
         isLocked = enabled() && available()
@@ -289,8 +287,7 @@ final class AppLockManager: ObservableObject {
 
     #if DEBUG
     private static var authenticationFixture: String? {
-        guard IntegrationTestConfig.shouldUseDeterministicUIRuntime else { return nil }
-        return ProcessInfo.processInfo.environment["UITEST_AUTHENTICATION"]
+        AppRuntime.current.test.authenticationOutcome
     }
     #endif
 

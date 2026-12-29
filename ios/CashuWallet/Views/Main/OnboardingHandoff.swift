@@ -60,7 +60,7 @@ final class OnboardingHandoffCoordinator: ObservableObject {
 
     func begin(reduceMotion: Bool, complete: @escaping @MainActor () async -> Void) {
         guard session == nil else { return }
-        if reduceMotion || IntegrationTestConfig.shouldDisableAnimations {
+        if reduceMotion || !AppRuntime.current.animationsEnabled {
             Task { @MainActor in await complete() }
             return
         }
@@ -126,8 +126,7 @@ struct OnboardingHandoffOverlay: View {
 
     /// Same deterministic-evidence hook as the onboarding band: freezes the
     /// terrain (and skips the bloom) for screenshot runs.
-    private static let staticTime: Double? =
-        ProcessInfo.processInfo.environment["ASCII_FIELD_STATIC_TIME"].flatMap(Double.init)
+    private static let staticTime = AppRuntime.current.asciiFieldStaticTime
 
     /// Soft leading edge of the sweep, as a fraction of screen height —
     /// mirrors the band's `AsciiFieldLayout.maskFade`.

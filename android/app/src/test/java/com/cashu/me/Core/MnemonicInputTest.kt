@@ -28,10 +28,4 @@ class MnemonicInputTest {
     fun exposesSwiftCompatibleWordCountLabel() {
         assertEquals("12 or 24", MnemonicInput.supportedWordCountLabel)
     }
-
-    @Test
-    fun matchesNormalizedPhrases() {
-        assertTrue(MnemonicInput.matches("Abandon  ability", "abandon ability"))
-        assertFalse(MnemonicInput.matches("abandon ability", "abandon able"))
-    }
 }

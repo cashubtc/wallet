@@ -658,11 +658,9 @@ struct HistoryView: View {
             let display = AmountFormatter.displayMintUnitAmount(
                 amount: amount,
                 unit: request.unit,
-                preferredPrimary: settings.homeBalancePrimary,
-                showFiat: settings.showFiatBalance,
-                btcPrice: priceService.btcPriceUSD,
-                currencyCode: settings.bitcoinPriceCurrency,
-                useBitcoinSymbol: settings.useBitcoinSymbol
+                display: AmountDisplayContext(
+                    settings: settings, price: priceService, preferredPrimary: settings.homeBalancePrimary
+                )
             )
             amountPart = [display.primary, display.secondary]
                 .compactMap { $0 }

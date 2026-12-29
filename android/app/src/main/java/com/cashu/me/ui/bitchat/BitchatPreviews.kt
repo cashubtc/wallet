@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatReceiveState
@@ -127,7 +128,7 @@ internal object BitchatSamples {
     val Context = BitchatPayContext(
         mints = Mints,
         activeMintUrl = Mints.first().url,
-        useBitcoinSymbol = true,
+        display = AmountDisplayContext(useBitcoinSymbol = true),
     )
 
     fun scanning(vararg requests: NearbyPaymentRequest) = BitchatSendState(

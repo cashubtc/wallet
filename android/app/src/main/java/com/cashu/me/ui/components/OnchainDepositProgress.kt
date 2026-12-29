@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.OnchainDepositStatus
 import com.cashu.me.ui.theme.CashuTheme
@@ -93,10 +94,10 @@ fun OnchainDepositProgress(
 fun onchainDepositSpoken(
     status: OnchainDepositStatus,
     requiredConfirmations: Int?,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
     formatter: AmountFormatter = AmountFormatter(),
 ): String = listOfNotNull(
-    status.seenAmount?.let { formatter.satsParts(it, useBitcoinSymbol).spoken },
+    status.seenAmount?.let { formatter.satsParts(it, display.useBitcoinSymbol).spoken },
     status.progressLine?.lowercase(),
     status.confirmationLine(requiredConfirmations),
 ).joinToString(", ")

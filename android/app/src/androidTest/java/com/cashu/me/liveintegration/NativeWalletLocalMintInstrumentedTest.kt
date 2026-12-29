@@ -207,7 +207,7 @@ class NativeWalletLocalMintInstrumentedTest {
                 mintUrl = nutshellMintUrl,
                 unit = "sat",
             )
-            assertTrue(TokenParser.isCashuToken(locked.token))
+            assertNotNull(TokenParser.extractToken(locked.token))
             assertEquals(listOf(p2pk.publicKey), TokenParser.p2pkPubkeys(locked.token))
             assertEquals(4L, receiver.gateway.receiveEcashToken(locked.token, listOf(p2pk.privateKeyHex)))
             assertEquals(4L, receiver.gateway.totalBalance(nutshellMintUrl))
@@ -255,7 +255,7 @@ class NativeWalletLocalMintInstrumentedTest {
                 mintUrl = cdkMintUrl,
                 unit = "sat",
             )
-            assertTrue(TokenParser.isCashuToken(cdkPlain.token))
+            assertNotNull(TokenParser.extractToken(cdkPlain.token))
             assertFalse(payer.gateway.checkTokenSpendable(cdkPlain.token, cdkMintUrl))
             assertEquals(2L, receiver.gateway.receiveEcashToken(cdkPlain.token))
 
@@ -276,7 +276,7 @@ class NativeWalletLocalMintInstrumentedTest {
                 mintUrl = cdkMintUrl,
                 unit = "sat",
             )
-            assertTrue(TokenParser.isCashuToken(cdkLocked.token))
+            assertNotNull(TokenParser.extractToken(cdkLocked.token))
             assertEquals(listOf(cdkP2pk.publicKey), TokenParser.p2pkPubkeys(cdkLocked.token))
             assertEquals(4L, receiver.gateway.receiveEcashToken(cdkLocked.token, listOf(cdkP2pk.privateKeyHex)))
             assertTrue(receiver.gateway.totalBalance(cdkMintUrl) >= 6L)

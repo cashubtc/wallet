@@ -18,18 +18,7 @@ enum MintSelectorDirection {
 enum FlowRowMetrics {
     static let minHeight: CGFloat = 48
     static let gap: CGFloat = 8
-    static let actionInset: CGFloat = 8
     static let verticalPadding: CGFloat = 6
-
-    /// The chevron's drawn width. A 48pt frame around an ~12pt glyph left 18pt
-    /// of dead space on each side, which is what pushed the glyph a third of
-    /// the way in from the trailing margin while inflating its gap to Send Max
-    /// to three times the gap inside the identity. The hit area stays 44pt via
-    /// `hitSlop`; only the layout box shrinks.
-    static let chevronBox: CGFloat = 20
-
-    /// Added to a control's hit area without costing layout width.
-    static let hitSlop: CGFloat = 12
 }
 
 /// Amount entry groups the mint with the amount it qualifies. The picker is a

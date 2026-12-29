@@ -68,7 +68,7 @@ struct CashuWalletApp: App {
         // stderr can't turn a Rust log write into a bogus "failed printing to stderr"
         // panic that masks the real error. See AppLogger for the full rationale.
         AppLogger.redirectStandardStreamsIfNeeded()
-        if IntegrationTestConfig.shouldDisableAnimations {
+        if !AppRuntime.current.animationsEnabled {
             UIView.setAnimationsEnabled(false)
         }
         #if DEBUG
@@ -76,7 +76,7 @@ struct CashuWalletApp: App {
         // even if an earlier test cached a fiat price. Reset before settings
         // or the lock manager is created; persistence relaunches omit
         // RESET_WALLET and keep the saved settings.
-        if IntegrationTestConfig.isEnabled && IntegrationTestConfig.shouldResetWallet {
+        if AppRuntime.current.test.shouldResetWallet {
             SettingsStore.shared.appLockEnabled = false
             SettingsStore.shared.hideBalances = false
             SettingsStore.shared.amountDisplayPrimary = AmountDisplayPrimary.sats.rawValue
@@ -90,9 +90,9 @@ struct CashuWalletApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if IntegrationTestConfig.shouldShowComponentCatalog {
+            if AppRuntime.current.test.shouldShowComponentCatalog {
                 ComponentCatalogView(
-                    page: .init(rawValue: IntegrationTestConfig.componentCatalogPage)
+                    page: .init(rawValue: AppRuntime.current.test.componentCatalogPage)
                 )
                 .environmentObject(walletManager)
             } else {
@@ -114,7 +114,7 @@ struct CashuWalletApp: App {
                     .environmentObject(navigationManager)
                     .environmentObject(appLockManager)
                     .task {
-                        if !IntegrationTestConfig.shouldUseDeterministicUIRuntime {
+                        if AppRuntime.current.usesExternalServices {
                             SentryService.initialize()
                         }
                         await walletManager.initialize()
@@ -124,11 +124,11 @@ struct CashuWalletApp: App {
                         // resume is gated on returning from background.
                         _ = SettingsManager.shared
                         if scenePhase != .background,
-                           !IntegrationTestConfig.isEnabled,
+                           AppRuntime.current.usesExternalServices,
                            PriceService.shared.isEnabled {
                             PriceService.shared.startAutoRefresh()
                         }
-                        guard IntegrationTestConfig.shouldRunPaymentServices else { return }
+                        guard AppRuntime.current.runsPaymentServices else { return }
                         CashuRequestListener.shared.attach(walletManager: walletManager)
                         CashuRequestListener.shared.requestStart()
                         if SettingsManager.shared.checkSentTokens {
@@ -142,12 +142,12 @@ struct CashuWalletApp: App {
             }
             .background { AppLockWindowBridge(manager: appLockManager).frame(width: 0, height: 0) }
             .transaction { transaction in
-                if IntegrationTestConfig.shouldDisableAnimations {
+                if !AppRuntime.current.animationsEnabled {
                     transaction.disablesAnimations = true
                 }
             }
             .onChange(of: scenePhase) { oldPhase, newPhase in
-                guard IntegrationTestConfig.shouldRunPaymentServices else { return }
+                guard AppRuntime.current.runsPaymentServices else { return }
                 let shouldResumeFromBackground = foregroundResumeGate.handleTransition(
                     from: oldPhase,
                     to: newPhase
@@ -173,10 +173,10 @@ struct CashuWalletApp: App {
                         }
                     }
                     // Recover enabled services and re-arm polling after backgrounding.
-                    if !IntegrationTestConfig.isEnabled {
+                    if AppRuntime.current.usesExternalServices {
                         Task { await NPCService.shared.initializeIfEnabled() }
                     }
-                    if !IntegrationTestConfig.isEnabled && PriceService.shared.isEnabled {
+                    if AppRuntime.current.usesExternalServices && PriceService.shared.isEnabled {
                         PriceService.shared.startAutoRefresh()
                     }
                     walletManager.startPendingQuoteForegroundPolling()

@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountParts
 import com.cashu.me.Core.displayMintUnitAmount
@@ -25,33 +26,21 @@ internal data class PaymentConfirmationAmountPresentation(
 internal fun paymentConfirmationAmountPresentation(
     amount: Long,
     unit: String,
-    preferredPrimary: String,
-    showFiat: Boolean,
-    btcPrice: Double?,
-    currencyCode: String,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
     formatter: AmountFormatter = AmountFormatter(),
 ): PaymentConfirmationAmountPresentation {
-    val display = formatter.displayMintUnitAmount(
-        amount = amount,
-        unit = unit,
-        preferredPrimary = preferredPrimary,
-        showFiat = showFiat,
-        btcPrice = btcPrice,
-        currencyCode = currencyCode,
-        useBitcoinSymbol = useBitcoinSymbol,
-    )
+    val text = formatter.displayMintUnitAmount(amount, unit, display)
     val description = buildString {
         append("Payment amount, ")
-        append(display.primary)
-        display.secondary?.let {
+        append(text.primary)
+        text.secondary?.let {
             append(". Alternate value, ")
             append(it)
         }
     }
     return PaymentConfirmationAmountPresentation(
-        primary = display.primary,
-        alternate = display.secondary,
+        primary = text.primary,
+        alternate = text.secondary,
         talkBackDescription = description,
     )
 }
@@ -66,25 +55,14 @@ internal fun paymentConfirmationAmountPresentation(
 internal fun PaymentConfirmationAmount(
     amount: Long,
     unit: String,
-    preferredPrimary: String,
-    showFiat: Boolean,
-    btcPrice: Double?,
-    currencyCode: String,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
     formatter: AmountFormatter,
     modifier: Modifier = Modifier,
 ) {
-    val presentation = paymentConfirmationAmountPresentation(
-        amount = amount,
-        unit = unit,
-        preferredPrimary = preferredPrimary,
-        showFiat = showFiat,
-        btcPrice = btcPrice,
-        currencyCode = currencyCode,
-        useBitcoinSymbol = useBitcoinSymbol,
-        formatter = formatter,
+    PaymentConfirmationAmount(
+        presentation = paymentConfirmationAmountPresentation(amount, unit, display, formatter),
+        modifier = modifier,
     )
-    PaymentConfirmationAmount(presentation, modifier = modifier)
 }
 
 @Composable

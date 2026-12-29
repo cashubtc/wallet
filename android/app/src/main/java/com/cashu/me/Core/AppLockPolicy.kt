@@ -28,20 +28,6 @@ internal object AppLockPolicy {
     fun endAuthenticatedSession(isAvailable: Boolean): AppLockRuntime =
         initial(isAvailable)
 
-    fun setEnabled(
-        runtime: AppLockRuntime,
-        enabled: Boolean,
-        isAvailable: Boolean = runtime.state.isAvailable,
-    ): AppLockRuntime =
-        if (enabled) {
-            runtime.copy(state = runtime.state.copy(isAvailable = isAvailable))
-        } else {
-            runtime.copy(
-                state = runtime.state.copy(isAvailable = isAvailable).unlocked(),
-                backgroundedAtMillis = null,
-            )
-        }
-
     fun appResignedActive(
         runtime: AppLockRuntime,
         appLockEnabled: Boolean,

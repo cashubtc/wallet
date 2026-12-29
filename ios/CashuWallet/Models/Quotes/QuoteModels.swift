@@ -279,8 +279,6 @@ enum MintQuoteCreatedAtStore {
         return date
     }
 
-    static func date(for quoteId: String) -> Date? { load()[quoteId] }
-
     private static func load() -> [String: Date] {
         guard let data = UserDefaults.standard.data(forKey: storageKey),
               let map = try? JSONDecoder().decode([String: Date].self, from: data)
@@ -308,11 +306,6 @@ struct MeltQuoteInfo: Identifiable {
     var totalAmount: UInt64 {
         let total = amount.addingReportingOverflow(feeReserve)
         return total.overflow ? UInt64.max : total.partialValue
-    }
-    
-    var isExpired: Bool {
-        guard let expiry = expiry, expiry > 0 else { return false }
-        return Date().timeIntervalSince1970 > Double(expiry)
     }
 }
 

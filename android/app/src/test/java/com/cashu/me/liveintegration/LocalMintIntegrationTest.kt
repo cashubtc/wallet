@@ -21,6 +21,7 @@ import com.cashu.me.Models.PaymentMethodKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -191,8 +192,8 @@ class LocalMintIntegrationTest {
         assertEquals(7L, decoded?.summary?.amount)
         assertEquals("sat", decoded?.summary?.unit)
         assertEquals(listOf(cdkMintUrl), decoded?.summary?.mints)
-        assertEquals("cashuBtest", TokenParser.normalizedToken("cashu://cashuBtest"))
-        assertFalse(TokenParser.isCashuToken(cashuRequest))
+        assertEquals("cashuBtest", TokenParser.extractToken("cashu://cashuBtest"))
+        assertNull(TokenParser.extractToken(cashuRequest))
     }
 
     private fun assumeLiveMintTask() {

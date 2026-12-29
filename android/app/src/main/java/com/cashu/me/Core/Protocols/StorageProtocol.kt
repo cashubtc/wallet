@@ -1,12 +1,5 @@
 package com.cashu.me.Core.Protocols
 
-interface KeyValueStore {
-    fun string(key: String): String?
-    fun putString(key: String, value: String?)
-    fun remove(key: String)
-    fun removePrefix(prefix: String)
-}
-
 interface SecureStorage {
     fun loadString(key: String): String?
     fun saveString(key: String, value: String)
@@ -15,36 +8,9 @@ interface SecureStorage {
     fun contains(key: String): Boolean
 }
 
-fun SecureStorage.saveMnemonic(mnemonic: String) {
-    saveString(StorageKeys.secureWalletMnemonic, mnemonic)
-}
-
-fun SecureStorage.loadMnemonic(): String? = loadString(StorageKeys.secureWalletMnemonic)
-
-fun SecureStorage.deleteMnemonic() {
-    delete(StorageKeys.secureWalletMnemonic)
-}
-
-fun SecureStorage.hasMnemonic(): Boolean = contains(StorageKeys.secureWalletMnemonic)
-
-fun SecureStorage.saveNostrPrivateKey(privateKeyHex: String) {
-    saveString(StorageKeys.secureNostrPrivateKey, privateKeyHex)
-}
-
-fun SecureStorage.loadNostrPrivateKey(): String? = loadString(StorageKeys.secureNostrPrivateKey)
-
-fun SecureStorage.deleteNostrPrivateKey() {
-    delete(StorageKeys.secureNostrPrivateKey)
-}
-
-fun SecureStorage.hasNostrPrivateKey(): Boolean = contains(StorageKeys.secureNostrPrivateKey)
-
 object StorageKeys {
     const val walletDataPrefix = "wallet."
     const val walletRestoreIncomplete = "wallet.restoreIncomplete"
-    const val settingsDataPrefix = "settings."
-    const val npcDataPrefix = "npc."
-    const val priceDataPrefix = "price."
 
     const val walletMints = "wallet.mints"
     const val walletRemovedMintUrls = "wallet.removedMintUrls"

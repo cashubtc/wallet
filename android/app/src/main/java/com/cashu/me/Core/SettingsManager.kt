@@ -250,8 +250,6 @@ class SettingsManager internal constructor(
     }
     fun setUseWebsockets(value: Boolean) = update { settingsStore.useWebsockets = value }
     fun setCheckIncomingInvoices(value: Boolean) = update { settingsStore.checkIncomingInvoices = value }
-    // TODO(runtime-parity): Keep this storage-only until Swift wires matching startup processors.
-    fun setCheckPendingOnStartup(value: Boolean) = update { settingsStore.checkPendingOnStartup = value }
     fun setPeriodicallyCheckIncomingInvoices(value: Boolean) = update {
         settingsStore.periodicallyCheckIncomingInvoices = value
     }
@@ -284,10 +282,6 @@ class SettingsManager internal constructor(
     }
     fun setAmountDisplayPrimary(value: String) = update {
         settingsStore.amountDisplayPrimary = AmountDisplayPrimary.fromRaw(value).rawValue
-    }
-    /** Shared Home balance and history-row ordering; payment entry stays independent. */
-    fun setHomeBalancePrimary(value: String) = update {
-        settingsStore.homeBalancePrimary = AmountDisplayPrimary.fromRaw(value).rawValue
     }
     fun setHomeBalanceUnit(unit: String) = update { settingsStore.homeBalanceUnit = unit }
 
@@ -327,16 +321,6 @@ class SettingsManager internal constructor(
 
     fun setNostrMintBackupEnabled(value: Boolean) = update {
         settingsStore.nostrMintBackupEnabled = value
-    }
-
-    fun importP2PKPublicKey(publicKey: String, label: String = "P2PK key") {
-        val normalized = normalizeP2PKForComparison(publicKey)
-        val key = P2PKKeyInfo(
-            id = UUID.randomUUID().toString(),
-            publicKey = normalized,
-            label = label,
-        )
-        persistP2PKMetadata(p2pkStore.keys + key)
     }
 
     fun generateP2PKKey(): P2PKKeyInfo =

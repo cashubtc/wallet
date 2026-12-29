@@ -30,6 +30,23 @@ class SettingsStore(
             "wss://nos.lol",
             "wss://relay.primal.net",
         )
+
+        /** Reset with the wallet. Every other key here is device-scoped. */
+        internal val walletScopedKeys = setOf(
+            StorageKeys.settingsEnablePaymentRequests,
+            StorageKeys.settingsReceivePaymentRequestsAutomatically,
+            StorageKeys.settingsP2PKKeys,
+            StorageKeys.settingsP2PKPendingDeletionIds,
+            StorageKeys.settingsNostrSignerType,
+            StorageKeys.settingsNostrMintBackupEnabled,
+            StorageKeys.cashuRequestsProcessedNip17Ids,
+            StorageKeys.walletNostrMintBackupLastBackupDate,
+            StorageKeys.nwcEnabled,
+            StorageKeys.nwcSelectedMint,
+            StorageKeys.nwcBudgetSats,
+            StorageKeys.onboardingCompleted,
+            StorageKeys.walletRestoreIncomplete,
+        )
     }
 
     private val store = DataStorePreferenceStore(context.applicationContext, storeName)
@@ -49,9 +66,8 @@ class SettingsStore(
         get() = store.string(StorageKeys.settingsBitcoinPriceCurrency) ?: "USD"
         set(value) = store.putString(StorageKeys.settingsBitcoinPriceCurrency, value)
 
-    var checkPendingOnStartup: Boolean
+    val checkPendingOnStartup: Boolean
         get() = store.boolean(StorageKeys.settingsCheckPendingOnStartup, true)
-        set(value) = store.putBoolean(StorageKeys.settingsCheckPendingOnStartup, value)
 
     var checkSentTokens: Boolean
         get() = store.boolean(StorageKeys.settingsCheckSentTokens, true)
@@ -169,9 +185,8 @@ class SettingsStore(
             store.putLong(StorageKeys.nwcBudgetSats, value)
         }
 
-    var p2pkKeys: List<P2PKKeyInfo>
+    val p2pkKeys: List<P2PKKeyInfo>
         get() = loadList(StorageKeys.settingsP2PKKeys, P2PKKeyInfo.serializer())
-        set(value) = saveP2PKKeys(value)
 
     internal fun saveP2PKKeys(
         keys: List<P2PKKeyInfo>,
@@ -283,22 +298,6 @@ class SettingsStore(
     private fun <T> saveList(key: String, serializer: KSerializer<T>, values: List<T>) {
         store.putString(key, json.encodeToString(ListSerializer(serializer), values))
     }
-
-    private val walletScopedKeys = setOf(
-        StorageKeys.settingsEnablePaymentRequests,
-        StorageKeys.settingsReceivePaymentRequestsAutomatically,
-        StorageKeys.settingsP2PKKeys,
-        StorageKeys.settingsP2PKPendingDeletionIds,
-        StorageKeys.settingsNostrSignerType,
-        StorageKeys.settingsNostrMintBackupEnabled,
-        StorageKeys.cashuRequestsProcessedNip17Ids,
-        StorageKeys.walletNostrMintBackupLastBackupDate,
-        StorageKeys.nwcEnabled,
-        StorageKeys.nwcSelectedMint,
-        StorageKeys.nwcBudgetSats,
-        StorageKeys.onboardingCompleted,
-        StorageKeys.walletRestoreIncomplete,
-    )
 }
 
 @Serializable

@@ -3,8 +3,7 @@ package com.cashu.me.Core
 /**
  * Complete BIP-39 English wordlist (2048 words) for per-word mnemonic
  * validation — generated from `ios/CashuWallet/Core/BIP39WordList.swift` so both
- * platforms validate against the identical list. Mirrors the iOS
- * `WalletManager+Backup` helpers (`invalidMnemonicWords`, `normalizeMnemonic`).
+ * platforms validate against the identical list.
  */
 object Bip39WordList {
     private const val JOINED: String =
@@ -193,18 +192,5 @@ object Bip39WordList {
             index++
         }
         return matches
-    }
-
-    /** iOS `normalizeMnemonic`: trim, lowercase, collapse all whitespace runs. */
-    fun normalize(phrase: String): String =
-        phrase.trim().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }.joinToString(" ")
-
-    /**
-     * iOS `invalidMnemonicWords`: indices (into the normalized word sequence)
-     * of entries that are not BIP-39 English words.
-     */
-    fun invalidWordIndices(phrase: String): List<Int> {
-        val entered = normalize(phrase).split(' ').filter { it.isNotBlank() }
-        return entered.withIndex().filter { (_, word) -> word !in words }.map { it.index }
     }
 }

@@ -628,8 +628,9 @@ final class WalletStoreTests: XCTestCase {
         ]
 
         for message in corruptionErrors {
-            XCTAssertTrue(
-                WalletDatabaseRecoveryPolicy.shouldRecover(errorDescription: message),
+            XCTAssertEqual(
+                WalletFailureClassifier.databaseOpenKind(of: WalletError.networkError(message)),
+                .databaseCorrupt,
                 message
             )
         }
@@ -649,8 +650,8 @@ final class WalletStoreTests: XCTestCase {
         ]
 
         for message in nonCorruptionErrors {
-            XCTAssertFalse(
-                WalletDatabaseRecoveryPolicy.shouldRecover(errorDescription: message),
+            XCTAssertNil(
+                WalletFailureClassifier.databaseOpenKind(of: WalletError.networkError(message)),
                 message
             )
         }

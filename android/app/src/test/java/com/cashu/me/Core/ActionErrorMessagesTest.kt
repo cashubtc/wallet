@@ -56,7 +56,7 @@ class ActionErrorMessagesTest {
     fun secureStorageFailureDoesNotExposeInternalDetails() {
         assertEquals(
             "Couldn't access the wallet's secure storage. Restart the app and try again.",
-            com.cashu.me.Core.Wallet.WalletErrorMessages.classifyMessage("Keystore error at internal/path (status: -34018)").text,
+            com.cashu.me.Core.Wallet.WalletErrorMessages.classify(Exception("Keystore error at internal/path (status: -34018)")).text,
         )
     }
 

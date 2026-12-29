@@ -90,9 +90,19 @@ internal class CDKCashuRequestInbox(
         val starting = synchronized(this) { startup }
         starting?.join()
         synchronized(this) { inbox?.stop() }
-        // Drain, rather than cancel, an admitted mint redemption. Its complete
-        // wallet workflow must settle before the database can be replaced.
+        // Drain, rather than cancel, an admitted mint redemption.
         processor.join()
         lifecycle.complete()
+    }
+
+    /**
+     * [stopAndJoin] for a wallet boundary, from inside it. Redemptions are
+     * wallet operations and the boundary has waited for those already, so
+     * there is nothing to drain. A claim that arrived since then waits for the
+     * boundary, and draining it would leave each waiting for the other.
+     */
+    suspend fun cancelAndJoin() {
+        processor.cancel()
+        stopAndJoin()
     }
 }

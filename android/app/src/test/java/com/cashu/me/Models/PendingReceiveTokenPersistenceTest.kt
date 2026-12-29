@@ -18,7 +18,7 @@ class PendingReceiveTokenPersistenceTest {
         val saved = PendingReceiveToken.upsert(listOf(first), second)
         val restored = json.decodeFromString<List<PendingReceiveToken>>(json.encodeToString(saved))
         assertEquals(listOf(first.token, second.token), restored.map { it.token })
-        org.junit.Assert.assertNotEquals(restored[0].id, restored[1].id)
+        org.junit.Assert.assertNotEquals(restored[0].tokenId, restored[1].tokenId)
     }
 
     @Test
@@ -27,7 +27,7 @@ class PendingReceiveTokenPersistenceTest {
         val saved = PendingReceiveToken.upsert(listOf(legacy), legacy.copy(memo = "Updated"))
         assertEquals(1, saved.size)
         assertEquals("Updated", saved.single().memo)
-        assertEquals(PendingReceiveToken.idFor(legacy.token), saved.single().id)
+        assertEquals(PendingReceiveToken.idFor(legacy.token), saved.single().tokenId)
     }
 
     @Test

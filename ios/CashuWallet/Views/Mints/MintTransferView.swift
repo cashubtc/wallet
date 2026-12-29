@@ -33,7 +33,7 @@ struct MintTransferView: View {
 
     @State private var step: Step = .entry
     @State private var route: MintTransferRoute?
-    @State private var amountString = ""
+    @State private var typedAmount = AmountEntry()
     @State private var picking: MintSelectorDirection?
 
     /// The quote pair a Max tap produced. While it is held the amount field
@@ -118,9 +118,7 @@ struct MintTransferView: View {
             .sheet(item: $picking) { direction in
                 mintPicker(for: direction)
             }
-            .onChange(of: entryUnit) { oldUnit, newUnit in
-                amountString = AmountFormatter.entryConverted(raw: amountString, from: oldUnit, to: newUnit)
-            }
+            .keepsAmountEntry($typedAmount, as: amount, exact: maxPlan?.amount)
         }
         .accessibilityIdentifier("mints-transfer-screen")
         // A stray swipe must not hide a transfer while money is moving.
@@ -149,7 +147,7 @@ struct MintTransferView: View {
             openedFromMintURL: openedFromMintURL
         )
         #if DEBUG
-        if let amount = Self.catalogAmount { amountString = amount }
+        if let typed = Self.catalogAmount { typedAmount = amount.withRaw(typed) }
         #endif
     }
 
@@ -169,17 +167,17 @@ struct MintTransferView: View {
 
     // MARK: - Amount
 
-    /// The unit the keypad enters: fiat only when fiat is primary and a price
-    /// is loaded (mirrors `CurrencyAmountDisplay.effectivePrimary`).
-    private var entryUnit: AmountDisplayPrimary {
-        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
+    /// The typed amount at the current price. Only sats move between mints.
+    private var amount: AmountEntry {
+        typedAmount.reexpressed(
+            display: AmountDisplayContext(settings: settings, price: priceService),
+            amount: maxPlan?.amount
+        )
     }
 
     /// A Max amount is the quote's, exactly. Fiat entry is too coarse to carry
     /// it through the keypad string.
-    private var amountSats: UInt64 {
-        maxPlan?.amount ?? AmountFormatter.entrySats(raw: amountString, unit: entryUnit)
-    }
+    private var amountSats: UInt64 { maxPlan?.amount ?? amount.baseUnits }
 
     private var entryState: MintTransferEntry {
         guard let sourceMint, let destinationMint else { return .empty }
@@ -188,11 +186,11 @@ struct MintTransferView: View {
 
     /// Keypad edits arrive through this binding; programmatic fills do not. A
     /// keystroke after Max means the amount is no longer the quoted maximum.
-    private var keypadAmount: Binding<String> {
+    private var keypadAmount: Binding<AmountEntry> {
         Binding(
-            get: { amountString },
+            get: { amount },
             set: { newValue in
-                amountString = newValue
+                typedAmount = newValue
                 dropMaxPlan()
                 entryNotice = nil
             }
@@ -287,7 +285,7 @@ struct MintTransferView: View {
                         .padding(.bottom, 8)
                 }
 
-                NumberPadAmountInput(amountString: keypadAmount, unit: entryUnit)
+                NumberPadAmountInput(entry: keypadAmount)
                     .padding(.horizontal, NumberPadMetrics.gutter)
 
                 Button(action: review) {
@@ -346,10 +344,10 @@ struct MintTransferView: View {
 
     private func amountDisplay(role: CashuTextRole) -> some View {
         CurrencyAmountDisplay(
-            sats: amountSats,
+            entry: amount,
+            amount: amountSats,
             primary: $settings.amountDisplayPrimary,
             role: role,
-            entryRaw: amountString,
             isDimmed: entryState == .overBalance,
             note: amountNote,
             holdsNoteLine: true,
@@ -425,7 +423,7 @@ struct MintTransferView: View {
         isFindingMax = false
         if maxPlan != nil {
             dropMaxPlan()
-            amountString = ""
+            typedAmount.raw = ""
         }
         entryNotice = nil
         // The route's slots morph to their new mints themselves.
@@ -486,9 +484,7 @@ struct MintTransferView: View {
                 // Max then reads "Using Max" until the amount changes, which
                 // says why it came out under the balance.
                 maxPlan = quoted
-                amountString = AmountFormatter.entryConverted(
-                    raw: String(quoted.amount), from: .sats, to: entryUnit
-                )
+                typedAmount = amount.filled(quoted.amount)
             } catch is CancellationError {
                 return
             } catch MintTransferError.nothingToTransfer {
@@ -633,7 +629,7 @@ struct MintTransferView: View {
                     ConfirmCautionFace(message: reviewFailure.message, detail: reviewFailure.detail)
                         .transition(.opacity)
                 } else if let shown {
-                    CurrencyAmountDisplay(sats: shown.amount, primary: $settings.amountDisplayPrimary)
+                    CurrencyAmountDisplay(amount: shown.amount, primary: $settings.amountDisplayPrimary)
                         .transition(.opacity)
                 } else {
                     SpinnerRing()
@@ -887,7 +883,7 @@ struct MintTransferView: View {
         withAnimation(CashuMotion.reflow) {
             plan = nil
             if failed.mode == .max {
-                amountString = ""
+                typedAmount.raw = ""
                 step = .entry
             } else {
                 step = .review

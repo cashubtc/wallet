@@ -6,7 +6,7 @@ struct SendView: View {
     @EnvironmentObject var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
 
-    @State private var amountString = ""
+    @State private var typedAmount = AmountEntry()
     @State private var memo = ""
     @State private var generatedToken: String?
     @State private var generatedTokenMintURL: String?
@@ -189,13 +189,7 @@ struct SendView: View {
                 checkingTask = nil
                 isCheckingClaim = false
             }
-            .onChange(of: entryUnit) { oldUnit, newUnit in
-                // Only the sats↔fiat display flip re-expresses the typed string.
-                // A non-sat mint unit is entered directly and must not be
-                // reinterpreted through the sat price.
-                guard isSatSend else { return }
-                amountString = AmountFormatter.entryConverted(raw: amountString, from: oldUnit, to: newUnit)
-            }
+            .keepsAmountEntry($typedAmount, as: amount)
             .task(id: unitBalanceKey) {
                 await loadUnitBalance()
             }
@@ -230,35 +224,13 @@ struct SendView: View {
             // Flexible cell between mint row and keypad, the amount centered in
             // it (Android InputFace weight spacers). A note takes the
             // conversion line under the amount.
-            Group {
-                if isSatSend {
-                    CurrencyAmountDisplay(
-                        sats: amountSats,
-                        primary: $settings.amountDisplayPrimary,
-                        entryRaw: amountString,
-                        isDimmed: isInsufficientBalance,
-                        note: sendInputNote,
-                        holdsNoteLine: true
-                    )
-                } else {
-                    // A unit with no conversion keeps the line for its notes.
-                    VStack(spacing: AmountPairMetrics.spacing) {
-                        AmountLockup(
-                            parts: AmountParts.parse(sendUnitEntryDisplay),
-                            role: .amountHero,
-                            value: Double(amountBaseUnits),
-                            isDimmed: isInsufficientBalance
-                        )
-                        .animation(CashuMotion.settle, value: isInsufficientBalance)
-                        if let sendInputNote {
-                            AmountNoteLine(note: sendInputNote)
-                                .transition(.asymmetric(insertion: .opacity, removal: .identity))
-                        } else {
-                            AmountNoteLine.placeholder
-                        }
-                    }
-                }
-            }
+            CurrencyAmountDisplay(
+                entry: amount,
+                primary: $settings.amountDisplayPrimary,
+                isDimmed: isInsufficientBalance,
+                note: sendInputNote,
+                holdsNoteLine: true
+            )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(reduceMotion ? CashuMotion.crossFade : CashuMotion.flip, value: sendInputNote)
 
@@ -278,16 +250,8 @@ struct SendView: View {
                     .padding(.bottom, 8)
             }
 
-            // Number pad — sats/fiat display entry, or direct entry in the
-            // active mint unit's own precision (0 decimals for sat, 2 for eur/usd).
-            Group {
-                if isSatSend {
-                    NumberPadAmountInput(amountString: $amountString, unit: entryUnit)
-                } else {
-                    NumberPadAmountInput(amountString: $amountString, decimals: sendUnitDecimals)
-                }
-            }
-            .padding(.horizontal, NumberPadMetrics.gutter)
+            NumberPadAmountInput(entry: Binding(get: { amount }, set: { typedAmount = $0 }))
+                .padding(.horizontal, NumberPadMetrics.gutter)
 
             Button(action: {
                 HapticFeedback.impact(.light)
@@ -336,20 +300,19 @@ struct SendView: View {
         )
     }
 
-    /// The unit the keypad is entering in: fiat only when fiat is primary AND a
-    /// price is loaded, else sats (mirrors `CurrencyAmountDisplay.effectivePrimary`).
-    private var entryUnit: AmountDisplayPrimary {
-        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
+    private var amountDisplay: AmountDisplayContext {
+        AmountDisplayContext(settings: settings, price: priceService)
     }
 
-    /// Satoshis represented by the typed amount, interpreted per `entryUnit`.
-    /// Zero outside sat mode (a non-sat amount has no sat value) — this also
-    /// keeps `displaySendMint`'s balance-minimum from filtering on a garbage
-    /// value while the keypad holds a eur/usd amount.
-    private var amountSats: UInt64 {
-        guard isSatSend else { return 0 }
-        return AmountFormatter.entrySats(raw: amountString, unit: entryUnit)
+    /// The typed amount in the active unit, at the current price.
+    private var amount: AmountEntry {
+        typedAmount.reexpressed(unit: effectiveSendUnit, display: amountDisplay)
     }
+
+    /// Satoshis typed. Zero outside sat mode (a non-sat amount has no sat
+    /// value) — this keeps `displaySendMint`'s balance-minimum from filtering
+    /// on a garbage value while the keypad holds a eur/usd amount.
+    private var amountSats: UInt64 { isSatSend ? amount.baseUnits : 0 }
 
     // MARK: - Active unit
 
@@ -390,15 +353,8 @@ struct SendView: View {
         return (walletManager.balancesByUnit[unit] ?? 0) > 0
     }
 
+    /// Which balance pays: the mint's own, or a unit account's.
     private var isSatSend: Bool { effectiveSendUnit.lowercased() == "sat" }
-    private var sendUnitCurrency: any Currency { CurrencyRegistry.currency(forMintUnit: effectiveSendUnit) }
-    private var sendUnitDecimals: Int { sendUnitCurrency.decimals }
-
-    /// The amount actually created, in the active unit's base units (sats for
-    /// sat; cents for eur/usd; integer for a custom unit).
-    private var amountBaseUnits: UInt64 {
-        isSatSend ? amountSats : AmountFormatter.entryBaseUnits(raw: amountString, decimals: sendUnitDecimals)
-    }
 
     /// The active unit's spendable balance: sat from the cached mint balance,
     /// other units from the async-loaded `selectedUnitBalance`.
@@ -406,20 +362,14 @@ struct SendView: View {
         isSatSend ? (displaySendMint?.balance ?? 0) : (selectedUnitBalance ?? 0)
     }
 
-    /// Big-number display for a non-sat entry, formatted in the active unit.
-    private var sendUnitEntryDisplay: String {
-        CurrencyAmount(value: amountBaseUnits, currency: sendUnitCurrency).formatted()
-    }
-
-    /// The mint-row balance line, in the active unit ("…" while non-sat loads).
     /// One mint means nothing to choose between, so the row drops its chevron
     /// and stops opening a picker that would list a single row.
     private var canChangeMint: Bool { walletManager.mints.count > 1 }
 
+    /// The mint-row balance line, in the active unit ("…" while non-sat loads).
     private var sendBalanceText: String {
-        if isSatSend { return formatBalance(displaySendMint?.balance ?? 0) }
-        guard let bal = selectedUnitBalance else { return "…" }
-        return CurrencyAmount(value: bal, currency: sendUnitCurrency).formatted()
+        if !isSatSend && selectedUnitBalance == nil { return "…" }
+        return formatAmount(effectiveSendBalance, unit: effectiveSendUnit)
     }
 
     /// Re-loads `selectedUnitBalance` whenever the (mint, unit) pair changes.
@@ -431,9 +381,7 @@ struct SendView: View {
         // Selecting the current unit does not restart the balance task. Keep
         // its loaded balance and amount instead of leaving Send disabled.
         guard unit != previousUnit else { return }
-        // The typed amount's meaning changes with the unit — clear it and its
-        // now-stale balance rather than reinterpret the digits.
-        amountString = ""
+        // The typed amount clears itself with the unit; its balance is stale too.
         selectedUnitBalance = nil
         errorMessage = nil
         HapticFeedback.selection()
@@ -456,26 +404,14 @@ struct SendView: View {
         // The gross balance is always sendable: sends don't include fees
         // (TokenService includeFee: false), and a full-balance send matches
         // the proof set exactly — no swap, no fee, also on fee-charging mints.
-        fillAmount(baseUnits: effectiveSendBalance)
-    }
-
-    /// Writes a base-unit amount into the keypad string in the current entry
-    /// mode. Fiat entry is coarser than sats, so the cents round-trip is
-    /// trimmed via `AmountFormatter.maxEntryString` until it fits `baseUnits`.
-    private func fillAmount(baseUnits: UInt64) {
-        if isSatSend {
-            amountString = AmountFormatter.maxEntryString(maxSats: baseUnits, unit: entryUnit)
-        } else {
-            amountString = AmountFormatter.entryString(baseUnits: baseUnits, decimals: sendUnitDecimals)
-        }
+        typedAmount = amount.filledMax(effectiveSendBalance)
     }
 
     private var canSend: Bool {
-        let amount = amountBaseUnits
-        guard amount > 0 else { return false }
+        guard !amount.isZero else { return false }
         guard displaySendMint != nil else { return false }
         if lockWithP2PK && normalizedP2PKPubkeyInput == nil { return false }
-        return amount <= effectiveSendBalance
+        return !amount.exceeds(effectiveSendBalance)
     }
 
     /// Live over-balance while typing — drives amount dimming + the caution notice
@@ -483,8 +419,7 @@ struct SendView: View {
     private var isInsufficientBalance: Bool {
         // Non-sat balances load async; don't flash "insufficient" at 0 while pending.
         if !isSatSend && selectedUnitBalance == nil { return false }
-        let amount = amountBaseUnits
-        return amount > 0 && amount > effectiveSendBalance
+        return amount.exceeds(effectiveSendBalance)
     }
 
     private var availableSendMints: [MintInfo] {
@@ -545,7 +480,6 @@ struct SendView: View {
 
     /// Compact, removable indicator that the token will be P2PK-locked. Tapping
     /// the body reopens the scanner to change the key; the × clears the lock.
-    /// Mirrors `ClipboardPaymentChip`'s visual language.
     private func lockedKeyChip(key: String) -> some View {
         HStack(spacing: 12) {
             Button(action: {
@@ -646,23 +580,12 @@ struct SendView: View {
                             }
                         }
 
-                    // Amount — sats keep the fiat-flip display; a non-sat token
-                    // shows its own unit directly.
-                    if generatedIsSat {
-                        CurrencyAmountDisplay(
-                            sats: generatedAmount,
-                            primary: $settings.amountDisplayPrimary,
-                            role: .amountCompact
-                        )
-                    } else {
-                        AmountLockup(
-                            parts: AmountParts.parse(
-                                CurrencyAmount(value: generatedAmount, currency: generatedUnitCurrency).formatted()
-                            ),
-                            role: .amountCompact,
-                            value: Double(generatedAmount)
-                        )
-                    }
+                    CurrencyAmountDisplay(
+                        amount: generatedAmount,
+                        unit: generatedTokenUnit,
+                        primary: $settings.amountDisplayPrimary,
+                        role: .amountCompact
+                    )
 
                     // Show feedback only while a claim check is active.
                     // No `tokenClaimed` branch: the body swaps to the
@@ -717,11 +640,11 @@ struct SendView: View {
                             detailRow(label: "Fee", value: generatedFeeText)
                         }
                         detailRow(label: "Unit", value: generatedTokenUnit.uppercased())
-                        // Fiat conversion is only meaningful for sats, only when
-                        // the user opted into fiat balances, and only for amounts
-                        // worth at least a cent — matches Android's gating.
-                        if generatedIsSat, settings.showFiatBalance,
-                           let fiatValue = priceService.formatSatsAsFiat(generatedAmount) {
+                        // Only for sats, only when the user opted into fiat
+                        // balances, and only for amounts worth at least a cent.
+                        if let fiatValue = AmountFormatter.fiatText(
+                            amount: generatedAmount, unit: generatedTokenUnit, display: amountDisplay
+                        ) {
                             detailRow(label: "Fiat", value: fiatValue)
                         }
                         if let mintURL = generatedTokenMintURL {
@@ -787,11 +710,8 @@ struct SendView: View {
     }
 
     private var claimedSuccessRows: [PaymentStatusView.DetailRow] {
-        let amountText = generatedIsSat
-            ? AmountFormatter.sats(generatedAmount, useBitcoinSymbol: settings.useBitcoinSymbol)
-            : CurrencyAmount(value: generatedAmount, currency: generatedUnitCurrency).formatted()
         var rows: [PaymentStatusView.DetailRow] = [
-            .init(label: "Amount", isAmount: true, value: amountText),
+            .init(label: "Amount", isAmount: true, value: formatAmount(generatedAmount, unit: generatedTokenUnit)),
         ]
         if tokenFee > 0 {
             rows.append(.init(label: "Fee", value: generatedFeeText))
@@ -807,10 +727,8 @@ struct SendView: View {
 
     // MARK: - Generated-token display helpers
 
-    private var generatedIsSat: Bool { generatedTokenUnit.lowercased() == "sat" }
-    private var generatedUnitCurrency: any Currency { CurrencyRegistry.currency(forMintUnit: generatedTokenUnit) }
     private var generatedFeeText: String {
-        generatedIsSat ? AmountFormatter.sats(tokenFee, useBitcoinSymbol: false) : CurrencyAmount(value: tokenFee, currency: generatedUnitCurrency).formatted()
+        AmountFormatter.mintUnitText(tokenFee, unit: generatedTokenUnit, useBitcoinSymbol: false)
     }
 
     private func detailRow(label: String, value: String) -> some View {
@@ -822,8 +740,8 @@ struct SendView: View {
         .paymentDetailRow()
     }
 
-    private func formatBalance(_ sats: UInt64) -> String {
-        AmountFormatter.sats(sats, useBitcoinSymbol: settings.useBitcoinSymbol)
+    private func formatAmount(_ amount: UInt64, unit: String) -> String {
+        AmountFormatter.mintUnitText(amount, unit: unit, useBitcoinSymbol: settings.useBitcoinSymbol)
     }
 
     private func presentError(_ message: String, severity: ErrorSeverity = .error) {
@@ -831,14 +749,10 @@ struct SendView: View {
         errorSeverity = severity
     }
 
-    private func extractMintHost(_ url: String) -> String {
-        URL(string: url)?.host ?? url
-    }
-
     // MARK: - Actions
 
     private func generateToken() {
-        let amount = amountBaseUnits
+        let amount = amount.baseUnits
         guard amount > 0 else { return }
         guard let mint = displaySendMint else {
             presentError("No mint available.")
@@ -1108,12 +1022,15 @@ enum SendPaymentCopy {
 /// large amount sheet appears, matching the native Send Ecash handoff.
 enum SendAmountDestination: Equatable {
     case melt(request: String, mode: MeltMode, decoded: PaymentRequestDecodeResult)
-    case cashuRequest(CashuPaymentRequestSummary)
+    /// `fromScan` changes only the chrome (Android `LockedRail.Creq` parity):
+    /// a request scanned from home names itself in the title and has no "To"
+    /// row, since nobody typed a recipient to show or edit.
+    case cashuRequest(CashuPaymentRequestSummary, fromScan: Bool = false)
 
     var rawInput: String {
         switch self {
         case .melt(let request, _, _): request
-        case .cashuRequest(let summary): summary.encoded
+        case .cashuRequest(let summary, _): summary.encoded
         }
     }
 
@@ -1128,7 +1045,7 @@ enum SendAmountDestination: Equatable {
             case .bolt11(let amount, _), .bolt12(let amount, _): return amount != nil
             default: return false
             }
-        case .cashuRequest(let summary):
+        case .cashuRequest(let summary, _):
             return summary.amount != nil
         }
     }
@@ -1196,7 +1113,7 @@ struct UnifiedSendView: View {
     @State private var locked: SendAmountDestination?
 
     // Amount + melt quote
-    @State private var amountString = ""
+    @State private var typedAmount = AmountEntry()
     @State private var meltQuote: MeltQuoteInfo?
     @State private var cachedMaxMeltQuote: CachedMaxMeltQuote?
     @State private var meltQuoteTask: Task<Void, Never>?
@@ -1209,12 +1126,12 @@ struct UnifiedSendView: View {
     /// An asynchronously accepted melt is still processing after the sheet returns.
     private var meltSettlementPending: Bool { meltResult?.settlement == .pending }
 
-    // Cashu-request live fee (ported from CashuPaymentRequestPayView)
+    // Cashu-request live fee
     @State private var feeState: FeeState = .idle
     @State private var feePpkByMint: [String: UInt64] = [:]
     @State private var feeTask: Task<Void, Never>?
 
-    // Cashu-request "add mint & pay" recovery (mirrors CashuPaymentRequestPayView)
+    // Cashu-request "add mint & pay" recovery
     @State private var selectedAddMintURL: String?
     @State private var addMintChooserPresented = false
     @State private var topUpContext: TopUpContext?
@@ -1224,6 +1141,13 @@ struct UnifiedSendView: View {
     /// The fee of the transfer that funded the target mint, for the receipt.
     /// Nil unless this attempt funded a mint first.
     @State private var fundingFee: CashuRequestFundingFee?
+    /// The mint the last attempt paid from, for its receipt only: balances move
+    /// with the payment, and the recommendation with them. Nil when the attempt
+    /// was still to add its mint.
+    @State private var creqPayingMint: MintInfo?
+    /// What the last attempt paid, fixed at the tap: a typed fiat amount is
+    /// worth other sats at the next price, and the receipt must not follow it.
+    @State private var creqPaidAmount: UInt64?
 
     // Flow control
     @State private var sendRecovery: PendingSendRecovery?
@@ -1318,9 +1242,20 @@ struct UnifiedSendView: View {
         }
     }
 
+    /// Whether the routed sheet has its X or back arrow. A failed Cashu Request
+    /// and pending ecash keep the X, since neither is sure to offer Done.
+    private var showsRoutedLeadingControl: Bool {
+        statusPhase == nil || sendRecovery != nil || (step == .failed && currentCreq != nil)
+    }
+
     /// Secondary line under an insufficient-balance notice: what's actually here.
     private var meltInsufficientDetail: String? {
-        guard let mint = activeMeltMint else { return nil }
+        // After Try Again the notice is still about the mint that fell short,
+        // even when the request can now be paid from another.
+        let shortMint = currentCreq == nil ? nil : creqPayingMint.flatMap { paying in
+            walletManager.mints.first { $0.id == paying.id }
+        }
+        guard let mint = shortMint ?? currentAmountMint else { return nil }
         return "You have \(AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol)) in \(mint.name)."
     }
 
@@ -1463,7 +1398,7 @@ struct UnifiedSendView: View {
                 // content below it changes. (It used to be re-rendered inside
                 // confirm's header, which read as the row escaping upward and
                 // reappearing lower down.)
-                if let locked, step == .amount || step == .confirm, statusPhase == nil, !isLoadingMeltQuote {
+                if let locked, !isScannedCreq, step == .amount || step == .confirm, statusPhase == nil, !isLoadingMeltQuote {
                     toRow(locked)
                         .padding(.horizontal)
                         .padding(.top, 8)
@@ -1540,7 +1475,7 @@ struct UnifiedSendView: View {
             .animation(CashuMotion.reflow, value: step)
             .animation(CashuMotion.reflow, value: locked != nil)
             .animation(CashuMotion.reflow, value: amountlessMeltBlock)
-            .navigationTitle(connectMintRoute?.navigationTitle ?? "Send")
+            .navigationTitle(connectMintRoute?.navigationTitle ?? (isScannedCreq ? "Pay Cashu Request" : "Send"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if connectMintRoute != nil {
@@ -1551,7 +1486,7 @@ struct UnifiedSendView: View {
                             }
                         }
                     }
-                } else if routedPresentation, statusPhase == nil {
+                } else if routedPresentation, showsRoutedLeadingControl {
                     // Receive-modal chrome: X abandons to the wallet; confirm
                     // reached from the amount step gets a back arrow instead.
                     // The status faces drop the leading control — Done owns
@@ -1594,16 +1529,24 @@ struct UnifiedSendView: View {
                 cachedMaxMeltQuote = nil
                 maxFeedback = nil
                 if step == .amount { errorMessage = nil }
+                repriceCreq()
             }
-            .onChange(of: step) { _, _ in
+            .onChange(of: paymentAmountForCreq) { _, _ in repriceCreq() }
+            // A mint that was still settling can now pay: its fee has no
+            // estimate yet, since the mint could not cover the amount before.
+            .onChange(of: needsAcquire) { _, _ in repriceCreq() }
+            .onChange(of: step) { oldStep, newStep in
                 cancelMax()
                 maxFeedback = nil
+                // Back from a payment: the mint may have been added, or the
+                // balances moved, while the fee was held for the receipt.
+                if newStep == .confirm, oldStep != .amount { repriceCreq() }
             }
-            .onChange(of: entryUnit) { oldUnit, newUnit in
+            .keepsAmountEntry($typedAmount, as: amount)
+            .onChange(of: amount.primary) {
                 cancelMax()
                 maxFeedback = nil
                 errorMessage = nil
-                amountString = AmountFormatter.entryConverted(raw: amountString, from: oldUnit, to: newUnit)
             }
             .onAppear {
                 // Confirm-first open (destination carries its amount): the
@@ -1661,8 +1604,9 @@ struct UnifiedSendView: View {
         // The routed payment sheet wears the Receive convention: the X is the
         // dismiss affordance, so no grabber competes with it.
         .presentationDragIndicator(routedPresentation ? .hidden : .visible)
-        // A stray swipe must not tear down the flow while the melt is executing.
-        .interactiveDismissDisabled(step == .sending)
+        // A stray swipe must not tear down the flow while the melt is executing,
+        // or while pending ecash is being checked or reclaimed.
+        .interactiveDismissDisabled(step == .sending || (sendRecovery != nil && isWorking))
         .walletSheetSurface(fillsScreen: !prefersCompactSheet)
     }
 
@@ -1848,7 +1792,7 @@ struct UnifiedSendView: View {
         switch locked {
         case .melt(let request, _, let decoded):
             return PaymentRequestDecoder.displayRequest(request, result: decoded)
-        case .cashuRequest(let summary):
+        case .cashuRequest(let summary, _):
             // Mirror the Lightning row: show the opaque request string, truncated. The
             // memo still surfaces in the confirm's dedicated Memo detail row.
             return PaymentRequestDecoder.middleTruncated(summary.encoded)
@@ -1998,9 +1942,8 @@ struct UnifiedSendView: View {
 
                     // A note takes the conversion line under the amount.
                     CurrencyAmountDisplay(
-                        sats: amountSats,
+                        entry: amount,
                         primary: $settings.amountDisplayPrimary,
-                        entryRaw: amountString,
                         isDimmed: amountExceedsMintBalance,
                         note: amountStepNote,
                         holdsNoteLine: true
@@ -2009,24 +1952,30 @@ struct UnifiedSendView: View {
 
                     Spacer(minLength: 0)
 
+                    if let creq = currentCreq, creq.isSatUnit {
+                        creqAmountEntryRows(creq)
+                            .padding(.horizontal, NumberPadMetrics.gutter)
+                            .padding(.bottom, 8)
+                    }
+
                     // Keep the source selector in the same pre-keypad slot as Receive.
-                    if let mint = currentAmountMint {
+                    if let mint = currentAmountMint, !creqUnitUnsupported {
                         amountMintRow(mint)
                             // Aligned to the number pad below, not the CTA.
                             .padding(.horizontal, NumberPadMetrics.gutter)
                             .padding(.bottom, 8)
                     }
 
-                    NumberPadAmountInput(amountString: Binding(
-                        get: { amountString },
+                    NumberPadAmountInput(entry: Binding(
+                        get: { amount },
                         set: { value in
                             cancelMax()
                             cachedMaxMeltQuote = nil
                             errorMessage = nil
                             maxFeedback = nil
-                            amountString = value
+                            typedAmount = value
                         }
-                    ), unit: entryUnit)
+                    ))
                         .padding(.horizontal, NumberPadMetrics.gutter)
 
                     Button(action: continueFromAmount) {
@@ -2035,7 +1984,7 @@ struct UnifiedSendView: View {
                     // Quiet tonal fill, matching Android's gray keypad CTA —
                     // the white ink stays reserved for the pay-confirm commit.
                     .flatSheetSecondaryButton()
-                    .disabled(amountSats == 0 || amountExceedsMintBalance || isFindingMax)
+                    .disabled(amountSats == 0 || amountExceedsMintBalance || isFindingMax || creqUnitUnsupported)
                     // Confirm's Pay and Change Amount take this spot, so
                     // each arriving button waits out the swap.
                     .settlesBeforeTaps()
@@ -2088,7 +2037,7 @@ struct UnifiedSendView: View {
         errorMessage = nil
         maxFeedback = nil
         isFindingMax = true
-        let entryBeforeMax = amountString
+        let entryBeforeMax = amount.raw
         maxTask = Task { @MainActor in
             defer { if !Task.isCancelled { isFindingMax = false } }
             do {
@@ -2105,7 +2054,7 @@ struct UnifiedSendView: View {
                     }
                 }
                 // Typing or leaving the keypad meanwhile wins over a late result.
-                guard !Task.isCancelled, step == .amount, amountString == entryBeforeMax,
+                guard !Task.isCancelled, step == .amount, amount.raw == entryBeforeMax,
                       currentAmountMint?.id == mint.id else { return }
                 if let payable {
                     fillAmount(sats: payable.amount)
@@ -2122,7 +2071,7 @@ struct UnifiedSendView: View {
                     presentError("This mint's balance can't cover the network fee for this payment." + (canChangeMint ? " Choose another mint." : ""), severity: .caution)
                 }
             } catch {
-                guard !Task.isCancelled, step == .amount, amountString == entryBeforeMax,
+                guard !Task.isCancelled, step == .amount, amount.raw == entryBeforeMax,
                       currentAmountMint?.id == mint.id else { return }
                 presentError(from: error)
             }
@@ -2136,11 +2085,11 @@ struct UnifiedSendView: View {
     }
 
     private func fillAmount(sats: UInt64) {
-        amountString = AmountFormatter.maxEntryString(maxSats: sats, unit: entryUnit)
+        typedAmount = amount.filledMax(sats)
     }
 
     private func continueFromAmount() {
-        guard amountSats > 0, !amountExceedsMintBalance, !isFindingMax else { return }
+        guard amountSats > 0, !amountExceedsMintBalance, !isFindingMax, !creqUnitUnsupported else { return }
         maxTask?.cancel()
         isFindingMax = false
         HapticFeedback.selection()
@@ -2154,32 +2103,28 @@ struct UnifiedSendView: View {
                 fetchMeltQuote(allowCachedMaxQuote: true)
             }
         case .cashuRequest:
-            withAnimation(CashuMotion.reflow) {
-                step = .confirm
-                recomputeFee()
-            }
+            // The fee is already live: the keypad priced it as it was typed.
+            withAnimation(CashuMotion.reflow) { step = .confirm }
         case nil:
             break
         }
     }
 
-    /// Confirm's back arrow. The quote/fee preflight belongs to the confirm
-    /// face, so it is dropped on the way out — Continue re-runs it against
-    /// whatever amount the user settles on.
+    /// Confirm's back arrow. The melt quote belongs to the confirm face, so it
+    /// is dropped on the way out — Continue re-runs it against whatever amount
+    /// the user settles on. A Cashu Request's fee stays: the keypad shows it.
     private func backToAmount() {
         HapticFeedback.selection()
-        feeTask?.cancel()
         // Everything this tap changes rides in the one animation: a change made
         // outside it in the same update turns the cross-fade into a cut. The
-        // error goes now, since the amount screen says it too; the quote and
-        // fee are cleared once the confirm face has faded out as it was.
+        // error goes now, since the amount screen says it too; the quote is
+        // cleared once the confirm face has faded out as it was.
         withAnimation(CashuMotion.reflow) {
             cancelMeltQuote()
             errorMessage = nil
             step = .amount
         } completion: {
             guard step == .amount else { return }
-            feeState = .idle
             meltQuote = nil
         }
     }
@@ -2194,6 +2139,9 @@ struct UnifiedSendView: View {
     }
 
     private var amountStepNote: AmountNote? {
+        if creqUnitUnsupported {
+            return AmountNote(text: SendPaymentCopy.unsupportedCashuRequestUnit, severity: .caution)
+        }
         if amountExceedsMintBalance {
             // The mint row states the available balance, so repeating it
             // here would add visual noise.
@@ -2254,7 +2202,7 @@ struct UnifiedSendView: View {
         switch locked {
         case .melt:
             meltConfirmBody
-        case .cashuRequest(let summary):
+        case .cashuRequest(let summary, _):
             creqConfirmBody(summary)
         case nil:
             EmptyView()
@@ -2294,7 +2242,7 @@ struct UnifiedSendView: View {
                         )
                         .transition(.opacity)
                     } else if let quote = meltQuote {
-                        CurrencyAmountDisplay(sats: quote.amount, primary: $settings.amountDisplayPrimary)
+                        CurrencyAmountDisplay(amount: quote.amount, primary: $settings.amountDisplayPrimary)
                             .transition(.opacity)
                     } else if let errorMessage {
                         ConfirmCautionFace(
@@ -2525,12 +2473,12 @@ struct UnifiedSendView: View {
                     value: AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol)
                 ))
             }
-        case .cashuRequest(let creq):
-            // Fixed slot order (matches CashuPaymentRequestPayView) so a late-resolving
+        case .cashuRequest(let creq, _):
+            // Fixed slot order so a late-resolving
             // value (the mint in the acquire path) fills its reserved slot in place
             // instead of inserting mid-list and shoving the rows below down. A
             // payment that cost nothing has no Fees row.
-            let amount = paidTopUp?.amount ?? paymentAmountForCreq
+            let amount = paidTopUp?.amount ?? creqPaidAmount
             rows.append(.init(
                 label: "Amount",
                 isAmount: true,
@@ -2773,10 +2721,6 @@ struct UnifiedSendView: View {
             ?? (walletManager.activeMint?.url == quote.mintUrl ? walletManager.activeMint : nil)
     }
 
-    private func mintDisplayName(for quote: MeltQuoteInfo) -> String {
-        mintInfo(for: quote)?.name ?? URL(string: quote.mintUrl)?.host ?? quote.mintUrl
-    }
-
     private func hasSufficientBalance(for quote: MeltQuoteInfo) -> Bool {
         guard let balance = mintInfo(for: quote)?.balance else { return true }
         return balance >= quote.totalAmount
@@ -2784,11 +2728,13 @@ struct UnifiedSendView: View {
 
     // MARK: Shared amount-entry helpers
 
-    private var entryUnit: AmountDisplayPrimary {
-        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
+    /// The typed amount at the current price. Always sats: a mint's own unit
+    /// can't pay an invoice, an address or a Cashu Request.
+    private var amount: AmountEntry {
+        typedAmount.reexpressed(display: AmountDisplayContext(settings: settings, price: priceService))
     }
 
-    private var amountSats: UInt64 { AmountFormatter.entrySats(raw: amountString, unit: entryUnit) }
+    private var amountSats: UInt64 { amount.baseUnits }
 
     private var currentAmountMint: MintInfo? {
         switch locked {
@@ -2825,7 +2771,6 @@ struct UnifiedSendView: View {
                 onSelect: { mint in
                     selectedMint = mint
                     errorMessage = nil
-                    recomputeFee()
                 }
             )
             .environmentObject(walletManager)
@@ -2834,11 +2779,23 @@ struct UnifiedSendView: View {
         }
     }
 
-    // MARK: Cashu-request confirm (ported from CashuPaymentRequestPayView)
+    // MARK: Cashu-request confirm
 
     private var currentCreq: CashuPaymentRequestSummary? {
-        if case .cashuRequest(let summary) = locked { return summary }
+        if case .cashuRequest(let summary, _) = locked { return summary }
         return nil
+    }
+
+    /// A request scanned from home (`SendAmountDestination.cashuRequest`).
+    private var isScannedCreq: Bool {
+        if case .cashuRequest(_, fromScan: true) = locked { return true }
+        return false
+    }
+
+    /// A Cashu Request in a unit this wallet can't pay: nothing about it is in
+    /// sats, so it shows no sat amount, mint or fee, only why it can't be paid.
+    private var creqUnitUnsupported: Bool {
+        currentCreq.map { !$0.isSatUnit } ?? false
     }
 
     private func creqConfirmBody(_ creq: CashuPaymentRequestSummary) -> some View {
@@ -2846,11 +2803,15 @@ struct UnifiedSendView: View {
         // processing / success screens.
         PayFlowScaffold {
             VStack(spacing: 8) {
-                CurrencyAmountDisplay(
-                    sats: paymentAmountForCreq ?? 0,
-                    primary: $settings.amountDisplayPrimary
-                )
-                confirmMintSelector(mint: creqTopMint(creq))
+                if creq.isSatUnit {
+                    CurrencyAmountDisplay(
+                        amount: paymentAmountForCreq ?? 0,
+                        primary: $settings.amountDisplayPrimary
+                    )
+                    confirmMintSelector(mint: creqTopMint(creq))
+                } else {
+                    creqForeignAmount(creq)
+                }
             }
         } details: {
             VStack(spacing: 0) {
@@ -2899,6 +2860,22 @@ struct UnifiedSendView: View {
         }
     }
 
+    /// The amount in the request's own unit, never read out as sats.
+    private func creqForeignAmount(_ creq: CashuPaymentRequestSummary) -> some View {
+        VStack(spacing: 6) {
+            if let amount = creq.amount {
+                Text(AmountFormatter.grouped(amount))
+                    .cashuAmount(.amountHero, value: Double(amount))
+            }
+            if let unit = creq.unit {
+                Text(unit)
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func payCreq() {
         // One payment at a time: a fast second tap before redraw must not start
         // a second Cashu Request payment over the first.
@@ -2914,11 +2891,14 @@ struct UnifiedSendView: View {
             return
         }
 
-        guard let creq = currentCreq, creqCanPay, let mint = selectedPaymentMint else { return }
+        guard let creq = currentCreq, creqCanPay, let mint = selectedPaymentMint,
+              let amount = paymentAmountForCreq else { return }
         activeRouteExplanation = creqRouteExplanation
         HapticFeedback.impact(.medium)
         errorMessage = nil
         withAnimation(CashuMotion.reflow) {
+            creqPayingMint = mint
+            creqPaidAmount = amount
             fundingFee = nil
             step = .sending
         }
@@ -2926,7 +2906,7 @@ struct UnifiedSendView: View {
             do {
                 try await walletManager.payCashuPaymentRequest(
                     encoded: creq.encoded,
-                    customAmountSats: creq.amount == nil ? paymentAmountForCreq : nil,
+                    customAmountSats: creq.amount == nil ? amount : nil,
                     preferredMintURL: mint.url
                 )
                 withAnimation(CashuMotion.reflow) { step = .sent }
@@ -2969,6 +2949,8 @@ struct UnifiedSendView: View {
         HapticFeedback.impact(.medium)
         errorMessage = nil
         withAnimation(CashuMotion.reflow) {
+            creqPayingMint = selectedPaymentMint
+            creqPaidAmount = amount
             fundingFee = .awaiting
             step = .sending
         }
@@ -3124,6 +3106,17 @@ struct UnifiedSendView: View {
 
     // creq fee
 
+    /// The mint or amount changed, so the fee did too. A payment under way,
+    /// done or failed keeps the fee it was confirmed with, and the compact
+    /// input only hands the request on.
+    private func repriceCreq() {
+        guard currentCreq != nil else { return }
+        switch step {
+        case .amount, .confirm: recomputeFee()
+        case .input, .sending, .sent, .failed: break
+        }
+    }
+
     private func recomputeFee() {
         feeTask?.cancel()
         guard let creq = currentCreq, creq.isSatUnit,
@@ -3164,7 +3157,7 @@ struct UnifiedSendView: View {
         if let paidTopUp {
             return .init(label: "Mint", value: paidTopUp.mintName(in: walletManager.mints))
         }
-        if let mint = selectedPaymentMint {
+        if let mint = creqPayingMint ?? selectedPaymentMint {
             return .init(label: "Mint", value: mint.name)
         }
         if let host = acquireTargetName {
@@ -3334,11 +3327,38 @@ struct UnifiedSendView: View {
     }
 
     private var creqFeesRow: some View {
-        PaymentDetailPair(label: "Fees") {
+        creqFeeRow(label: "Fees")
+    }
+
+    private func creqFeeRow(label: String) -> some View {
+        PaymentDetailPair(label: label) {
             creqFeeValueText
         }
         .paymentDetailRow()
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(creqFeeAccessibilityValue)
+    }
+
+    /// Bare rows over the keypad: the fee as it is typed, and the mint the
+    /// request asks for while the wallet holds none it accepts (a held one has
+    /// the selector below). The fee holds its row while the estimate loads, so
+    /// neither the selector nor the keypad jumps.
+    @ViewBuilder
+    private func creqAmountEntryRows(_ creq: CashuPaymentRequestSummary) -> some View {
+        VStack(spacing: 0) {
+            if selectedPaymentMint == nil {
+                let hosts = creq.mints.map(extractMintHost)
+                if hosts.isEmpty {
+                    creqActionableMintRow(host: "Any mint", subtitle: "Add a mint to pay")
+                } else if hosts.count == 1 {
+                    creqActionableMintRow(host: hosts[0], subtitle: "Not in your wallet")
+                } else {
+                    creqActionableMintRow(host: "Multiple mints", subtitle: "You hold none of these")
+                }
+            }
+            creqFeeRow(label: "Estimated fee")
+        }
     }
 
     @ViewBuilder
@@ -3359,9 +3379,21 @@ struct UnifiedSendView: View {
             case .loading:
                 ProgressView().controlSize(.mini)
             case .free:
-                // No row (`creqShowsFeesRow`).
-                EmptyView()
+                // Only over the keypad; confirm has no row (`creqShowsFeesRow`).
+                Text("No fee").fontWeight(.regular)
             }
+        }
+    }
+
+    private var creqFeeAccessibilityValue: String {
+        if needsAcquire { return "Network fee" }
+        switch feeState {
+        case .idle: return "Not yet calculated"
+        case .loading: return "Calculating"
+        case .free: return "No fee"
+        case .amount(let fee):
+            return AmountFormatter.sats(fee, useBitcoinSymbol: settings.useBitcoinSymbol)
+        case .unavailable: return "Unavailable"
         }
     }
 
@@ -3448,15 +3480,6 @@ struct UnifiedSendView: View {
 enum MeltMode: String, CaseIterable {
     case lightning
     case onchain
-
-    var displayName: String {
-        switch self {
-        case .lightning:
-            return "Lightning"
-        case .onchain:
-            return "On-chain"
-        }
-    }
 }
 
 // MARK: - Mint Selector Sheet (for Send/Receive flows)

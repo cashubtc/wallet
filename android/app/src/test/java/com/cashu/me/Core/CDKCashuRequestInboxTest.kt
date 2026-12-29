@@ -2,6 +2,7 @@ package com.cashu.me.Core
 
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -52,6 +53,38 @@ class CDKCashuRequestInboxTest {
             finish.complete(Unit)
             draining.await()
             assertTrue(inbox.stops.get() > 0)
+        }
+    }
+
+    /** A claim that arrives while the wallet is being replaced waits for that; the two must not wait for each other. */
+    @Test
+    fun walletBoundaryDoesNotWaitForAClaimItHoldsBack() = runBlocking {
+        withTimeout(5_000) {
+            val gate = WalletOperationGate()
+            val inbox = Inbox()
+            val arrived = CompletableDeferred<Unit>()
+            val claims = AtomicInteger()
+            val adapter = CDKCashuRequestInbox({ inbox }, { error("unexpected failure") }) {
+                arrived.complete(Unit)
+                gate.enter()
+                claims.incrementAndGet()
+                gate.leave()
+            }
+            adapter.start()
+            val callback = inbox.listening.await()
+            inbox.releaseStart.complete(Unit)
+
+            gate.enter() // a payment is still running
+            val boundary = async(start = CoroutineStart.UNDISPATCHED) {
+                gate.whileIdle { adapter.cancelAndJoin() }
+            }
+            callback.onEvent(event())
+            arrived.await()
+            gate.leave()
+
+            boundary.await()
+            assertEquals("It belonged to the wallet that is gone.", 0, claims.get())
+            gate.whileIdle { }
         }
     }
 

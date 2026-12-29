@@ -8,8 +8,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
+import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.Core.AmountEntry
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.PaymentMethodKind
 import com.cashu.me.ui.components.SheetHeader
@@ -41,24 +42,22 @@ private fun ReceiveTypographyPreview(fiat: Boolean = false) {
             Column(Modifier.fillMaxSize()) {
                 SheetHeader(title = "Receive")
                 InputFace(
-                    amount = if (fiat) "21" else "30497",
+                    amount = AmountEntry(
+                        raw = if (fiat) "21" else "30497",
+                        display = AmountDisplayContext(
+                            preferredPrimary = if (fiat) AmountDisplayPrimary.Fiat else AmountDisplayPrimary.Sats,
+                            useBitcoinSymbol = true,
+                            btcPrice = 68859.23,
+                            currencyCode = "EUR",
+                        ),
+                    ),
                     onAmountChange = {},
                     selectedMethod = PaymentMethodKind.Bolt11,
                     creating = false,
                     mint = MintInfo(url = "https://mint.example", name = "Example mint"),
                     mintBalanceText = "₿74,403",
                     onPickMint = {},
-                    isSatUnit = true,
-                    unit = "sat",
-                    amountSats = 30497,
-                    entryPrimary = if (fiat) AmountDisplayPrimary.Fiat else AmountDisplayPrimary.Sats,
                     onFlipEntryPrimary = {},
-                    btcPrice = 68859.23,
-                    fiatCurrencyCode = "EUR",
-                    useBitcoinSymbol = true,
-                    formatter = AmountFormatter(),
-                    decimals = if (fiat) 2 else 0,
-                    amountValid = true,
                     errorText = null,
                     onCreate = {},
                 )

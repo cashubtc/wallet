@@ -25,7 +25,6 @@ data class PendingReceiveToken(
     val processedId: String? = null,
     val memo: String? = null,
 ) {
-    val id: String get() = tokenId
     val isCashuRequestPayment: Boolean get() = cashuRequestId != null || processedId != null
 
     companion object {

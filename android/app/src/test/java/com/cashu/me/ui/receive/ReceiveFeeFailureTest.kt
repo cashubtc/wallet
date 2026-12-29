@@ -18,8 +18,9 @@ class ReceiveFeeFailureTest {
         assertNull(failed.fee)
         assertFalse(failed.canClaim)
         assertEquals(ReceiveFeeFailure.MintUnavailable, failed.feeFailure)
-        assertEquals("cashu-token", pendingReceiveTokenFrom(failed).token)
-        assertEquals(2900L, pendingReceiveTokenFrom(failed).amount)
+        val saved = pendingReceiveTokenFrom(failed.token, failed.info)
+        assertEquals("cashu-token", saved.token)
+        assertEquals(2900L, saved.amount)
 
         val retried = loadTokenReview("cashu-token", info, P2PKLockState.Unlocked) { ReceiveTokenPreview(info, 2L) }
         assertEquals(2L, retried.fee)

@@ -37,14 +37,4 @@ enum MintTransferEligibility {
         mint.bolt11Sat?.canMint
             ?? (mint.supportedMintMethods.contains(.bolt11) && mint.mintUnits.contains("sat"))
     }
-
-    /// Amounts both mints advertise they accept: the destination's mint limits
-    /// intersected with the source's melt limits. Nil when they do not overlap.
-    /// Advisory only — limits may have changed since the last fetch, and the
-    /// mint is the final judge.
-    static func amountRange(source: MintInfo, destination: MintInfo) -> ClosedRange<UInt64>? {
-        let lower = max(destination.bolt11Sat?.mintMin ?? 1, source.bolt11Sat?.meltMin ?? 1, 1)
-        let upper = min(destination.bolt11Sat?.mintMax ?? .max, source.bolt11Sat?.meltMax ?? .max)
-        return lower <= upper ? lower...upper : nil
-    }
 }

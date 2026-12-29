@@ -8,15 +8,19 @@ import SQLite3
 final class WalletAuditRegressionTests: XCTestCase {
     func testRestoreIgnoresOtherMintsButPreservesSameMintReservations() {
         let mint = "https://mint.example"
-        let otherSend = #"{"kind":"send","mint_url":"https://other.example"}"#
-        let issue = #"{"kind":"mint","mint_url":"https://mint.example"}"#
-        XCTAssertTrue(MintRestoreSafety.allows(sagas: [otherSend, issue], mintURL: mint, hasProtectedProofs: false))
-        for kind in ["send", "melt", "swap", "receive", "unknown"] {
-            let saga = "{\"kind\":\"\(kind)\",\"mint_url\":\"https://MINT.example/\"}"
-            XCTAssertFalse(MintRestoreSafety.allows(sagas: [saga], mintURL: mint, hasProtectedProofs: false))
+        func saga(_ kind: String, mint: String) -> String {
+            #"{"id":"\#(kind)","kind":"\#(kind)","mint_url":"\#(mint)","unit":"sat"}"#
         }
-        XCTAssertFalse(MintRestoreSafety.allows(sagas: [issue], mintURL: mint, hasProtectedProofs: true))
-        XCTAssertFalse(MintRestoreSafety.allows(sagas: ["invalid"], mintURL: mint, hasProtectedProofs: false))
+        let issue = saga("mint", mint: mint)
+        let otherSend = saga("send", mint: "https://other.example")
+        XCTAssertNil(MintRestoreSafety.blocker(sagas: [otherSend, issue], proofs: [], mintURL: mint))
+        for kind in ["send", "melt", "swap", "receive", "unknown"] {
+            let own = saga(kind, mint: "https://MINT.example/")
+            XCTAssertNotNil(MintRestoreSafety.blocker(sagas: [own], proofs: [], mintURL: mint), kind)
+        }
+        let reserved = MintRestoreSafety.ProofSnapshot(mintURL: mint, state: .reserved, usedByOperation: nil)
+        XCTAssertNotNil(MintRestoreSafety.blocker(sagas: [issue], proofs: [reserved], mintURL: mint))
+        XCTAssertNotNil(MintRestoreSafety.blocker(sagas: ["invalid"], proofs: [], mintURL: mint))
     }
 
     private enum Failure: Error { case offline }
@@ -88,9 +92,61 @@ final class WalletAuditRegressionTests: XCTestCase {
         XCTAssertEqual(afterCounter, beforeCounter)
         // Finish the isolated fixture explicitly so no staged journal leaks into
         // the other tests; there was no previous wallet to discard.
-        let completed = await manager.completeRestore()
-        XCTAssertTrue(completed)
+        try await manager.completeRestore()
         try await manager.deleteWallet()
+    }
+
+    /// Onboarding is the only place a failed launch can be explained, so the
+    /// reason must reach it and must go away once a retry succeeds.
+    func testStartupFailureIsPublishedUntilARetrySucceeds() async throws {
+        let manager = WalletManager()
+        try plantUnreadableReplacementJournal(manager.keychainService)
+        defer { try? manager.keychainService.deleteSecret(forKey: DurableWalletReplacement.key) }
+
+        await manager.initialize()
+
+        XCTAssertFalse(try XCTUnwrap(manager.startupFailureMessage).isEmpty)
+        XCTAssertTrue(manager.isInitialized)
+        XCTAssertFalse(manager.isRuntimeReady)
+        XCTAssertTrue(manager.needsOnboarding)
+
+        try manager.keychainService.deleteSecret(forKey: DurableWalletReplacement.key)
+        // There is no seed, so address setup itself still fails after the
+        // wallet has started.
+        try? await manager.retryLightningAddressSetup()
+
+        XCTAssertTrue(manager.isRuntimeReady)
+        XCTAssertNil(manager.startupFailureMessage)
+    }
+
+    func testUnfinishedRestoreThrowsAndStaysInOnboarding() async throws {
+        let manager = WalletManager()
+        try plantUnreadableReplacementJournal(manager.keychainService)
+        defer { try? manager.keychainService.deleteSecret(forKey: DurableWalletReplacement.key) }
+        manager.needsOnboarding = true
+        manager.startupFailureMessage = "Earlier startup failure"
+
+        do {
+            try await manager.completeRestore()
+            XCTFail("A journal that cannot be read must not finish the restore")
+        } catch {
+            XCTAssertEqual(
+                error.userFacingWalletMessage,
+                "Couldn't finish restore. Your recovered wallet is still available. Try again."
+            )
+        }
+
+        XCTAssertTrue(manager.needsOnboarding)
+        XCTAssertNil(manager.startupFailureMessage)
+    }
+
+    /// Like the same-seed test, never touch a wallet that is already there.
+    private func plantUnreadableReplacementJournal(_ keychain: KeychainService) throws {
+        guard try keychain.loadMnemonic() == nil,
+              try keychain.loadSecret(forKey: DurableWalletReplacement.key) == nil else {
+            throw XCTSkip("This integration regression requires an empty test wallet container.")
+        }
+        try keychain.saveSecret("not a journal", forKey: DurableWalletReplacement.key)
     }
 
     func testRestoreIdentityPreservesSameSeedAndIsolatesDifferentSeed() throws {
@@ -710,17 +766,17 @@ final class WalletAuditRegressionTests: XCTestCase {
         let entered = expectation(description: "Boundary holds the lane")
         var release: CheckedContinuation<Void, Never>?
         let boundary = Task {
-            try await coordinator.perform(kind: .recovery) {
+            try await coordinator.perform(kind: .recovery) { lease in
                 await withCheckedContinuation {
                     release = $0
                     entered.fulfill()
                 }
-                await coordinator.cancelPendingOperations()
+                await coordinator.cancelPendingOperations(holding: lease)
             }
         }
         await fulfillment(of: [entered], timeout: 3)
         let pending = Task {
-            try await coordinator.perform(kind: .send) { XCTFail("Old repository work ran after replacement") }
+            try await coordinator.perform(kind: .send) { _ in XCTFail("Old repository work ran after replacement") }
         }
         let deadline = Date().addingTimeInterval(3)
         while await coordinator.snapshot().waitingCount == 0, Date() < deadline { await Task.yield() }
@@ -732,7 +788,7 @@ final class WalletAuditRegressionTests: XCTestCase {
             try await pending.value
             XCTFail("Expected cancellation at the wallet boundary")
         } catch { XCTAssertTrue(error is CancellationError) }
-        try await coordinator.perform(kind: .balance) {}
+        try await coordinator.perform(kind: .balance) { _ in }
     }
 
     func testSceneForegroundResumeGateIgnoresColdLaunchAndTransientInactiveTransitions() {
@@ -767,7 +823,7 @@ final class WalletAuditRegressionTests: XCTestCase {
         var executionOrder: [String] = []
 
         let holder = Task {
-            try await coordinator.perform(kind: .mintInfo, priority: .maintenance) {
+            try await coordinator.perform(kind: .mintInfo, priority: .maintenance) { _ in
                 await withCheckedContinuation {
                     releaseHolder = $0
                     holderEntered.fulfill()
@@ -780,7 +836,7 @@ final class WalletAuditRegressionTests: XCTestCase {
         await fulfillment(of: [holderEntered], timeout: 3)
 
         let queuedMaintenance = Task {
-            try await coordinator.perform(kind: .mintInfo, priority: .maintenance) {
+            try await coordinator.perform(kind: .mintInfo, priority: .maintenance) { _ in
                 executionOrder.append("maintenance")
             }
         }
@@ -790,7 +846,7 @@ final class WalletAuditRegressionTests: XCTestCase {
         }
 
         let queuedUser = Task {
-            try await coordinator.perform(kind: .receiveFee, priority: .userInitiated) {
+            try await coordinator.perform(kind: .receiveFee, priority: .userInitiated) { _ in
                 executionOrder.append("userInitiated")
             }
         }

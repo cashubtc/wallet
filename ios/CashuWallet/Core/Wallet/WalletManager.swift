@@ -39,11 +39,9 @@ class WalletManager: ObservableObject {
     /// Whether the user needs to go through onboarding
     @Published var needsOnboarding = false
     
-    /// Whether an operation is in progress
-    @Published var isLoading = false
-    
-    /// Error message
-    @Published var errorMessage: String?
+    /// Why the wallet could not start. Startup has no caller to throw to, so
+    /// onboarding reads the reason here.
+    @Published var startupFailureMessage: String?
 
     /// Active unit (sat, usd, etc.)
     @Published var activeUnit: String = "sat"
@@ -186,7 +184,7 @@ class WalletManager: ObservableObject {
                 return try await self.operationCoordinator.perform(
                     kind: .mintInfo,
                     resourceID: mintURL
-                ) {
+                ) { _ in
                     let parsedMintURL = MintUrl(url: mintURL)
                     try? await walletRepository.createWallet(
                         mintUrl: parsedMintURL,
