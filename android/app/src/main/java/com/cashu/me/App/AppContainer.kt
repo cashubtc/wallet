@@ -4,26 +4,27 @@ import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.material3.SnackbarHostState
 import java.security.MessageDigest
-import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.CashuRequestListener
-import com.cashu.me.Core.CashuRequestStore
-import com.cashu.me.Core.DateDisplay
-import com.cashu.me.Core.MintDiscoveryManager
-import com.cashu.me.Core.NPCService
-import com.cashu.me.Core.Navigation.NavigationManager
-import com.cashu.me.Core.NostrMintBackupService
-import com.cashu.me.Core.NostrService
-import com.cashu.me.Core.NwcManager
-import com.cashu.me.Core.P2PKKeyStore
-import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
-import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
-import com.cashu.me.Core.Platform.WalletDatabasePathManager
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.PrimaryP2PKKey
-import com.cashu.me.Core.SentryService
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.security.AppLockManager
+import com.cashu.me.requests.CashuRequestListener
+import com.cashu.me.requests.CashuRequestStore
+import com.cashu.me.format.DateDisplay
+import com.cashu.me.mints.MintDiscoveryManager
+import com.cashu.me.nostr.NPCService
+import com.cashu.me.ui.navigation.NavigationManager
+import com.cashu.me.nostr.NostrMintBackupService
+import com.cashu.me.nostr.NostrService
+import com.cashu.me.nostr.NwcManager
+import com.cashu.me.settings.P2PKKeyStore
+import com.cashu.me.nfc.NfcReceiveCoordinator
+import com.cashu.me.nearby.BitchatPaymentCoordinator
+import com.cashu.me.storage.WalletDatabasePathManager
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.PrimaryP2PKKey
+import com.cashu.me.diagnostics.SentryService
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.ui.components.ComposePhoneClock
+import com.cashu.me.storage.StorageKeys
 
 class AppContainer(
     context: Context,
@@ -126,6 +127,7 @@ class AppContainer(
                 .takeIf { it.length == 64 } ?: return@provider null
             PrimaryP2PKKey(publicKey = "02$publicKeyHex", privateKeyHex = privateKeyHex)
         }
+        DateDisplay.phoneClock = ComposePhoneClock
         readPhoneClockFormat()
     }
 

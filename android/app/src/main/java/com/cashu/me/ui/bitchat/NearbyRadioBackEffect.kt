@@ -12,8 +12,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LifecycleStartEffect
-import com.cashu.me.Core.Bitchat.BitchatBleAvailability
-import com.cashu.me.Core.Bitchat.BitchatPermissions
+import com.cashu.me.nearby.BitchatBleAvailability
+import com.cashu.me.nearby.BitchatPermissions
 
 /**
  * Calls [onReady] when Bluetooth (or, on older Android, Location) is switched back on while the

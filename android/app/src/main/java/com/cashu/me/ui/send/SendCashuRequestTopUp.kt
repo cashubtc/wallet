@@ -1,8 +1,8 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.CashuPaymentRequestRoute
-import com.cashu.me.Core.heldMintName
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.mints.CashuPaymentRequestRoute
+import com.cashu.me.mints.heldMintName
+import com.cashu.me.model.MintInfo
 import java.net.URI
 
 internal fun isCashuRequestPayEnabled(route: CashuPaymentRequestRoute?): Boolean =

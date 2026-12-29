@@ -16,9 +16,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.OnchainDepositStatus
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.quotes.OnchainDepositStatus
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberReducedMotion
 

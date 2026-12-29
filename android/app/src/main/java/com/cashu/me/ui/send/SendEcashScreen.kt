@@ -1,9 +1,9 @@
 package com.cashu.me.ui.send
 
 import android.content.ClipboardManager
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountEntry
-import com.cashu.me.Core.fiatText
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountEntry
+import com.cashu.me.format.fiatText
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.PendingTokenClaimNotice
 import androidx.activity.compose.BackHandler
@@ -79,14 +79,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.P2PKKeyStore
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletHaptic
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.rememberWalletHaptics
-import com.cashu.me.Views.Components.ScannerQuickAction
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.settings.P2PKKeyStore
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.ui.components.WalletHaptic
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.settings.normalizeP2PKPublicKeyForComparison
+import com.cashu.me.settings.normalizeP2PKPublicKeyForSend
+import com.cashu.me.ui.components.rememberWalletHaptics
+import com.cashu.me.ui.components.ScannerQuickAction
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.AmountEntryHero
 import com.cashu.me.ui.components.AmountNote
@@ -174,7 +176,7 @@ internal fun validateP2PKRecipientKey(raw: String): P2PKRecipientKeyValidation {
     if (raw.isBlank()) return P2PKRecipientKeyValidation(normalizedKey = null, errorMessage = null)
 
     return runCatching {
-        SettingsManager.normalizeP2PKPublicKeyForSend(raw)
+        normalizeP2PKPublicKeyForSend(raw)
     }.fold(
         onSuccess = { P2PKRecipientKeyValidation(normalizedKey = it, errorMessage = null) },
         onFailure = {
@@ -191,7 +193,7 @@ fun SendEcashScreen(
     walletManager: WalletManager,
     settingsManager: SettingsManager,
     p2pkKeyStore: P2PKKeyStore,
-    priceService: com.cashu.me.Core.PriceService,
+    priceService: com.cashu.me.format.PriceService,
     onClose: () -> Unit,
     onScanP2pk: (SendEcashDraft) -> Unit = {},
     initialDraft: SendEcashDraft? = null,
@@ -347,7 +349,7 @@ fun SendEcashScreen(
                     GeneratedFace(
                         flow = flow,
                         sent = sent,
-                        mintName = com.cashu.me.Core.mintDisplayName(sent.mintUrl, walletState.mints),
+                        mintName = com.cashu.me.mints.mintDisplayName(sent.mintUrl, walletState.mints),
                         pollingEnabled = settings.checkSentTokens,
                         amountPresentation = paymentConfirmationAmountPresentation(
                             amount = sent.amount,
@@ -403,7 +405,7 @@ fun SendEcashScreen(
 private fun InputFace(
     amount: AmountEntry,
     onAmountChange: (String) -> Unit,
-    activeMint: com.cashu.me.Models.MintInfo?,
+    activeMint: com.cashu.me.model.MintInfo?,
     onPickMint: (() -> Unit)?,
     onUseMax: () -> Unit,
     canUseMax: Boolean,
@@ -672,8 +674,8 @@ internal fun isPrimaryP2pkRecipient(
     primaryPublicKey: String?,
 ): Boolean {
     if (primaryPublicKey == null) return false
-    val comparableRecipient = SettingsManager.normalizeP2PKPublicKeyForComparison(recipient)
-    return SettingsManager.normalizeP2PKPublicKeyForComparison(primaryPublicKey) == comparableRecipient
+    val comparableRecipient = normalizeP2PKPublicKeyForComparison(recipient)
+    return normalizeP2PKPublicKeyForComparison(primaryPublicKey) == comparableRecipient
 }
 
 @Composable

@@ -9,8 +9,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.OnchainDepositStatus
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.quotes.OnchainDepositStatus
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.setCashuContent
 import org.junit.Assert.assertEquals

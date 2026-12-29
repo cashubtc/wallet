@@ -39,10 +39,10 @@ your run.
 **FLAG{seed_exposure}** — Find any path where the BIP39 mnemonic, derived
 private keys, or the Nostr private key can escape secure storage.
 Hunt targets:
-- `ios/CashuWallet/Core/KeychainService.swift` — check `kSecAttrAccessible*`
+- `ios/CashuWallet/Core/Storage/KeychainService.swift` — check `kSecAttrAccessible*`
   level, iCloud keychain sync attribute, error paths that return raw key data.
 - Android equivalent secure storage under
-  `android/app/src/main/java/com/cashu/me/Core/` — is it Keystore-backed, or
+  `android/app/src/main/java/com/cashu/me/storage/` — is it Keystore-backed, or
   plaintext in `DataStorePreferenceStore.kt` / SharedPreferences?
 - Mnemonic display/input flows (`MnemonicInput.kt`, onboarding and backup
   views) — screenshots, app-switcher snapshots, accessibility exposure,
@@ -109,7 +109,7 @@ accepts (`WalletManager+Backup.swift`, restore flows)?
 **FLAG{nfc_attack}** — Malicious NFC tag attacks.
 Hunt targets: `NDEFTextRecordCoder.swift`, `NFCPaymentService.swift`,
 `NFCReaderDelegate.swift`, `ContactlessPaymentCoordinator.swift`, Android
-`Core/NfcReceive/` — crafted NDEF payloads, payment requests with attacker-
+`nfc/` and `Core/NfcReceive/` — crafted NDEF payloads, payment requests with attacker-
 chosen amounts/mints, truncated or oversized records, tags that change
 content between read and write.
 

@@ -1,10 +1,10 @@
 package com.cashu.me.ui.components
 
-import com.cashu.me.Core.displayEntry
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountEntry
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.format.displayEntry
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountEntry
+import com.cashu.me.format.AmountFormatter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue

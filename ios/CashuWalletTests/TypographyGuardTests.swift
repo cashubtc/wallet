@@ -22,8 +22,16 @@ final class TypographyGuardTests: XCTestCase {
 
     // MARK: - Source scanning
 
-    /// The app sources, minus the type layer itself — which necessarily names
-    /// the primitives everything else is banned from touching.
+    /// The type layer itself, which necessarily names the primitives everything
+    /// else is banned from touching. The rest of `DesignSystem` is read like any
+    /// other source.
+    private static let typeLayer: Set<String> = [
+        "DesignSystem/AmountLockup.swift",
+        "DesignSystem/CashuTextRole.swift",
+        "DesignSystem/CashuTypography.swift",
+    ]
+
+    /// The app sources, minus the type layer.
     private func sources() throws -> [(path: String, text: String)] {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()   // CashuWalletTests
@@ -43,7 +51,7 @@ final class TypographyGuardTests: XCTestCase {
         return walker.compactMap { entry in
             guard let url = entry as? URL, url.pathExtension == "swift" else { return nil }
             let path = url.resolvingSymlinksInPath().path.replacingOccurrences(of: root.path + "/", with: "")
-            guard !path.hasPrefix("DesignSystem/") else { return nil }
+            guard !Self.typeLayer.contains(path) else { return nil }
             guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
             return (path, text)
         }

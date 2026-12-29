@@ -1,14 +1,15 @@
 package com.cashu.me.ui.bitchat
 
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.CashuPaymentRequestSummary
 import com.cashu.me.bitchat.crypto.NearbyEmojiCode
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.bitchat.store.PeerTrustState
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.nearby.BitchatCopy
+import com.cashu.me.requests.CashuPaymentRequestSummary
 
 /** The Nearby sheet's faces, in the order a payment moves through them. */
 internal enum class BitchatFace { Setup, Nearby, Verify, Pay, Status }

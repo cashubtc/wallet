@@ -1,31 +1,31 @@
 package com.cashu.me.test.fixtures
 
-import com.cashu.me.Core.CDK.CrossMintQuotes
-import com.cashu.me.Core.CDK.ForeignNfcSettlement
-import com.cashu.me.Core.CDK.MeltConfirmation
-import com.cashu.me.Core.CDK.NfcReceiveReceipt
-import com.cashu.me.Core.CDK.NwcServiceHandle
-import com.cashu.me.Core.CDK.SagaRecoveryReport
-import com.cashu.me.Core.CDK.WalletGateway
-import com.cashu.me.Core.NPCQuote
-import com.cashu.me.Core.Services.ContactlessSendCallbacks
-import com.cashu.me.Core.Services.completeContactlessSend
-import com.cashu.me.Models.MeltPaymentResult
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MeltQuoteState
-import com.cashu.me.Models.MeltSettlement
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.NutSupport
-import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.RestoreMintResult
-import com.cashu.me.Models.SendTokenResult
-import com.cashu.me.Models.TokenInfo
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.cdk.CrossMintQuotes
+import com.cashu.me.cdk.ForeignNfcSettlement
+import com.cashu.me.cdk.MeltConfirmation
+import com.cashu.me.cdk.NfcReceiveReceipt
+import com.cashu.me.cdk.NwcServiceHandle
+import com.cashu.me.cdk.SagaRecoveryReport
+import com.cashu.me.cdk.WalletGateway
+import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MeltQuoteState
+import com.cashu.me.model.MeltSettlement
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.MintQuoteInfo
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.NutSupport
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.model.RestoreMintResult
+import com.cashu.me.model.SendTokenResult
+import com.cashu.me.model.TokenInfo
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
+import com.cashu.me.nfc.ContactlessSendCallbacks
+import com.cashu.me.nfc.completeContactlessSend
+import com.cashu.me.nostr.NPCQuote
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,13 +87,13 @@ class FakeWalletGateway(
     private val meltQuotes = linkedMapOf<String, MeltQuoteInfo>()
     private var repositoryOpen = false
 
-    var receiveCandidates = emptyList<com.cashu.me.Core.CDK.ReceiveRecoveryCandidate>()
+    var receiveCandidates = emptyList<com.cashu.me.cdk.ReceiveRecoveryCandidate>()
     var receiveRecoveryCalls = 0
     val depositRecoveryCalls = AtomicInteger()
-    override suspend fun recoverDepositKey(request: com.cashu.me.Core.DepositRecoveryRequest): com.cashu.me.Core.DepositRecoveryLookup {
+    override suspend fun recoverDepositKey(request: com.cashu.me.wallet.DepositRecoveryRequest): com.cashu.me.wallet.DepositRecoveryLookup {
         depositRecoveryCalls.incrementAndGet()
         beforeDepositRecovery()
-        return com.cashu.me.Core.DepositRecoveryLookup(
+        return com.cashu.me.wallet.DepositRecoveryLookup(
             MintQuoteInfo(id = request.quoteId, request = "test-invoice", amount = 21,
                 paymentMethod = request.method, state = MintQuoteState.Paid, expiryEpochSeconds = null,
                 mintUrl = request.mintUrl, unit = request.unit, amountPaid = 21),
@@ -220,19 +220,19 @@ class FakeWalletGateway(
         )
     }
 
-    override suspend fun storedAccounts(): List<com.cashu.me.Core.CDK.WalletAccountReference> {
+    override suspend fun storedAccounts(): List<com.cashu.me.cdk.WalletAccountReference> {
         val accounts = walletUnits.flatMap { (url, units) ->
-            units.map { com.cashu.me.Core.CDK.WalletAccountReference(url, it) }
-        } + transactions.mapNotNull { tx -> tx.mintUrl?.let { com.cashu.me.Core.CDK.WalletAccountReference(it, tx.unit) } }
+            units.map { com.cashu.me.cdk.WalletAccountReference(url, it) }
+        } + transactions.mapNotNull { tx -> tx.mintUrl?.let { com.cashu.me.cdk.WalletAccountReference(it, tx.unit) } }
         readsBalances = false
-        return object : List<com.cashu.me.Core.CDK.WalletAccountReference> by accounts {
+        return object : List<com.cashu.me.cdk.WalletAccountReference> by accounts {
             override fun iterator() = accounts.iterator().also { if (readsBalances) onStoredAccountsUsed?.invoke() }
         }
     }
 
     private var readsBalances = false
 
-    override suspend fun storedAccountBalance(account: com.cashu.me.Core.CDK.WalletAccountReference): Long {
+    override suspend fun storedAccountBalance(account: com.cashu.me.cdk.WalletAccountReference): Long {
         beforeStoredAccountBalance?.invoke()
         readsBalances = true
         return unitBalance(account.mintUrl, account.unit)
@@ -436,7 +436,7 @@ class FakeWalletGateway(
     }
 
     override suspend fun receiveRecoveryCandidates() = receiveCandidates
-    override suspend fun recoverReceiveAccount(candidate: com.cashu.me.Core.CDK.ReceiveRecoveryCandidate): SagaRecoveryReport {
+    override suspend fun recoverReceiveAccount(candidate: com.cashu.me.cdk.ReceiveRecoveryCandidate): SagaRecoveryReport {
         receiveRecoveryCalls++
         failIfRequested()
         return SagaRecoveryReport(0, 0, 0, 0)
@@ -528,8 +528,8 @@ class FakeWalletGateway(
         settlementMintUrl = normalize(settlementMintUrl),
     )
 
-    override suspend fun previewReceiveToken(tokenString: String): com.cashu.me.Models.ReceiveTokenPreview =
-        com.cashu.me.Models.ReceiveTokenPreview(
+    override suspend fun previewReceiveToken(tokenString: String): com.cashu.me.model.ReceiveTokenPreview =
+        com.cashu.me.model.ReceiveTokenPreview(
             checkNotNull(TokenInfo.parse(tokenString)), 0,
         )
 

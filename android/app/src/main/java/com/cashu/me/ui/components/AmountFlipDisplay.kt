@@ -39,11 +39,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountDisplayText
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.displayText
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountDisplayText
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.displayText
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietFade

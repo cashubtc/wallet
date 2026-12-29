@@ -1,6 +1,6 @@
 package com.cashu.me.ui.settings
 
-import com.cashu.me.ui.bitchat.BitchatCopy
+import com.cashu.me.nearby.BitchatCopy
 import com.cashu.me.ui.bitchat.NearbyIcon
 import com.cashu.me.ui.components.openExternal
 import androidx.compose.runtime.setValue
@@ -50,9 +50,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import com.cashu.me.BuildConfig
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletManager
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.wallet.WalletManager
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.SectionHeader

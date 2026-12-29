@@ -9,8 +9,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.cashu.me.Core.AmountlessMeltBlock
-import com.cashu.me.Core.presentation
+import com.cashu.me.quotes.AmountlessMeltBlock
+import com.cashu.me.quotes.presentation
 import com.cashu.me.test.UiFailureArtifactsRule
 import com.cashu.me.test.WalletJourneyRobot
 import com.cashu.me.test.fixtures.AppTestFixture

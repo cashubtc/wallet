@@ -2,7 +2,7 @@ package com.cashu.me.ui
 
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import com.cashu.me.Core.WalletHaptic
+import com.cashu.me.ui.components.WalletHaptic
 
 /** What a flow made the phone do, in order. */
 internal class RecordingHaptics : HapticFeedback {

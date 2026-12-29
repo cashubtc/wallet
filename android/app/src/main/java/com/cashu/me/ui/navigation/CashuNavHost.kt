@@ -37,8 +37,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
-import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Models.MintQuoteInfo
+import com.cashu.me.history.TransactionDisplay
+import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.ui.receive.ReceiveLightningScreen
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -51,10 +51,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.cashu.me.App.AppContainer
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.ui.history.HistoryScreen
-import com.cashu.me.Models.liveDetail
+import com.cashu.me.model.liveDetail
 import com.cashu.me.ui.components.DescriptionReaderPage
 import com.cashu.me.ui.components.LocalActivityDetailPage
 import com.cashu.me.ui.components.LocalDescriptionReader

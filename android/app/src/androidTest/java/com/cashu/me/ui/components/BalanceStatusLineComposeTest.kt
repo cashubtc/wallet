@@ -12,10 +12,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.AmountDisplayContext
-import com.cashu.me.Core.AmountDisplayText
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.displayText
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayText
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.displayText
 import com.cashu.me.ui.setCashuContent
 import org.junit.Assert.assertEquals
 import org.junit.Rule

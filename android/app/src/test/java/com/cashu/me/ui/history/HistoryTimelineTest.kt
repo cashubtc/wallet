@@ -1,12 +1,12 @@
 package com.cashu.me.ui.history
 
-import com.cashu.me.Core.HistoryFilter
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.CashuRequestPayment
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.history.HistoryFilter
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.CashuRequestPayment
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import java.time.LocalDate
 import java.time.ZoneId
 import org.junit.Assert.assertEquals

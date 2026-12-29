@@ -58,7 +58,7 @@
 		C12000000000000000000014 /* OnboardingRestoreProgressStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12000000000000000000013 /* OnboardingRestoreProgressStage.swift */; };
 		C12000000000000000000016 /* OnboardingICloudRestoreStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12000000000000000000015 /* OnboardingICloudRestoreStage.swift */; };
 		1100000000000C55 /* OnboardingHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000C55 /* OnboardingHandoff.swift */; };
-		1100000000000009 /* ReceiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000009 /* ReceiveView.swift */; };
+		1100000000000009 /* UnifiedReceiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000009 /* UnifiedReceiveView.swift */; };
 		110000000000000A /* ReceiveLightningView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210000000000000A /* ReceiveLightningView.swift */; };
 		C1F100000000000000000082 /* ReceiveRequestFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F100000000000000000081 /* ReceiveRequestFlow.swift */; };
 		110000000000000B /* SendView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210000000000000B /* SendView.swift */; };
@@ -80,7 +80,6 @@
 		11000000000000CF /* MintMethodIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21000000000000CF /* MintMethodIcons.swift */; };
 		1100000000000100 /* ConnectMintView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2100000000000100 /* ConnectMintView.swift */; };
 		13919761D160B56C1BD7FDB4 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 460F5508C2B82DAECD0FEDDB /* Foundation.framework */; };
-		264054F18D12335595328FBC /* LiquidGlassModifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DC08FE85DFC643906176894 /* LiquidGlassModifiers.swift */; };
 		349E3802577110813AC1A9E3 /* NutshellIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72DD529F60A8D9D1A81E3FBB /* NutshellIntegrationTests.swift */; };
 		67BDAA1154A191D7ACD57E34 /* WalletIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99846FC03810AE4BE904466F /* WalletIntegrationTests.swift */; };
 		6A8EC9302F2442F00058C21B /* SettingsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8EC92F2F2442EF0058C21B /* SettingsManager.swift */; };
@@ -88,9 +87,8 @@
 		6A8EC9342F244BD80058C21B /* ScannerWrapperView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8EC9332F244BD80058C21B /* ScannerWrapperView.swift */; };
 		6A8EC9362F244C8C0058C21B /* TransactionDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8EC9352F244C8C0058C21B /* TransactionDetailView.swift */; };
 		6A8EC9412F2576800058C21B /* ReceiveTokenDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8EC9402F2576800058C21B /* ReceiveTokenDetailView.swift */; };
-		6A8EC9452F257FFB0058C21B /* ActivityOrbView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8EC9422F257FFB0058C21B /* ActivityOrbView.swift */; };
 		6AF1E1D02F310A010058C21B /* AsciiField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AF1E1D12F310A010058C21B /* AsciiField.swift */; };
-		AB00000000000061 /* MintSelectorRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB00000000000060 /* MintSelectorRow.swift */; };
+		AB00000000000061 /* AmountEntryMintSelector.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB00000000000060 /* AmountEntryMintSelector.swift */; };
 		6A8EC9482F2580000058C21B /* TransactionIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8EC9492F2580000058C21B /* TransactionIcon.swift */; };
 		6A8EC94A2F2590000058C21B /* PriceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8EC94B2F2590000058C21B /* PriceService.swift */; };
 		6A8EC94C2F25A0000058C21B /* NostrService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8EC94D2F25A0000058C21B /* NostrService.swift */; };
@@ -102,7 +100,7 @@
 		5E89E07D4BC5B35B415760B0 /* QRCodeStyleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E35939E799FD1EB19FE22F5 /* QRCodeStyleTests.swift */; };
 		927178DF5291C6C3273CCA86 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 460F5508C2B82DAECD0FEDDB /* Foundation.framework */; };
 		A2658AA9B592D1FED82159CB /* CashuTypography.swift in Sources */ = {isa = PBXBuildFile; fileRef = 785807A525CF155CAD0F929D /* CashuTypography.swift */; };
-		AA00000000000002 /* CurrencyProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000012 /* CurrencyProtocol.swift */; };
+		AA00000000000002 /* Currency.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000012 /* Currency.swift */; };
 		AA00000000000004 /* StorageProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000014 /* StorageProtocol.swift */; };
 		AA00000000000005 /* NavigationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA00000000000015 /* NavigationManager.swift */; };
 		AB00000000000001 /* CashuRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC00000000000001 /* CashuRequest.swift */; };
@@ -144,10 +142,9 @@
 		BE86C0C8B9BAF95539080EF9 /* Cdk in Frameworks */ = {isa = PBXBuildFile; productRef = E118F77A2062DDD58C0A6DA3 /* Cdk */; };
 		BF36C01CE0AB810E1B462448 /* IntegrationTestBase.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CF8C0C2E1379BCD23CF8C6 /* IntegrationTestBase.swift */; };
 		C0A100000000000000000002 /* CashuRequestPaymentObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A100000000000000000001 /* CashuRequestPaymentObservationTests.swift */; };
-		CC00000000000001 /* ThemeSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000011 /* ThemeSettingsSection.swift */; };
+		CC00000000000001 /* CurrencyPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000011 /* CurrencyPickerSheet.swift */; };
 		CC00000000000002 /* BackupSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000012 /* BackupSettingsSection.swift */; };
 		CC00000000000004 /* P2PKSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000014 /* P2PKSettingsSection.swift */; };
-		CC00000000000005 /* NostrSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000015 /* NostrSettingsSection.swift */; };
 		CC00000000000006 /* PrivacySettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000016 /* PrivacySettingsSection.swift */; };
 		F42500000000000000000003 /* ContactlessSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42500000000000000000004 /* ContactlessSettingsView.swift */; };
 		CC00000000000008 /* LightningAddressSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC00000000000018 /* LightningAddressSettingsSection.swift */; };
@@ -155,7 +152,7 @@
 		MA00000000000001 /* MethodActionRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = MA00000000000011 /* MethodActionRow.swift */; };
 		MA00000000000002 /* MethodActionRowButtonStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = MA00000000000012 /* MethodActionRowButtonStyle.swift */; };
 		CC000000000000A1 /* NWCManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000000000000A2 /* NWCManager.swift */; };
-		CC000000000000B1 /* NWCSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000000000000B2 /* NWCSettingsSection.swift */; };
+		CC000000000000B1 /* NWCSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC000000000000B2 /* NWCSettingsView.swift */; };
 		D200000000000101 /* WalletManager+Lifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = D100000000000101 /* WalletManager+Lifecycle.swift */; };
 		D200000000000102 /* WalletManager+NPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = D100000000000102 /* WalletManager+NPC.swift */; };
 		D200000000000103 /* WalletManager+Mints.swift in Sources */ = {isa = PBXBuildFile; fileRef = D100000000000103 /* WalletManager+Mints.swift */; };
@@ -218,7 +215,6 @@
 		F100000000000004 /* ContactlessPaymentCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F200000000000004 /* ContactlessPaymentCoordinator.swift */; };
 		F300000000000001 /* CurrencyAmountDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000001 /* CurrencyAmountDisplay.swift */; };
 		F300000000000002 /* NumberPadAmountInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000002 /* NumberPadAmountInput.swift */; };
-		F300000000000003 /* AuthorizingOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000003 /* AuthorizingOverlay.swift */; };
 		F300000000000006 /* PaymentRequestDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000006 /* PaymentRequestDecoder.swift */; };
 		F300000000000007 /* MintQuoteDomain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000007 /* MintQuoteDomain.swift */; };
 		F300000000000008 /* MintTransferEligibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = F400000000000008 /* MintTransferEligibility.swift */; };
@@ -337,6 +333,82 @@
 		WMF0000000000601 /* WalletDatabaseLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000602 /* WalletDatabaseLocation.swift */; };
 		WMF0000000000701 /* WalletEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000702 /* WalletEnvironment.swift */; };
 		WMF0000000000801 /* WalletObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = WMF0000000000802 /* WalletObservationTests.swift */; };
+		8DCAC444E6F0D8C22DED19C0 /* Bech32.swift in Sources */ = {isa = PBXBuildFile; fileRef = A896D5410890D7954E8B530B /* Bech32.swift */; };
+		6F3041BB5E670AAD56D28D2B /* StorageKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = A129A4ED3C125EA995395296 /* StorageKeys.swift */; };
+		4B9FC89C7EBECD9CF12D0E09 /* HomeBalance.swift in Sources */ = {isa = PBXBuildFile; fileRef = C77BC62BDDCA3EF59FA0A47A /* HomeBalance.swift */; };
+		7CCF60905DF049BE941F501F /* AmountlessMeltBlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 407136ACD87AF56639B767CC /* AmountlessMeltBlock.swift */; };
+		56B3791A5BDB79E62C149777 /* PasteTextLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAB9386B5A0E92C884112587 /* PasteTextLink.swift */; };
+		0CCAC676D269DCD3174CE439 /* LightningAddressResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8A2553D9E500DC2F02BB9B5 /* LightningAddressResolver.swift */; };
+		91AA145EFB6B179F77033C43 /* HomeActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB6432198C17A66B06FBE7FF /* HomeActivity.swift */; };
+		DCEF20E352AF58109DE32F61 /* SagaTransactionId.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7332D2F54655994518B4A887 /* SagaTransactionId.swift */; };
+		FE3505B4BB1CE6384AE24751 /* MintReceiptProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22B21F7562ED9FA741FAD888 /* MintReceiptProjection.swift */; };
+		6EE2976B50378A1BCA5FB124 /* MintTransferProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DCB317E24A632D416B8C8CC /* MintTransferProjection.swift */; };
+		FB83868BF07FCF046AACEDB7 /* MintSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62DA0D03857F49DEC2820CE /* MintSelection.swift */; };
+		5892E68D7D254CD03DFCB5F0 /* OnchainDepositStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32E7A03D7C7B02655EA023BE /* OnchainDepositStatus.swift */; };
+		8FE40726E4E76ED803634BD9 /* P2PKPublicKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C63131DB008C4232EF461E4 /* P2PKPublicKey.swift */; };
+		CAC0FDB3CE7FDC9F120AE56E /* WalletManager+FailureRecovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 928EF80EFBF611F00C5A30F5 /* WalletManager+FailureRecovery.swift */; };
+		2516BDABA368EC08200E58CD /* SheetSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = C95F733486A17E8328A560D2 /* SheetSurface.swift */; };
+		0E7F05B0F0DD4BC5B54BACF3 /* LiquidGlass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C335681970F167CF0FED216 /* LiquidGlass.swift */; };
+		3DE5CCEE7480CA615C7B6D12 /* ButtonStyles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 778C2E6B283185E6267EFB21 /* ButtonStyles.swift */; };
+		299059896EBBD88342CE4C1B /* ContentFitSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DD906606F323B0AAFE5F785 /* ContentFitSheet.swift */; };
+		DC090130FF35C66C62EAD301 /* ScrollEdgeFade.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9E2D27DA01BC11F22BC6503 /* ScrollEdgeFade.swift */; };
+		258ED91080438B63D1EE07AE /* SharedAxis.swift in Sources */ = {isa = PBXBuildFile; fileRef = 858668048D58A62C9B0BAF94 /* SharedAxis.swift */; };
+		5EAD26CCA0F89EF159CA1637 /* FaceSwapTouches.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE2E0B244B631AAD9BA5F427 /* FaceSwapTouches.swift */; };
+		8AF841E6D94FCC6F1D56E134 /* MaterializeTransition.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27152C08307478C16B8D4B0F /* MaterializeTransition.swift */; };
+		DFB5C2A0B7E0994152FF8A5D /* ScreenEntryFade.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9F21A1D130A215DA9B95867 /* ScreenEntryFade.swift */; };
+		AC0F5886CF3FAA28E5086EEE /* SheetCloseButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6EFB9988E4A08A9EBF2B1A9 /* SheetCloseButton.swift */; };
+		AF64E4E28F363C92C60F6831 /* ReturnClosesKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 161050ACC0F9981323A1BD73 /* ReturnClosesKeyboard.swift */; };
+		05517F5941762A5A36931804 /* EdgeSwipeBack.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FDA064C98F9015B45EA9553 /* EdgeSwipeBack.swift */; };
+		C894352FBB68C327A0F36DAA /* SettingsRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5B1E2BC1B43FDF24FE5F2BE /* SettingsRows.swift */; };
+		B39C6458BEBE5BB7BA10E744 /* ErrorSeverity.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0276744977A779E2887F8C7 /* ErrorSeverity.swift */; };
+		C801D07C973D4AC01AE0A235 /* InlineNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B987738C71A4F541D9D85D4 /* InlineNotice.swift */; };
+		A859D3D4AD9F734F0210D87E /* SheetBackdrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F81D6E7BBE7384DD5C5CC4B /* SheetBackdrop.swift */; };
+		77B578949BF6AAE59596BE1A /* SheetDismissal.swift in Sources */ = {isa = PBXBuildFile; fileRef = D42BBEDE9FC93BE9173DEE71 /* SheetDismissal.swift */; };
+		717EFBC7F156D9E6AFC85721 /* ConfirmationToast.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC31108C28C3EE2F0FA76735 /* ConfirmationToast.swift */; };
+		C42DA70A6BF2A9CD68C286B3 /* PaymentStatusView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B525A482C4DAA4B0CB612DA8 /* PaymentStatusView.swift */; };
+		7B719BB8953AF94C49CD3651 /* SpinnerRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E2296C387AA8F02B854A362 /* SpinnerRing.swift */; };
+		90E7C98A7BCAC8BD9464CCE2 /* PayFlowScaffold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31D51706F3B7A5DE965B8C03 /* PayFlowScaffold.swift */; };
+		B448FE3EA28B04D65C9ED8FC /* ConfirmCautionFace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 696FB7DC99CE91DAF26E5AC9 /* ConfirmCautionFace.swift */; };
+		ED7A56A6612A903F832EB011 /* NativeEmptyState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60D44B3EC2C90D9AF778B218 /* NativeEmptyState.swift */; };
+		02DB938F9892D09A4D10B909 /* RecommendedMint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76BA52B0AA91B2070A140BBB /* RecommendedMint.swift */; };
+		5A2704C874514FB9DD64AB24 /* MintAvatarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4587231ABAED8AED7F258C97 /* MintAvatarView.swift */; };
+		01F3CD9FFD6587760782EC11 /* ActivityDetailPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07E86C3B64FCFCB77E3DE5CA /* ActivityDetailPage.swift */; };
+		7B995F9ABE7DEAF2328C81B1 /* RecoveryWordGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95F37E71D216A3F9724B9396 /* RecoveryWordGrid.swift */; };
+		29E1D047C31D91038B5C04CB /* DescriptionDetailRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D1142AA4D8CCDFC7918A36F /* DescriptionDetailRow.swift */; };
+		8E86EDA948E17C19891EC685 /* OnchainDepositProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68C7DEFE74D76867CBEB5167 /* OnchainDepositProgress.swift */; };
+		9705A64868DD73341BDC71F7 /* CashuRequestUnitPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A3CAFA3E14C7D99D08937DD /* CashuRequestUnitPickerSheet.swift */; };
+		E5FD8EDF5BD1315BD33AB7C1 /* LightningAddressReceiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C9088BF6C54237CDA02E213 /* LightningAddressReceiveView.swift */; };
+		2AE43BA9D0CE43622F2702B3 /* UnifiedSendView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF9DF917C5DB5C1687CFF789 /* UnifiedSendView.swift */; };
+		74A45B35B8DFCCC1362129BA /* UnitSelectorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF4A751403B55827EE992B4E /* UnitSelectorSheet.swift */; };
+		346D4BEC85E923F50B00C189 /* MintSelectorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CEEA9D38F9608F03A058DE3 /* MintSelectorSheet.swift */; };
+		4A8DABDF9C71412325948DFE /* MethodPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B25EB5FFBF763B3FDDB5FB /* MethodPickerSheet.swift */; };
+		1C6872ADFDC1E78C89D7FD30 /* AddMintToPaySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E098C43CB617C4D9A9D3CEB /* AddMintToPaySheet.swift */; };
+		809B4EAAC349D991BD4FF385 /* ShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EF6A2DDF3E01D9AD046F6A6 /* ShareSheet.swift */; };
+		53FC33AE56C5798B82BE2045 /* CashuTokenShareSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58FE153F0288464D157E231D /* CashuTokenShareSheet.swift */; };
+		773472010F5D2B259ADD027E /* NostrKeysSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66704CB43746E60D2E71C363 /* NostrKeysSettingsSection.swift */; };
+		11DF2CA72F5882DD233C3121 /* NostrRelaysSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD2E3434C08723944B965A7A /* NostrRelaysSettingsSection.swift */; };
+		764F756693EC7CDE441190C7 /* NostrMintBackupSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30A65D4D45939FA72FE32F32 /* NostrMintBackupSettingsSection.swift */; };
+		41180CC9F593D52956382D57 /* SecuritySettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = C29CC9EC188DC1CE2CE71811 /* SecuritySettingsSection.swift */; };
+		A24EBBCAFC115BEA1BAA4E41 /* QRCodeDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0A0C97FADB1F7277B9FFA5 /* QRCodeDetailSheet.swift */; };
+		7002C24D9C8E8F312688E5FB /* RestoreWalletView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0270388266A8D4E14557C3D /* RestoreWalletView.swift */; };
+		A2CA5C3E290EE07D8456A2BE /* ImportP2PKSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57187A82BB1D6DC779345172 /* ImportP2PKSheet.swift */; };
+		B9B3B0E6D1F13A8581D87DB1 /* BackupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEDE9DEBB190E923B75B2F72 /* BackupView.swift */; };
+		93251C9BC6B503620C72E500 /* ICloudBackupSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F20E0E456AC64364EA08EFDE /* ICloudBackupSettingsView.swift */; };
+		8E46CDE81035CC8D3A08C3A3 /* MintPickerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C39F1EDD12F10A069F679571 /* MintPickerSheet.swift */; };
+		C90AD7F9789F8463FB3947E6 /* ImportNsecSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC4869F14BA70090280E9426 /* ImportNsecSheet.swift */; };
+		69BF9508E665DEDFA743B9FF /* KeyCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F45D9F1806986AB22F5F071 /* KeyCard.swift */; };
+		C2373F69D1A8AF2CF76BEE98 /* PrivateKeyRevealSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 405AD8C6B1D7D09D9C523967 /* PrivateKeyRevealSheet.swift */; };
+		3BA87E82E11EFDE16797F487 /* P2PKKeyDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA98821A6113B8F0B9F1A370 /* P2PKKeyDisplay.swift */; };
+		6DD1A487724FA718BE226B39 /* MainTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2674D36E98CDA161F0AE7053 /* MainTabView.swift */; };
+		58C95D54994C7F5A1B427DD5 /* AppLockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D65B563C7A6514476F91261 /* AppLockView.swift */; };
+		AD0CB6440C0BE4A1121C0552 /* AppLockManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F3390E989004C4DD0D411F5 /* AppLockManager.swift */; };
+		A5F66C6081362136D90AB35B /* SendAmountDestination.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4FFBFD39F533CB93BC7042D /* SendAmountDestination.swift */; };
+		216B362E9409973B3CCAD962 /* MeltMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EFF7A0C8142AA7AAB5E74CA /* MeltMode.swift */; };
+		C2B88BAE19759F5D1E634B8A /* MintLogoCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCD791A2687FC69F88FCC94D /* MintLogoCache.swift */; };
+		A1C8F95A13484E6A01C00E83 /* CachedAsyncImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3ADCBBF0C640A9686382F2D8 /* CachedAsyncImage.swift */; };
+		353C24525219AE46BA0659EB /* ReceiveMintSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 485F47FF2D546B552A96B793 /* ReceiveMintSelection.swift */; };
+		26FE5536C9F1C8B5E62250ED /* ReusableMintPaymentObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A10BA4A888D8834DC903B4E /* ReusableMintPaymentObservation.swift */; };
+		59F60220A74E81B0079FB445 /* PrivacyCoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBB1F4CB9EA2C9D0F33837C2 /* PrivacyCoverView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -370,8 +442,8 @@
 		C42200000000000000000002 /* NostrKeysTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/NostrKeysTests.swift; sourceTree = "<group>"; };
 		C41000000000000000000004 /* nostr-inbox.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "../CI/fixtures/nostr-inbox.json"; sourceTree = SOURCE_ROOT; };
 		E20100000000000000000002 /* PaymentSafetyIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PaymentSafetyIntegrationTests.swift; path = ../CI/IntegrationTests/Tests/PaymentSafetyIntegrationTests.swift; sourceTree = "<group>"; };
-		A0C011000000000000000006 /* UITestNWCService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = UITestNWCService.swift; path = CashuWallet/Core/UITestNWCService.swift; sourceTree = "<group>"; };
-		A0C011000000000000000004 /* UITestNPCClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = UITestNPCClient.swift; path = CashuWallet/Core/UITestNPCClient.swift; sourceTree = "<group>"; };
+		A0C011000000000000000006 /* UITestNWCService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestNWCService.swift; sourceTree = "<group>"; };
+		A0C011000000000000000004 /* UITestNPCClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestNPCClient.swift; sourceTree = "<group>"; };
 		A0C011000000000000000002 /* WalletLifecycleUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = WalletLifecycleUITests.swift; path = CashuWalletUITests/WalletLifecycleUITests.swift; sourceTree = "<group>"; };
 		AA9600000000000000000002 /* NPCServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/NPCServiceTests.swift; sourceTree = "<group>"; };
 		BD0100000000000000000001 /* ReceivedBalanceFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceivedBalanceFeedback.swift; sourceTree = "<group>"; };
@@ -410,7 +482,7 @@
 		C12000000000000000000015 /* OnboardingICloudRestoreStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingICloudRestoreStage.swift; sourceTree = "<group>"; };
 		SE00000000000014 /* SeedWordEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeedWordEntry.swift; sourceTree = "<group>"; };
 		2100000000000C55 /* OnboardingHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingHandoff.swift; sourceTree = "<group>"; };
-		2100000000000009 /* ReceiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiveView.swift; sourceTree = "<group>"; };
+		2100000000000009 /* UnifiedReceiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedReceiveView.swift; sourceTree = "<group>"; };
 		210000000000000A /* ReceiveLightningView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiveLightningView.swift; sourceTree = "<group>"; };
 		C1F100000000000000000081 /* ReceiveRequestFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiveRequestFlow.swift; sourceTree = "<group>"; };
 		210000000000000B /* SendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendView.swift; sourceTree = "<group>"; };
@@ -432,7 +504,6 @@
 		21000000000000CF /* MintMethodIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintMethodIcons.swift; sourceTree = "<group>"; };
 		2100000000000100 /* ConnectMintView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectMintView.swift; sourceTree = "<group>"; };
 		24A09ED243324E11C828B365 /* CashuWalletTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CashuWalletTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		3DC08FE85DFC643906176894 /* LiquidGlassModifiers.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiquidGlassModifiers.swift; sourceTree = "<group>"; };
 		460F5508C2B82DAECD0FEDDB /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		4F131731BE27EACCD69C8AFA /* AmountLockup.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AmountLockup.swift; sourceTree = "<group>"; };
 		661C4ED74C24D2347947422A /* CashuWalletUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CashuWalletUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -441,9 +512,8 @@
 		6A8EC9332F244BD80058C21B /* ScannerWrapperView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerWrapperView.swift; sourceTree = "<group>"; };
 		6A8EC9352F244C8C0058C21B /* TransactionDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionDetailView.swift; sourceTree = "<group>"; };
 		6A8EC9402F2576800058C21B /* ReceiveTokenDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiveTokenDetailView.swift; sourceTree = "<group>"; };
-		6A8EC9422F257FFB0058C21B /* ActivityOrbView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityOrbView.swift; sourceTree = "<group>"; };
 		6AF1E1D12F310A010058C21B /* AsciiField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsciiField.swift; sourceTree = "<group>"; };
-		AB00000000000060 /* MintSelectorRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintSelectorRow.swift; sourceTree = "<group>"; };
+		AB00000000000060 /* AmountEntryMintSelector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountEntryMintSelector.swift; sourceTree = "<group>"; };
 		6A8EC9492F2580000058C21B /* TransactionIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionIcon.swift; sourceTree = "<group>"; };
 		6A8EC94B2F2590000058C21B /* PriceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PriceService.swift; sourceTree = "<group>"; };
 		6A8EC94D2F25A0000058C21B /* NostrService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NostrService.swift; sourceTree = "<group>"; };
@@ -452,7 +522,7 @@
 		72DD529F60A8D9D1A81E3FBB /* NutshellIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = NutshellIntegrationTests.swift; path = ../CI/IntegrationTests/Tests/NutshellIntegrationTests.swift; sourceTree = "<group>"; };
 		785807A525CF155CAD0F929D /* CashuTypography.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CashuTypography.swift; sourceTree = "<group>"; };
 		99846FC03810AE4BE904466F /* WalletIntegrationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletIntegrationTests.swift; path = CashuWalletUITests/WalletIntegrationTests.swift; sourceTree = "<group>"; };
-		AA00000000000012 /* CurrencyProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrencyProtocol.swift; sourceTree = "<group>"; };
+		AA00000000000012 /* Currency.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Currency.swift; sourceTree = "<group>"; };
 		AA00000000000014 /* StorageProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageProtocol.swift; sourceTree = "<group>"; };
 		AA00000000000015 /* NavigationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationManager.swift; sourceTree = "<group>"; };
 		AB00000000000052 /* TransactionAmountColumn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransactionAmountColumn.swift; sourceTree = "<group>"; };
@@ -491,10 +561,9 @@
 		BB00000000000013 /* TokenService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TokenService.swift; sourceTree = "<group>"; };
 		BB00000000000014 /* LightningService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightningService.swift; sourceTree = "<group>"; };
 		C0A100000000000000000001 /* CashuRequestPaymentObservationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CashuRequestPaymentObservationTests.swift; path = CashuWalletTests/CashuRequestPaymentObservationTests.swift; sourceTree = "<group>"; };
-		CC00000000000011 /* ThemeSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeSettingsSection.swift; sourceTree = "<group>"; };
+		CC00000000000011 /* CurrencyPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrencyPickerSheet.swift; sourceTree = "<group>"; };
 		CC00000000000012 /* BackupSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupSettingsSection.swift; sourceTree = "<group>"; };
 		CC00000000000014 /* P2PKSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P2PKSettingsSection.swift; sourceTree = "<group>"; };
-		CC00000000000015 /* NostrSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NostrSettingsSection.swift; sourceTree = "<group>"; };
 		CC00000000000016 /* PrivacySettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacySettingsSection.swift; sourceTree = "<group>"; };
 		F42500000000000000000004 /* ContactlessSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactlessSettingsView.swift; sourceTree = "<group>"; };
 		CC00000000000018 /* LightningAddressSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightningAddressSettingsSection.swift; sourceTree = "<group>"; };
@@ -502,7 +571,7 @@
 		MA00000000000011 /* MethodActionRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MethodActionRow.swift; sourceTree = "<group>"; };
 		MA00000000000012 /* MethodActionRowButtonStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MethodActionRowButtonStyle.swift; sourceTree = "<group>"; };
 		CC000000000000A2 /* NWCManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NWCManager.swift; sourceTree = "<group>"; };
-		CC000000000000B2 /* NWCSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NWCSettingsSection.swift; sourceTree = "<group>"; };
+		CC000000000000B2 /* NWCSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NWCSettingsView.swift; sourceTree = "<group>"; };
 		D100000000000101 /* WalletManager+Lifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletManager+Lifecycle.swift"; sourceTree = "<group>"; };
 		D100000000000102 /* WalletManager+NPC.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletManager+NPC.swift"; sourceTree = "<group>"; };
 		D100000000000103 /* WalletManager+Mints.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletManager+Mints.swift"; sourceTree = "<group>"; };
@@ -566,12 +635,11 @@
 		F200000000000005 /* CashuWallet.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = CashuWallet.entitlements; sourceTree = "<group>"; };
 		F400000000000001 /* CurrencyAmountDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrencyAmountDisplay.swift; sourceTree = "<group>"; };
 		F400000000000002 /* NumberPadAmountInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NumberPadAmountInput.swift; sourceTree = "<group>"; };
-		F400000000000003 /* AuthorizingOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthorizingOverlay.swift; sourceTree = "<group>"; };
 		F400000000000006 /* PaymentRequestDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentRequestDecoder.swift; sourceTree = "<group>"; };
 		F400000000000007 /* MintQuoteDomain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintQuoteDomain.swift; sourceTree = "<group>"; };
 		F400000000000008 /* MintTransferEligibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintTransferEligibility.swift; sourceTree = "<group>"; };
 		F400000000000009 /* MintTransferRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintTransferRoute.swift; sourceTree = "<group>"; };
-		FB989C698CCB0CCD5FA8788D /* IntegrationTestConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = IntegrationTestConfig.swift; path = CashuWallet/Core/IntegrationTestConfig.swift; sourceTree = "<group>"; };
+		FB989C698CCB0CCD5FA8788D /* IntegrationTestConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = IntegrationTestConfig.swift; sourceTree = "<group>"; };
 		FC76C191800770CE8D66B4A0 /* QRContextAccessibilityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QRContextAccessibilityTests.swift; path = CashuWalletTests/QRContextAccessibilityTests.swift; sourceTree = "<group>"; };
 		4E35939E799FD1EB19FE22F5 /* QRCodeStyleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QRCodeStyleTests.swift; path = CashuWalletTests/QRCodeStyleTests.swift; sourceTree = "<group>"; };
 		T1A0000000000001 /* MainTabUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MainTabUITests.swift; path = CashuWalletUITests/MainTabUITests.swift; sourceTree = "<group>"; };
@@ -621,7 +689,7 @@
 		T1B0000000000100 /* ConnectMintContextTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ConnectMintContextTests.swift; path = CashuWalletTests/ConnectMintContextTests.swift; sourceTree = "<group>"; };
 		5DDA5FB4E01D8EAEC9BB97FA /* StoredWalletAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoredWalletAccount.swift; sourceTree = "<group>"; };
 		9804DC8F57E0384EDE3B390B /* StoredWalletAccountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/StoredWalletAccountTests.swift; sourceTree = "<group>"; };
-		65B376BD104CC679F24FFE37 /* AppLockWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../../App/AppLockWindow.swift; sourceTree = "<group>"; };
+		65B376BD104CC679F24FFE37 /* AppLockWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockWindow.swift; sourceTree = "<group>"; };
 		163973969F1D25EA091AC4FF /* AppLockPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/AppLockPresentationTests.swift; sourceTree = "<group>"; };
 		2686B0C8F81DE3346F5643EA /* LightningAddressResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/LightningAddressResolverTests.swift; sourceTree = "<group>"; };
 		199A5C29E6AB4761101E511B /* ReceiveRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiveRecovery.swift; sourceTree = "<group>"; };
@@ -629,9 +697,9 @@
 		8ED477B70CA24BF98A9B4D6A /* DepositRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepositRecovery.swift; sourceTree = "<group>"; };
 		EC7F477F6FD345FCB144F398 /* RecoverDepositView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoverDepositView.swift; sourceTree = "<group>"; };
 		20E4CAFD0E4E40908CB92016 /* DepositRecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuWalletTests/DepositRecoveryTests.swift; sourceTree = "<group>"; };
-		46E5416B3B6D4106B7EF2C85 /* PendingSendRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PendingSendRecovery.swift; path = "CashuWallet/Core/Wallet/PendingSendRecovery.swift"; sourceTree = "<group>"; };
-		85948366C3C542BC933C6CB2 /* WalletManager+SendRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "WalletManager+SendRecovery.swift"; path = "CashuWallet/Core/Wallet/WalletManager+SendRecovery.swift"; sourceTree = "<group>"; };
-		47264B46C5444B5C829B3AEF /* PendingSendRecoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PendingSendRecoveryView.swift; path = "CashuWallet/Views/Send/PendingSendRecoveryView.swift"; sourceTree = "<group>"; };
+		46E5416B3B6D4106B7EF2C85 /* PendingSendRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingSendRecovery.swift; sourceTree = "<group>"; };
+		85948366C3C542BC933C6CB2 /* WalletManager+SendRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletManager+SendRecovery.swift"; sourceTree = "<group>"; };
+		47264B46C5444B5C829B3AEF /* PendingSendRecoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingSendRecoveryView.swift; sourceTree = "<group>"; };
 		3EF74010D5C24BEA8B705A41 /* CashuTopUpInvoiceSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuTopUpInvoiceSheet.swift; sourceTree = "<group>"; };
 		C68F59F7A7AB4D16BAC0CFDB /* PendingSendRecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PendingSendRecoveryTests.swift; path = "CashuWalletTests/PendingSendRecoveryTests.swift"; sourceTree = "<group>"; };
 		BC7FCA44E501A846950D4A42 /* BitchatHex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BitchatHex.swift; sourceTree = "<group>"; };
@@ -687,6 +755,82 @@
 		WMF0000000000602 /* WalletDatabaseLocation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletDatabaseLocation.swift; sourceTree = "<group>"; };
 		WMF0000000000702 /* WalletEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WalletEnvironment.swift; sourceTree = "<group>"; };
 		WMF0000000000802 /* WalletObservationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WalletObservationTests.swift; path = CashuWalletTests/WalletObservationTests.swift; sourceTree = "<group>"; };
+		A896D5410890D7954E8B530B /* Bech32.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bech32.swift; sourceTree = "<group>"; };
+		A129A4ED3C125EA995395296 /* StorageKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageKeys.swift; sourceTree = "<group>"; };
+		C77BC62BDDCA3EF59FA0A47A /* HomeBalance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeBalance.swift; sourceTree = "<group>"; };
+		407136ACD87AF56639B767CC /* AmountlessMeltBlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AmountlessMeltBlock.swift; sourceTree = "<group>"; };
+		CAB9386B5A0E92C884112587 /* PasteTextLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteTextLink.swift; sourceTree = "<group>"; };
+		A8A2553D9E500DC2F02BB9B5 /* LightningAddressResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightningAddressResolver.swift; sourceTree = "<group>"; };
+		BB6432198C17A66B06FBE7FF /* HomeActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeActivity.swift; sourceTree = "<group>"; };
+		7332D2F54655994518B4A887 /* SagaTransactionId.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SagaTransactionId.swift; sourceTree = "<group>"; };
+		22B21F7562ED9FA741FAD888 /* MintReceiptProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintReceiptProjection.swift; sourceTree = "<group>"; };
+		8DCB317E24A632D416B8C8CC /* MintTransferProjection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintTransferProjection.swift; sourceTree = "<group>"; };
+		D62DA0D03857F49DEC2820CE /* MintSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintSelection.swift; sourceTree = "<group>"; };
+		32E7A03D7C7B02655EA023BE /* OnchainDepositStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainDepositStatus.swift; sourceTree = "<group>"; };
+		4C63131DB008C4232EF461E4 /* P2PKPublicKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P2PKPublicKey.swift; sourceTree = "<group>"; };
+		928EF80EFBF611F00C5A30F5 /* WalletManager+FailureRecovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WalletManager+FailureRecovery.swift"; sourceTree = "<group>"; };
+		C95F733486A17E8328A560D2 /* SheetSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetSurface.swift; sourceTree = "<group>"; };
+		5C335681970F167CF0FED216 /* LiquidGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlass.swift; sourceTree = "<group>"; };
+		778C2E6B283185E6267EFB21 /* ButtonStyles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonStyles.swift; sourceTree = "<group>"; };
+		0DD906606F323B0AAFE5F785 /* ContentFitSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentFitSheet.swift; sourceTree = "<group>"; };
+		F9E2D27DA01BC11F22BC6503 /* ScrollEdgeFade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollEdgeFade.swift; sourceTree = "<group>"; };
+		858668048D58A62C9B0BAF94 /* SharedAxis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedAxis.swift; sourceTree = "<group>"; };
+		BE2E0B244B631AAD9BA5F427 /* FaceSwapTouches.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceSwapTouches.swift; sourceTree = "<group>"; };
+		27152C08307478C16B8D4B0F /* MaterializeTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterializeTransition.swift; sourceTree = "<group>"; };
+		B9F21A1D130A215DA9B95867 /* ScreenEntryFade.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenEntryFade.swift; sourceTree = "<group>"; };
+		B6EFB9988E4A08A9EBF2B1A9 /* SheetCloseButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetCloseButton.swift; sourceTree = "<group>"; };
+		161050ACC0F9981323A1BD73 /* ReturnClosesKeyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReturnClosesKeyboard.swift; sourceTree = "<group>"; };
+		2FDA064C98F9015B45EA9553 /* EdgeSwipeBack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeSwipeBack.swift; sourceTree = "<group>"; };
+		C5B1E2BC1B43FDF24FE5F2BE /* SettingsRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsRows.swift; sourceTree = "<group>"; };
+		B0276744977A779E2887F8C7 /* ErrorSeverity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrorSeverity.swift; sourceTree = "<group>"; };
+		9B987738C71A4F541D9D85D4 /* InlineNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineNotice.swift; sourceTree = "<group>"; };
+		5F81D6E7BBE7384DD5C5CC4B /* SheetBackdrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetBackdrop.swift; sourceTree = "<group>"; };
+		D42BBEDE9FC93BE9173DEE71 /* SheetDismissal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SheetDismissal.swift; sourceTree = "<group>"; };
+		FC31108C28C3EE2F0FA76735 /* ConfirmationToast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmationToast.swift; sourceTree = "<group>"; };
+		B525A482C4DAA4B0CB612DA8 /* PaymentStatusView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaymentStatusView.swift; sourceTree = "<group>"; };
+		8E2296C387AA8F02B854A362 /* SpinnerRing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpinnerRing.swift; sourceTree = "<group>"; };
+		31D51706F3B7A5DE965B8C03 /* PayFlowScaffold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PayFlowScaffold.swift; sourceTree = "<group>"; };
+		696FB7DC99CE91DAF26E5AC9 /* ConfirmCautionFace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConfirmCautionFace.swift; sourceTree = "<group>"; };
+		60D44B3EC2C90D9AF778B218 /* NativeEmptyState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeEmptyState.swift; sourceTree = "<group>"; };
+		76BA52B0AA91B2070A140BBB /* RecommendedMint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecommendedMint.swift; sourceTree = "<group>"; };
+		4587231ABAED8AED7F258C97 /* MintAvatarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintAvatarView.swift; sourceTree = "<group>"; };
+		07E86C3B64FCFCB77E3DE5CA /* ActivityDetailPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityDetailPage.swift; sourceTree = "<group>"; };
+		95F37E71D216A3F9724B9396 /* RecoveryWordGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecoveryWordGrid.swift; sourceTree = "<group>"; };
+		6D1142AA4D8CCDFC7918A36F /* DescriptionDetailRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DescriptionDetailRow.swift; sourceTree = "<group>"; };
+		68C7DEFE74D76867CBEB5167 /* OnchainDepositProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnchainDepositProgress.swift; sourceTree = "<group>"; };
+		2A3CAFA3E14C7D99D08937DD /* CashuRequestUnitPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuRequestUnitPickerSheet.swift; sourceTree = "<group>"; };
+		4C9088BF6C54237CDA02E213 /* LightningAddressReceiveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LightningAddressReceiveView.swift; sourceTree = "<group>"; };
+		DF9DF917C5DB5C1687CFF789 /* UnifiedSendView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedSendView.swift; sourceTree = "<group>"; };
+		FF4A751403B55827EE992B4E /* UnitSelectorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnitSelectorSheet.swift; sourceTree = "<group>"; };
+		6CEEA9D38F9608F03A058DE3 /* MintSelectorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintSelectorSheet.swift; sourceTree = "<group>"; };
+		A0B25EB5FFBF763B3FDDB5FB /* MethodPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MethodPickerSheet.swift; sourceTree = "<group>"; };
+		8E098C43CB617C4D9A9D3CEB /* AddMintToPaySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddMintToPaySheet.swift; sourceTree = "<group>"; };
+		4EF6A2DDF3E01D9AD046F6A6 /* ShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheet.swift; sourceTree = "<group>"; };
+		58FE153F0288464D157E231D /* CashuTokenShareSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CashuTokenShareSheet.swift; sourceTree = "<group>"; };
+		66704CB43746E60D2E71C363 /* NostrKeysSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NostrKeysSettingsSection.swift; sourceTree = "<group>"; };
+		DD2E3434C08723944B965A7A /* NostrRelaysSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NostrRelaysSettingsSection.swift; sourceTree = "<group>"; };
+		30A65D4D45939FA72FE32F32 /* NostrMintBackupSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NostrMintBackupSettingsSection.swift; sourceTree = "<group>"; };
+		C29CC9EC188DC1CE2CE71811 /* SecuritySettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecuritySettingsSection.swift; sourceTree = "<group>"; };
+		DD0A0C97FADB1F7277B9FFA5 /* QRCodeDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCodeDetailSheet.swift; sourceTree = "<group>"; };
+		A0270388266A8D4E14557C3D /* RestoreWalletView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreWalletView.swift; sourceTree = "<group>"; };
+		57187A82BB1D6DC779345172 /* ImportP2PKSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportP2PKSheet.swift; sourceTree = "<group>"; };
+		CEDE9DEBB190E923B75B2F72 /* BackupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupView.swift; sourceTree = "<group>"; };
+		F20E0E456AC64364EA08EFDE /* ICloudBackupSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ICloudBackupSettingsView.swift; sourceTree = "<group>"; };
+		C39F1EDD12F10A069F679571 /* MintPickerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintPickerSheet.swift; sourceTree = "<group>"; };
+		EC4869F14BA70090280E9426 /* ImportNsecSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportNsecSheet.swift; sourceTree = "<group>"; };
+		0F45D9F1806986AB22F5F071 /* KeyCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyCard.swift; sourceTree = "<group>"; };
+		405AD8C6B1D7D09D9C523967 /* PrivateKeyRevealSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateKeyRevealSheet.swift; sourceTree = "<group>"; };
+		FA98821A6113B8F0B9F1A370 /* P2PKKeyDisplay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = P2PKKeyDisplay.swift; sourceTree = "<group>"; };
+		2674D36E98CDA161F0AE7053 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
+		0D65B563C7A6514476F91261 /* AppLockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockView.swift; sourceTree = "<group>"; };
+		5F3390E989004C4DD0D411F5 /* AppLockManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLockManager.swift; sourceTree = "<group>"; };
+		C4FFBFD39F533CB93BC7042D /* SendAmountDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendAmountDestination.swift; sourceTree = "<group>"; };
+		6EFF7A0C8142AA7AAB5E74CA /* MeltMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeltMode.swift; sourceTree = "<group>"; };
+		BCD791A2687FC69F88FCC94D /* MintLogoCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MintLogoCache.swift; sourceTree = "<group>"; };
+		3ADCBBF0C640A9686382F2D8 /* CachedAsyncImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CachedAsyncImage.swift; sourceTree = "<group>"; };
+		485F47FF2D546B552A96B793 /* ReceiveMintSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReceiveMintSelection.swift; sourceTree = "<group>"; };
+		8A10BA4A888D8834DC903B4E /* ReusableMintPaymentObservation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReusableMintPaymentObservation.swift; sourceTree = "<group>"; };
+		BBB1F4CB9EA2C9D0F33837C2 /* PrivacyCoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyCoverView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -809,17 +953,11 @@
 		4000000000000000 = {
 			isa = PBXGroup;
 			children = (
-				47264B46C5444B5C829B3AEF /* PendingSendRecoveryView.swift */,
-				85948366C3C542BC933C6CB2 /* WalletManager+SendRecovery.swift */,
-				46E5416B3B6D4106B7EF2C85 /* PendingSendRecovery.swift */,
 				4100000000000001 /* CashuWallet */,
 				6A8EC9592F26983E0058C21B /* Frameworks */,
 				4100000000000002 /* Products */,
 				172BA94269E4241413C46309 /* CashuWalletTests */,
 				46FCF584756C5A2EEED0B106 /* CashuWalletUITests */,
-				FB989C698CCB0CCD5FA8788D /* IntegrationTestConfig.swift */,
-				A0C011000000000000000004 /* UITestNPCClient.swift */,
-				A0C011000000000000000006 /* UITestNWCService.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -854,6 +992,13 @@
 				2100000000000001 /* CashuWalletApp.swift */,
 				WMF0000000000702 /* WalletEnvironment.swift */,
 				2100000000000002 /* ContentView.swift */,
+				A9A700000000000000000002 /* AppRuntime.swift */,
+				AV00000000000011 /* AppVersion.swift */,
+				FB989C698CCB0CCD5FA8788D /* IntegrationTestConfig.swift */,
+				65B376BD104CC679F24FFE37 /* AppLockWindow.swift */,
+				2674D36E98CDA161F0AE7053 /* MainTabView.swift */,
+				0D65B563C7A6514476F91261 /* AppLockView.swift */,
+				BBB1F4CB9EA2C9D0F33837C2 /* PrivacyCoverView.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -862,41 +1007,19 @@
 			isa = PBXGroup;
 			children = (
 				1544891597207A4646EF28E2 /* Bitchat */,
-				72AF0EF42FEF2300001AD6AC /* SentryService.swift */,
-				AA00000000000020 /* Protocols */,
 				AA00000000000021 /* Navigation */,
 				BB00000000000020 /* Services */,
-				6A8EC9312F2448B60058C21B /* MintDiscoveryManager.swift */,
-				6A8EC94D2F25A0000058C21B /* NostrService.swift */,
-				6A8EC94F2F25A0000058C21B /* NPCService.swift */,
-				CC000000000000A2 /* NWCManager.swift */,
-				AC00000000000002 /* CashuRequestStore.swift */,
-				6A8EC94B2F2590000058C21B /* PriceService.swift */,
-				6A8EC92F2F2442EF0058C21B /* SettingsManager.swift */,
 				D300000000000101 /* Wallet */,
-				2100000000000005 /* KeychainService.swift */,
-				EE00000000000014 /* TokenParser.swift */,
-				AE00000000000013 /* AmountDisplayContext.swift */,
-				AE00000000000014 /* AmountEntry.swift */,
-				EE00000000000015 /* AmountFormatter.swift */,
-				AV00000000000011 /* AppVersion.swift */,
-				WS00000000000017 /* P2PKKeyStore.swift */,
-				EE00000000000013 /* SettingsStore.swift */,
-				EE00000000000012 /* WalletStore.swift */,
-				DD00000000000011 /* AppLogger.swift */,
-				A9A700000000000000000002 /* AppRuntime.swift */,
-				DD00000000000012 /* BIP39WordList.swift */,
-				SE00000000000012 /* SeedPhraseEntry.swift */,
-				DD00000000000013 /* HapticFeedback.swift */,
-				CB00000000000013 /* Clipboard.swift */,
-				F400000000000006 /* PaymentRequestDecoder.swift */,
-				F400000000000007 /* MintQuoteDomain.swift */,
-				F400000000000008 /* MintTransferEligibility.swift */,
-				F400000000000009 /* MintTransferRoute.swift */,
-				AC00000000000003 /* PaymentRequestBuilder.swift */,
-				AC00000000000006 /* CDKCashuRequestInbox.swift */,
-				AC0000000000000C /* NostrMintBackupService.swift */,
-				AC00000000000007 /* CashuRequestListener.swift */,
+				41E48BE34E68A5F7522A93A5 /* Nostr */,
+				110CAC272F8439F82DCA82A3 /* Storage */,
+				19B42828E904A00D6F8B289A /* Formatting */,
+				681A61A77ED5C6561B0D6AF7 /* Requests */,
+				12857A6AF1AB628D63BE05D8 /* LightningAddress */,
+				336F97EAE22E27FCA1F5A002 /* WalletConnect */,
+				4435ED1470165553A893D8A0 /* Mints */,
+				C2DC20D69F8F73C77E65C840 /* Settings */,
+				A9BD859ECEE29BD7C52BAAA7 /* Security */,
+				EC93B68D578847EA7D9A7E03 /* Diagnostics */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -967,7 +1090,6 @@
 			isa = PBXGroup;
 			children = (
 				6A8EC9402F2576800058C21B /* ReceiveTokenDetailView.swift */,
-				2100000000000009 /* ReceiveView.swift */,
 				210000000000000A /* ReceiveLightningView.swift */,
 				C1F100000000000000000081 /* ReceiveRequestFlow.swift */,
 				AC00000000000008 /* CashuRequestDetailView.swift */,
@@ -975,6 +1097,11 @@
 				AC0000000000000A /* CashuRequestMintPickerSheet.swift */,
 				AC0000000000000B /* CashuRequestAmountPickerSheet.swift */,
 				AC0000000000000D /* ReusableOfferDescriptionSheet.swift */,
+				2A3CAFA3E14C7D99D08937DD /* CashuRequestUnitPickerSheet.swift */,
+				2100000000000009 /* UnifiedReceiveView.swift */,
+				4C9088BF6C54237CDA02E213 /* LightningAddressReceiveView.swift */,
+				485F47FF2D546B552A96B793 /* ReceiveMintSelection.swift */,
+				8A10BA4A888D8834DC903B4E /* ReusableMintPaymentObservation.swift */,
 			);
 			path = Receive;
 			sourceTree = "<group>";
@@ -988,6 +1115,11 @@
 				C1F100000000000000000061 /* SendFlow.swift */,
 				C1F100000000000000000051 /* CashuRequestFeeEstimate.swift */,
 				3EF74010D5C24BEA8B705A41 /* CashuTopUpInvoiceSheet.swift */,
+				47264B46C5444B5C829B3AEF /* PendingSendRecoveryView.swift */,
+				DF9DF917C5DB5C1687CFF789 /* UnifiedSendView.swift */,
+				8E098C43CB617C4D9A9D3CEB /* AddMintToPaySheet.swift */,
+				C4FFBFD39F533CB93BC7042D /* SendAmountDestination.swift */,
+				6EFF7A0C8142AA7AAB5E74CA /* MeltMode.swift */,
 			);
 			path = Send;
 			sourceTree = "<group>";
@@ -1004,6 +1136,7 @@
 				21000000000000CE /* AddMintSheet.swift */,
 				2100000000000100 /* ConnectMintView.swift */,
 				21000000000000CD /* MintDiscoverySheet.swift */,
+				76BA52B0AA91B2070A140BBB /* RecommendedMint.swift */,
 			);
 			path = Mints;
 			sourceTree = "<group>";
@@ -1026,12 +1159,25 @@
 				CC00000000000012 /* BackupSettingsSection.swift */,
 				EC7F477F6FD345FCB144F398 /* RecoverDepositView.swift */,
 				CC00000000000018 /* LightningAddressSettingsSection.swift */,
-				CC00000000000015 /* NostrSettingsSection.swift */,
-				CC000000000000B2 /* NWCSettingsSection.swift */,
 				CC00000000000014 /* P2PKSettingsSection.swift */,
 				CC00000000000016 /* PrivacySettingsSection.swift */,
 				F42500000000000000000004 /* ContactlessSettingsView.swift */,
-				CC00000000000011 /* ThemeSettingsSection.swift */,
+				C5B1E2BC1B43FDF24FE5F2BE /* SettingsRows.swift */,
+				66704CB43746E60D2E71C363 /* NostrKeysSettingsSection.swift */,
+				DD2E3434C08723944B965A7A /* NostrRelaysSettingsSection.swift */,
+				30A65D4D45939FA72FE32F32 /* NostrMintBackupSettingsSection.swift */,
+				C29CC9EC188DC1CE2CE71811 /* SecuritySettingsSection.swift */,
+				DD0A0C97FADB1F7277B9FFA5 /* QRCodeDetailSheet.swift */,
+				A0270388266A8D4E14557C3D /* RestoreWalletView.swift */,
+				57187A82BB1D6DC779345172 /* ImportP2PKSheet.swift */,
+				CEDE9DEBB190E923B75B2F72 /* BackupView.swift */,
+				F20E0E456AC64364EA08EFDE /* ICloudBackupSettingsView.swift */,
+				C39F1EDD12F10A069F679571 /* MintPickerSheet.swift */,
+				EC4869F14BA70090280E9426 /* ImportNsecSheet.swift */,
+				CC00000000000011 /* CurrencyPickerSheet.swift */,
+				CC000000000000B2 /* NWCSettingsView.swift */,
+				0F45D9F1806986AB22F5F071 /* KeyCard.swift */,
+				405AD8C6B1D7D09D9C523967 /* PrivateKeyRevealSheet.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -1049,9 +1195,7 @@
 		4300000000000007 /* Components */ = {
 			isa = PBXGroup;
 			children = (
-				6A8EC9422F257FFB0058C21B /* ActivityOrbView.swift */,
 				6AF1E1D12F310A010058C21B /* AsciiField.swift */,
-				AB00000000000060 /* MintSelectorRow.swift */,
 				14B9795059FDE9BAEE232693 /* MintPickerRow.swift */,
 				6074DC1273E39450F63BD412 /* RestoreStagedMintRow.swift */,
 				B7E760221E594D899683572C /* RestoreMintProgressRow.swift */,
@@ -1065,7 +1209,6 @@
 				DD00000000000014 /* ErrorBannerView.swift */,
 				PK00000000000013 /* PrivateKeyEntry.swift */,
 				AC5100000000000000000002 /* ActionConfirmationSheet.swift */,
-				3DC08FE85DFC643906176894 /* LiquidGlassModifiers.swift */,
 				21000000000000CF /* MintMethodIcons.swift */,
 				CC00000000000021 /* PressableButtonStyle.swift */,
 				MA00000000000011 /* MethodActionRow.swift */,
@@ -1073,6 +1216,32 @@
 				AB00000000000052 /* TransactionAmountColumn.swift */,
 				FD9210000000000000000002 /* HistoryTransactionRow.swift */,
 				AB00000000000053 /* CashuRequestAmountColumn.swift */,
+				CAB9386B5A0E92C884112587 /* PasteTextLink.swift */,
+				B6EFB9988E4A08A9EBF2B1A9 /* SheetCloseButton.swift */,
+				161050ACC0F9981323A1BD73 /* ReturnClosesKeyboard.swift */,
+				2FDA064C98F9015B45EA9553 /* EdgeSwipeBack.swift */,
+				B0276744977A779E2887F8C7 /* ErrorSeverity.swift */,
+				9B987738C71A4F541D9D85D4 /* InlineNotice.swift */,
+				FC31108C28C3EE2F0FA76735 /* ConfirmationToast.swift */,
+				B525A482C4DAA4B0CB612DA8 /* PaymentStatusView.swift */,
+				8E2296C387AA8F02B854A362 /* SpinnerRing.swift */,
+				31D51706F3B7A5DE965B8C03 /* PayFlowScaffold.swift */,
+				696FB7DC99CE91DAF26E5AC9 /* ConfirmCautionFace.swift */,
+				60D44B3EC2C90D9AF778B218 /* NativeEmptyState.swift */,
+				4587231ABAED8AED7F258C97 /* MintAvatarView.swift */,
+				07E86C3B64FCFCB77E3DE5CA /* ActivityDetailPage.swift */,
+				AB00000000000060 /* AmountEntryMintSelector.swift */,
+				95F37E71D216A3F9724B9396 /* RecoveryWordGrid.swift */,
+				6D1142AA4D8CCDFC7918A36F /* DescriptionDetailRow.swift */,
+				68C7DEFE74D76867CBEB5167 /* OnchainDepositProgress.swift */,
+				FF4A751403B55827EE992B4E /* UnitSelectorSheet.swift */,
+				6CEEA9D38F9608F03A058DE3 /* MintSelectorSheet.swift */,
+				A0B25EB5FFBF763B3FDDB5FB /* MethodPickerSheet.swift */,
+				4EF6A2DDF3E01D9AD046F6A6 /* ShareSheet.swift */,
+				58FE153F0288464D157E231D /* CashuTokenShareSheet.swift */,
+				FA98821A6113B8F0B9F1A370 /* P2PKKeyDisplay.swift */,
+				BCD791A2687FC69F88FCC94D /* MintLogoCache.swift */,
+				3ADCBBF0C640A9686382F2D8 /* CachedAsyncImage.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -1112,15 +1281,6 @@
 			name = iOS;
 			sourceTree = "<group>";
 		};
-		AA00000000000020 /* Protocols */ = {
-			isa = PBXGroup;
-			children = (
-				AA00000000000012 /* CurrencyProtocol.swift */,
-				AA00000000000014 /* StorageProtocol.swift */,
-			);
-			path = Protocols;
-			sourceTree = "<group>";
-		};
 		AA00000000000021 /* Navigation */ = {
 			isa = PBXGroup;
 			children = (
@@ -1146,6 +1306,7 @@
 				D10000000000010F /* MintTransferEngine.swift */,
 				C0A5F06000000000000000A2 /* CashuRequestTopUpEngine.swift */,
 				F06000000000000000000002 /* FocusedMintQuoteMonitor.swift */,
+				F400000000000007 /* MintQuoteDomain.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -1155,7 +1316,6 @@
 			children = (
 				2100000000000004 /* WalletManager.swift */,
 				5DDA5FB4E01D8EAEC9BB97FA /* StoredWalletAccount.swift */,
-				65B376BD104CC679F24FFE37 /* AppLockWindow.swift */,
 				199A5C29E6AB4761101E511B /* ReceiveRecovery.swift */,
 				D100000000000101 /* WalletManager+Lifecycle.swift */,
 				D100000000000102 /* WalletManager+NPC.swift */,
@@ -1177,6 +1337,9 @@
 				WS00000000000012 /* WalletScopedComponents.swift */,
 				8ED477B70CA24BF98A9B4D6A /* DepositRecovery.swift */,
 				WMF0000000000000 /* Storage */,
+				46E5416B3B6D4106B7EF2C85 /* PendingSendRecovery.swift */,
+				85948366C3C542BC933C6CB2 /* WalletManager+SendRecovery.swift */,
+				928EF80EFBF611F00C5A30F5 /* WalletManager+FailureRecovery.swift */,
 			);
 			path = Wallet;
 			sourceTree = "<group>";
@@ -1185,6 +1348,7 @@
 			isa = PBXGroup;
 			children = (
 				D100000000000212 /* Data+Hashing.swift */,
+				4C63131DB008C4232EF461E4 /* P2PKPublicKey.swift */,
 				D100000000000205 /* WalletNotifications.swift */,
 			);
 			path = Foundation;
@@ -1194,6 +1358,7 @@
 			isa = PBXGroup;
 			children = (
 				D100000000000204 /* MintInfo.swift */,
+				D62DA0D03857F49DEC2820CE /* MintSelection.swift */,
 				D100000000000290 /* MintTransfer.swift */,
 				A09100000000000000000004 /* MintURLIdentity.swift */,
 			);
@@ -1206,6 +1371,7 @@
 				D100000000000201 /* PaymentMethodKind.swift */,
 				D100000000000202 /* PaymentRequestParser.swift */,
 				D100000000000203 /* OnchainExplorer.swift */,
+				32E7A03D7C7B02655EA023BE /* OnchainDepositStatus.swift */,
 			);
 			path = Payments;
 			sourceTree = "<group>";
@@ -1241,6 +1407,10 @@
 			children = (
 				D100000000000208 /* WalletTransaction.swift */,
 				D100000000000213 /* TransactionTechnicalDetails.swift */,
+				BB6432198C17A66B06FBE7FF /* HomeActivity.swift */,
+				7332D2F54655994518B4A887 /* SagaTransactionId.swift */,
+				22B21F7562ED9FA741FAD888 /* MintReceiptProjection.swift */,
+				8DCB317E24A632D416B8C8CC /* MintTransferProjection.swift */,
 			);
 			path = Transactions;
 			sourceTree = "<group>";
@@ -1261,6 +1431,18 @@
 				D524F7B6EDC481010F7CDA63 /* CashuTextRole.swift */,
 				CM00000000000011 /* CashuMotion.swift */,
 				4F131731BE27EACCD69C8AFA /* AmountLockup.swift */,
+				DD00000000000013 /* HapticFeedback.swift */,
+				C95F733486A17E8328A560D2 /* SheetSurface.swift */,
+				5C335681970F167CF0FED216 /* LiquidGlass.swift */,
+				778C2E6B283185E6267EFB21 /* ButtonStyles.swift */,
+				0DD906606F323B0AAFE5F785 /* ContentFitSheet.swift */,
+				F9E2D27DA01BC11F22BC6503 /* ScrollEdgeFade.swift */,
+				858668048D58A62C9B0BAF94 /* SharedAxis.swift */,
+				BE2E0B244B631AAD9BA5F427 /* FaceSwapTouches.swift */,
+				27152C08307478C16B8D4B0F /* MaterializeTransition.swift */,
+				B9F21A1D130A215DA9B95867 /* ScreenEntryFade.swift */,
+				5F81D6E7BBE7384DD5C5CC4B /* SheetBackdrop.swift */,
+				D42BBEDE9FC93BE9173DEE71 /* SheetDismissal.swift */,
 			);
 			name = DesignSystem;
 			path = DesignSystem;
@@ -1271,7 +1453,6 @@
 			children = (
 				F400000000000001 /* CurrencyAmountDisplay.swift */,
 				F400000000000002 /* NumberPadAmountInput.swift */,
-				F400000000000003 /* AuthorizingOverlay.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -1398,6 +1579,113 @@
 				WMF0000000000402 /* WalletReplacementCheckpoint.swift */,
 			);
 			path = Storage;
+			sourceTree = "<group>";
+		};
+		41E48BE34E68A5F7522A93A5 /* Nostr */ = {
+			isa = PBXGroup;
+			children = (
+				A896D5410890D7954E8B530B /* Bech32.swift */,
+				AC0000000000000C /* NostrMintBackupService.swift */,
+				6A8EC94D2F25A0000058C21B /* NostrService.swift */,
+			);
+			path = Nostr;
+			sourceTree = "<group>";
+		};
+		110CAC272F8439F82DCA82A3 /* Storage */ = {
+			isa = PBXGroup;
+			children = (
+				2100000000000005 /* KeychainService.swift */,
+				A129A4ED3C125EA995395296 /* StorageKeys.swift */,
+				AA00000000000014 /* StorageProtocol.swift */,
+				EE00000000000012 /* WalletStore.swift */,
+			);
+			path = Storage;
+			sourceTree = "<group>";
+		};
+		19B42828E904A00D6F8B289A /* Formatting */ = {
+			isa = PBXGroup;
+			children = (
+				AE00000000000013 /* AmountDisplayContext.swift */,
+				AE00000000000014 /* AmountEntry.swift */,
+				EE00000000000015 /* AmountFormatter.swift */,
+				AA00000000000012 /* Currency.swift */,
+				C77BC62BDDCA3EF59FA0A47A /* HomeBalance.swift */,
+				6A8EC94B2F2590000058C21B /* PriceService.swift */,
+			);
+			path = Formatting;
+			sourceTree = "<group>";
+		};
+		681A61A77ED5C6561B0D6AF7 /* Requests */ = {
+			isa = PBXGroup;
+			children = (
+				407136ACD87AF56639B767CC /* AmountlessMeltBlock.swift */,
+				AC00000000000007 /* CashuRequestListener.swift */,
+				AC00000000000002 /* CashuRequestStore.swift */,
+				AC00000000000006 /* CDKCashuRequestInbox.swift */,
+				AC00000000000003 /* PaymentRequestBuilder.swift */,
+				F400000000000006 /* PaymentRequestDecoder.swift */,
+				EE00000000000014 /* TokenParser.swift */,
+			);
+			path = Requests;
+			sourceTree = "<group>";
+		};
+		12857A6AF1AB628D63BE05D8 /* LightningAddress */ = {
+			isa = PBXGroup;
+			children = (
+				A8A2553D9E500DC2F02BB9B5 /* LightningAddressResolver.swift */,
+				6A8EC94F2F25A0000058C21B /* NPCService.swift */,
+				A0C011000000000000000004 /* UITestNPCClient.swift */,
+			);
+			path = LightningAddress;
+			sourceTree = "<group>";
+		};
+		336F97EAE22E27FCA1F5A002 /* WalletConnect */ = {
+			isa = PBXGroup;
+			children = (
+				CC000000000000A2 /* NWCManager.swift */,
+				A0C011000000000000000006 /* UITestNWCService.swift */,
+			);
+			path = WalletConnect;
+			sourceTree = "<group>";
+		};
+		4435ED1470165553A893D8A0 /* Mints */ = {
+			isa = PBXGroup;
+			children = (
+				6A8EC9312F2448B60058C21B /* MintDiscoveryManager.swift */,
+				F400000000000008 /* MintTransferEligibility.swift */,
+				F400000000000009 /* MintTransferRoute.swift */,
+			);
+			path = Mints;
+			sourceTree = "<group>";
+		};
+		C2DC20D69F8F73C77E65C840 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				WS00000000000017 /* P2PKKeyStore.swift */,
+				6A8EC92F2F2442EF0058C21B /* SettingsManager.swift */,
+				EE00000000000013 /* SettingsStore.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
+		A9BD859ECEE29BD7C52BAAA7 /* Security */ = {
+			isa = PBXGroup;
+			children = (
+				5F3390E989004C4DD0D411F5 /* AppLockManager.swift */,
+				DD00000000000012 /* BIP39WordList.swift */,
+				CB00000000000013 /* Clipboard.swift */,
+				SE00000000000012 /* SeedPhraseEntry.swift */,
+			);
+			path = Security;
+			sourceTree = "<group>";
+		};
+		EC93B68D578847EA7D9A7E03 /* Diagnostics */ = {
+			isa = PBXGroup;
+			children = (
+				DD00000000000011 /* AppLogger.swift */,
+				72AF0EF42FEF2300001AD6AC /* SentryService.swift */,
+			);
+			path = Diagnostics;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1694,7 +1982,12 @@
 				1100000000000001 /* CashuWalletApp.swift in Sources */,
 				6A8EC9342F244BD80058C21B /* ScannerWrapperView.swift in Sources */,
 				1100000000000002 /* ContentView.swift in Sources */,
+				AD0CB6440C0BE4A1121C0552 /* AppLockManager.swift in Sources */,
+				58C95D54994C7F5A1B427DD5 /* AppLockView.swift in Sources */,
+				59F60220A74E81B0079FB445 /* PrivacyCoverView.swift in Sources */,
+				6DD1A487724FA718BE226B39 /* MainTabView.swift in Sources */,
 				6A8EC9362F244C8C0058C21B /* TransactionDetailView.swift in Sources */,
+				29E1D047C31D91038B5C04CB /* DescriptionDetailRow.swift in Sources */,
 				1100000000000004 /* WalletManager.swift in Sources */,
 				F9B9C2789923138C562B8CBF /* StoredWalletAccount.swift in Sources */,
 				36245814414F1DB5CF522A7E /* AppLockWindow.swift in Sources */,
@@ -1714,19 +2007,26 @@
 				AC5100000000000000000003 /* ActionErrorMessages.swift in Sources */,
 				D20000000000010C /* PendingTokenClaim.swift in Sources */,
 				D20000000000010D /* WalletOperationCoordinator.swift in Sources */,
+				CAC0FDB3CE7FDC9F120AE56E /* WalletManager+FailureRecovery.swift in Sources */,
 				WS00000000000001 /* WalletScopedRegistry.swift in Sources */,
 				WS00000000000002 /* WalletScopedComponents.swift in Sources */,
 				308A34C268A34350989D0C6A /* DepositRecovery.swift in Sources */,
 				D200000000000201 /* PaymentMethodKind.swift in Sources */,
 				D200000000000202 /* PaymentRequestParser.swift in Sources */,
 				D200000000000203 /* OnchainExplorer.swift in Sources */,
+				5892E68D7D254CD03DFCB5F0 /* OnchainDepositStatus.swift in Sources */,
 				D200000000000204 /* MintInfo.swift in Sources */,
+				FB83868BF07FCF046AACEDB7 /* MintSelection.swift in Sources */,
 				D200000000000290 /* MintTransfer.swift in Sources */,
 				A09100000000000000000003 /* MintURLIdentity.swift in Sources */,
 				D200000000000205 /* WalletNotifications.swift in Sources */,
 				D200000000000206 /* QuoteModels.swift in Sources */,
 				D200000000000207 /* QuoteStates.swift in Sources */,
 				D200000000000208 /* WalletTransaction.swift in Sources */,
+				6EE2976B50378A1BCA5FB124 /* MintTransferProjection.swift in Sources */,
+				FE3505B4BB1CE6384AE24751 /* MintReceiptProjection.swift in Sources */,
+				DCEF20E352AF58109DE32F61 /* SagaTransactionId.swift in Sources */,
+				91AA145EFB6B179F77033C43 /* HomeActivity.swift in Sources */,
 				D200000000000213 /* TransactionTechnicalDetails.swift in Sources */,
 				D200000000000214 /* WalletManager+TransactionDetails.swift in Sources */,
 				D200000000000215 /* TransactionTechnicalDetailsView.swift in Sources */,
@@ -1735,6 +2035,7 @@
 				E36800000000000000000002 /* MintRestoreBatch.swift in Sources */,
 				D200000000000211 /* TokenInfo.swift in Sources */,
 				D200000000000212 /* Data+Hashing.swift in Sources */,
+				8FE40726E4E76ED803634BD9 /* P2PKPublicKey.swift in Sources */,
 				1100000000000005 /* KeychainService.swift in Sources */,
 				AB00000000000001 /* CashuRequest.swift in Sources */,
 				1100000000000007 /* MainWalletView.swift in Sources */,
@@ -1754,19 +2055,35 @@
 				1100000000000C55 /* OnboardingHandoff.swift in Sources */,
 				6A8EC9412F2576800058C21B /* ReceiveTokenDetailView.swift in Sources */,
 				6A8EC9302F2442F00058C21B /* SettingsManager.swift in Sources */,
-				1100000000000009 /* ReceiveView.swift in Sources */,
+				1100000000000009 /* UnifiedReceiveView.swift in Sources */,
 				6A8EC9322F2448B60058C21B /* MintDiscoveryManager.swift in Sources */,
-				6A8EC9452F257FFB0058C21B /* ActivityOrbView.swift in Sources */,
+				5A2704C874514FB9DD64AB24 /* MintAvatarView.swift in Sources */,
+				A1C8F95A13484E6A01C00E83 /* CachedAsyncImage.swift in Sources */,
+				C2B88BAE19759F5D1E634B8A /* MintLogoCache.swift in Sources */,
+				02DB938F9892D09A4D10B909 /* RecommendedMint.swift in Sources */,
+				ED7A56A6612A903F832EB011 /* NativeEmptyState.swift in Sources */,
 				6AF1E1D02F310A010058C21B /* AsciiField.swift in Sources */,
-				AB00000000000061 /* MintSelectorRow.swift in Sources */,
+				AB00000000000061 /* AmountEntryMintSelector.swift in Sources */,
 				0CDDC2436692F1886D7CD29A /* MintPickerRow.swift in Sources */,
 				60E000177DBCB05DF08580F0 /* RestoreStagedMintRow.swift in Sources */,
 				92F95725A5BC282D8A4EAE08 /* RestoreMintProgressRow.swift in Sources */,
 				C12000000000000000000002 /* RestoreFlowModel.swift in Sources */,
 				A50100000000000000000001 /* TransactionRowView.swift in Sources */,
 				110000000000000A /* ReceiveLightningView.swift in Sources */,
+				26FE5536C9F1C8B5E62250ED /* ReusableMintPaymentObservation.swift in Sources */,
+				353C24525219AE46BA0659EB /* ReceiveMintSelection.swift in Sources */,
+				8E86EDA948E17C19891EC685 /* OnchainDepositProgress.swift in Sources */,
 				C1F100000000000000000082 /* ReceiveRequestFlow.swift in Sources */,
 				110000000000000B /* SendView.swift in Sources */,
+				53FC33AE56C5798B82BE2045 /* CashuTokenShareSheet.swift in Sources */,
+				809B4EAAC349D991BD4FF385 /* ShareSheet.swift in Sources */,
+				1C6872ADFDC1E78C89D7FD30 /* AddMintToPaySheet.swift in Sources */,
+				4A8DABDF9C71412325948DFE /* MethodPickerSheet.swift in Sources */,
+				346D4BEC85E923F50B00C189 /* MintSelectorSheet.swift in Sources */,
+				74A45B35B8DFCCC1362129BA /* UnitSelectorSheet.swift in Sources */,
+				2AE43BA9D0CE43622F2702B3 /* UnifiedSendView.swift in Sources */,
+				216B362E9409973B3CCAD962 /* MeltMode.swift in Sources */,
+				A5F66C6081362136D90AB35B /* SendAmountDestination.swift in Sources */,
 				C1F100000000000000000032 /* SendEcashFlow.swift in Sources */,
 				C1F100000000000000000062 /* SendFlow.swift in Sources */,
 				C1F100000000000000000052 /* CashuRequestFeeEstimate.swift in Sources */,
@@ -1782,36 +2099,54 @@
 				11000000000000CD /* MintDiscoverySheet.swift in Sources */,
 				110000000000000D /* HistoryView.swift in Sources */,
 				110000000000000E /* SettingsView.swift in Sources */,
+				C90AD7F9789F8463FB3947E6 /* ImportNsecSheet.swift in Sources */,
+				8E46CDE81035CC8D3A08C3A3 /* MintPickerSheet.swift in Sources */,
+				93251C9BC6B503620C72E500 /* ICloudBackupSettingsView.swift in Sources */,
+				B9B3B0E6D1F13A8581D87DB1 /* BackupView.swift in Sources */,
+				A2CA5C3E290EE07D8456A2BE /* ImportP2PKSheet.swift in Sources */,
+				7002C24D9C8E8F312688E5FB /* RestoreWalletView.swift in Sources */,
+				A24EBBCAFC115BEA1BAA4E41 /* QRCodeDetailSheet.swift in Sources */,
+				41180CC9F593D52956382D57 /* SecuritySettingsSection.swift in Sources */,
 				1100000000000010 /* QRCodeView.swift in Sources */,
 				239C97B050975F875F273774 /* QRCodeStyle.swift in Sources */,
 				EA1850000000000000000001 /* PaymentDetailContent.swift in Sources */,
+				01F3CD9FFD6587760782EC11 /* ActivityDetailPage.swift in Sources */,
 				6A8EC9482F2580000058C21B /* TransactionIcon.swift in Sources */,
 				6A8EC94A2F2590000058C21B /* PriceService.swift in Sources */,
 				6A8EC94C2F25A0000058C21B /* NostrService.swift in Sources */,
+				8DCAC444E6F0D8C22DED19C0 /* Bech32.swift in Sources */,
 				A0C011000000000000000003 /* UITestNPCClient.swift in Sources */,
 				A0C011000000000000000005 /* UITestNWCService.swift in Sources */,
 				6A8EC94E2F25A0000058C21B /* NPCService.swift in Sources */,
 				CC000000000000A1 /* NWCManager.swift in Sources */,
 				AB00000000000002 /* CashuRequestStore.swift in Sources */,
 				72AF0EF52FEF2300001AD6AC /* SentryService.swift in Sources */,
-				AA00000000000002 /* CurrencyProtocol.swift in Sources */,
+				AA00000000000002 /* Currency.swift in Sources */,
+				4B9FC89C7EBECD9CF12D0E09 /* HomeBalance.swift in Sources */,
 				AA00000000000004 /* StorageProtocol.swift in Sources */,
+				6F3041BB5E670AAD56D28D2B /* StorageKeys.swift in Sources */,
 				AA00000000000005 /* NavigationManager.swift in Sources */,
 				BB00000000000001 /* MintService.swift in Sources */,
 				BB00000000000002 /* TransactionService.swift in Sources */,
 				BB00000000000003 /* TokenService.swift in Sources */,
 				BB00000000000004 /* LightningService.swift in Sources */,
+				0CCAC676D269DCD3174CE439 /* LightningAddressResolver.swift in Sources */,
 				A09100000000000000000001 /* MintQuoteRecovery.swift in Sources */,
 				C33400000000000000000001 /* MintQuoteReconciler.swift in Sources */,
 				D20000000000010F /* MintTransferEngine.swift in Sources */,
 				C0A5F06000000000000000A1 /* CashuRequestTopUpEngine.swift in Sources */,
 				F06000000000000000000001 /* FocusedMintQuoteMonitor.swift in Sources */,
-				CC00000000000001 /* ThemeSettingsSection.swift in Sources */,
+				CC00000000000001 /* CurrencyPickerSheet.swift in Sources */,
 				CC00000000000002 /* BackupSettingsSection.swift in Sources */,
 				8848F6B8FAAB4327BC310907 /* RecoverDepositView.swift in Sources */,
 				CC00000000000004 /* P2PKSettingsSection.swift in Sources */,
-				CC00000000000005 /* NostrSettingsSection.swift in Sources */,
-				CC000000000000B1 /* NWCSettingsSection.swift in Sources */,
+				3BA87E82E11EFDE16797F487 /* P2PKKeyDisplay.swift in Sources */,
+				C2373F69D1A8AF2CF76BEE98 /* PrivateKeyRevealSheet.swift in Sources */,
+				69BF9508E665DEDFA743B9FF /* KeyCard.swift in Sources */,
+				764F756693EC7CDE441190C7 /* NostrMintBackupSettingsSection.swift in Sources */,
+				11DF2CA72F5882DD233C3121 /* NostrRelaysSettingsSection.swift in Sources */,
+				773472010F5D2B259ADD027E /* NostrKeysSettingsSection.swift in Sources */,
+				CC000000000000B1 /* NWCSettingsView.swift in Sources */,
 				CC00000000000006 /* PrivacySettingsSection.swift in Sources */,
 				F42500000000000000000003 /* ContactlessSettingsView.swift in Sources */,
 				CC00000000000020 /* PressableButtonStyle.swift in Sources */,
@@ -1821,14 +2156,22 @@
 				FD9210000000000000000001 /* HistoryTransactionRow.swift in Sources */,
 				AB00000000000051 /* CashuRequestAmountColumn.swift in Sources */,
 				CC00000000000008 /* LightningAddressSettingsSection.swift in Sources */,
+				E5FD8EDF5BD1315BD33AB7C1 /* LightningAddressReceiveView.swift in Sources */,
 				DD00000000000001 /* AppLogger.swift in Sources */,
 				A9A700000000000000000001 /* AppRuntime.swift in Sources */,
 				DD00000000000002 /* BIP39WordList.swift in Sources */,
 				SE00000000000002 /* SeedPhraseEntry.swift in Sources */,
 				SE00000000000004 /* SeedWordEntry.swift in Sources */,
+				7B995F9ABE7DEAF2328C81B1 /* RecoveryWordGrid.swift in Sources */,
 				DD00000000000003 /* HapticFeedback.swift in Sources */,
 				CB00000000000003 /* Clipboard.swift in Sources */,
+				56B3791A5BDB79E62C149777 /* PasteTextLink.swift in Sources */,
 				DD00000000000004 /* ErrorBannerView.swift in Sources */,
+				717EFBC7F156D9E6AFC85721 /* ConfirmationToast.swift in Sources */,
+				77B578949BF6AAE59596BE1A /* SheetDismissal.swift in Sources */,
+				A859D3D4AD9F734F0210D87E /* SheetBackdrop.swift in Sources */,
+				C801D07C973D4AC01AE0A235 /* InlineNotice.swift in Sources */,
+				B39C6458BEBE5BB7BA10E744 /* ErrorSeverity.swift in Sources */,
 				PK00000000000003 /* PrivateKeyEntry.swift in Sources */,
 				AC5100000000000000000001 /* ActionConfirmationSheet.swift in Sources */,
 				DD00000000000021 /* ComponentCatalogView.swift in Sources */,
@@ -1842,7 +2185,19 @@
 				WS00000000000007 /* P2PKKeyStore.swift in Sources */,
 				EE00000000000003 /* SettingsStore.swift in Sources */,
 				EE00000000000002 /* WalletStore.swift in Sources */,
-				264054F18D12335595328FBC /* LiquidGlassModifiers.swift in Sources */,
+				C894352FBB68C327A0F36DAA /* SettingsRows.swift in Sources */,
+				05517F5941762A5A36931804 /* EdgeSwipeBack.swift in Sources */,
+				AF64E4E28F363C92C60F6831 /* ReturnClosesKeyboard.swift in Sources */,
+				AC0F5886CF3FAA28E5086EEE /* SheetCloseButton.swift in Sources */,
+				DFB5C2A0B7E0994152FF8A5D /* ScreenEntryFade.swift in Sources */,
+				8AF841E6D94FCC6F1D56E134 /* MaterializeTransition.swift in Sources */,
+				5EAD26CCA0F89EF159CA1637 /* FaceSwapTouches.swift in Sources */,
+				258ED91080438B63D1EE07AE /* SharedAxis.swift in Sources */,
+				DC090130FF35C66C62EAD301 /* ScrollEdgeFade.swift in Sources */,
+				299059896EBBD88342CE4C1B /* ContentFitSheet.swift in Sources */,
+				3DE5CCEE7480CA615C7B6D12 /* ButtonStyles.swift in Sources */,
+				0E7F05B0F0DD4BC5B54BACF3 /* LiquidGlass.swift in Sources */,
+				2516BDABA368EC08200E58CD /* SheetSurface.swift in Sources */,
 				F100000000000001 /* NDEFTextRecordCoder.swift in Sources */,
 				F100000000000002 /* NFCReaderDelegate.swift in Sources */,
 				F100000000000003 /* NFCPaymentService.swift in Sources */,
@@ -1850,8 +2205,12 @@
 				F100000000000004 /* ContactlessPaymentCoordinator.swift in Sources */,
 				F300000000000001 /* CurrencyAmountDisplay.swift in Sources */,
 				F300000000000002 /* NumberPadAmountInput.swift in Sources */,
-				F300000000000003 /* AuthorizingOverlay.swift in Sources */,
+				B448FE3EA28B04D65C9ED8FC /* ConfirmCautionFace.swift in Sources */,
+				90E7C98A7BCAC8BD9464CCE2 /* PayFlowScaffold.swift in Sources */,
+				7B719BB8953AF94C49CD3651 /* SpinnerRing.swift in Sources */,
+				C42DA70A6BF2A9CD68C286B3 /* PaymentStatusView.swift in Sources */,
 				F300000000000006 /* PaymentRequestDecoder.swift in Sources */,
+				7CCF60905DF049BE941F501F /* AmountlessMeltBlock.swift in Sources */,
 				F300000000000007 /* MintQuoteDomain.swift in Sources */,
 				F300000000000008 /* MintTransferEligibility.swift in Sources */,
 				F300000000000009 /* MintTransferRoute.swift in Sources */,
@@ -1862,6 +2221,7 @@
 				AB00000000000008 /* CashuRequestDetailView.swift in Sources */,
 				AD5E00000000000000000002 /* CashuRequestInspector.swift in Sources */,
 				AB0000000000000A /* CashuRequestMintPickerSheet.swift in Sources */,
+				9705A64868DD73341BDC71F7 /* CashuRequestUnitPickerSheet.swift in Sources */,
 				AB0000000000000B /* CashuRequestAmountPickerSheet.swift in Sources */,
 				AB0000000000000D /* ReusableOfferDescriptionSheet.swift in Sources */,
 				FC31D408CB5FAB113E9A5327 /* IntegrationTestConfig.swift in Sources */,

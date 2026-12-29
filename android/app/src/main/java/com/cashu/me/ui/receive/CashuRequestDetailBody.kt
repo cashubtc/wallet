@@ -32,7 +32,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.cashu.me.bitchat.session.BitchatReceiveState
-import com.cashu.me.ui.bitchat.BitchatCopy
+import com.cashu.me.nearby.BitchatCopy
 import com.cashu.me.ui.bitchat.NearbyReceiveRadar
 import com.cashu.me.ui.bitchat.NearbyReceiveActions
 import com.cashu.me.ui.bitchat.NearbyReceiveLook

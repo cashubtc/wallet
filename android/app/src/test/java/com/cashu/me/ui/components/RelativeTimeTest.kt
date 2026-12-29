@@ -1,7 +1,7 @@
 package com.cashu.me.ui.components
 
-import com.cashu.me.Core.DateDisplay
-import com.cashu.me.Core.IcuDatePatternsRule
+import com.cashu.me.format.DateDisplay
+import com.cashu.me.format.IcuDatePatternsRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

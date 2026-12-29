@@ -1,6 +1,6 @@
 package com.cashu.me.ui.restore
 
-import com.cashu.me.Models.RestoreMintResult
+import com.cashu.me.model.RestoreMintResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope

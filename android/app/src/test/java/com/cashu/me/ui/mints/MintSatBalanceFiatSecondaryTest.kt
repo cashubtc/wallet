@@ -1,10 +1,10 @@
 package com.cashu.me.ui.mints
 
-import com.cashu.me.Core.fiatText
-import com.cashu.me.Core.SettingsState
-import com.cashu.me.Core.PriceState
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.AmountDisplayContext
+import com.cashu.me.format.fiatText
+import com.cashu.me.settings.SettingsState
+import com.cashu.me.format.PriceState
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.AmountDisplayContext
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

@@ -12,14 +12,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.CashuRequestListener
-import com.cashu.me.Core.NPCService
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.SettingsState
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.WalletState
+import com.cashu.me.diagnostics.AppLogger
+import com.cashu.me.format.PriceService
+import com.cashu.me.nostr.NPCService
+import com.cashu.me.requests.CashuRequestListener
+import com.cashu.me.security.AppLockManager
+import com.cashu.me.settings.SettingsState
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.wallet.WalletState
 
 /** What the root of the app shows. */
 enum class AppStage { Loading, Onboarding, Wallet }
