@@ -1,6 +1,5 @@
 package com.cashu.me.ui.send
 
-import android.content.ClipData
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -35,25 +34,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,7 +61,6 @@ import com.cashu.me.Core.PendingSend
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.DateDisplay
 import com.cashu.me.Core.PriceService
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.displayMintUnitAmount
@@ -72,9 +69,11 @@ import com.cashu.me.Core.TransactionDisplay
 import com.cashu.me.Core.Wallet.walletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.mintDisplayName
+import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
+import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.NoticeSeverity
@@ -87,6 +86,13 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.fadeThrough
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import com.cashu.me.ui.components.rememberCopyAction
+import com.cashu.me.ui.components.rememberAccessibilityAnnouncer
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.cashu.me.ui.components.PayFlowTopSpacer
+import com.cashu.me.ui.components.LocalStatusDetailRows
+import androidx.compose.runtime.CompositionLocalProvider
 
 internal enum class SendRecoveryActivity { Idle, Checking, Reclaiming }
 
@@ -143,8 +149,7 @@ internal data class ReclaimedEcash(val amount: Long, val fee: Long)
 private enum class SendRecoveryFace { Tokens, Status, Unconfirmed }
 
 // Exact geometry shared with PaymentStatusScreen, so the caution sits where
-// the spinner and check do.
-private const val StatusTopFraction = 0.16f
+// the spinner and check do (with PayFlowTopSpacer above it).
 private val StatusHeroMinHeight = 220.dp
 
 private val TokensTopPadding = 8.dp
@@ -173,6 +178,9 @@ internal fun PendingSendRecoveryContent(
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     onWorkingChanged: (Boolean) -> Unit = {},
+    // A page titled "Pending Ecash" already says what this is; Send's sheet,
+    // with no title of its own, keeps the heading.
+    showsHeading: Boolean = true,
 ) {
     val walletState by walletManager.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
@@ -203,10 +211,11 @@ internal fun PendingSendRecoveryContent(
     BackHandler(enabled = working) {}
     val scope = rememberCoroutineScope()
     val toast = LocalConfirmationToastController.current
+    val announce = rememberAccessibilityAnnouncer()
 
     fun resolve(send: PendingSend? = null) {
         activity = if (send == null) SendRecoveryActivity.Checking else SendRecoveryActivity.Reclaiming
-        notice = null
+        // The last notice stays on screen until the new result replaces it.
         scope.launch {
             var snapshot = recovery
             var returned: ReclaimedEcash? = null
@@ -244,7 +253,13 @@ internal fun PendingSendRecoveryContent(
                     returned = returned,
                     formatAmount = amounts::text,
                 )
-                if (result?.isToast == true) toast?.show(result.message) else notice = result
+                if (result?.isToast == true) {
+                    notice = null
+                    toast?.show(result.message)
+                } else {
+                    if (result != null && result == notice) announce(listOfNotNull(result.title, result.message).joinToString(". "))
+                    notice = result
+                }
             } finally {
                 activity = SendRecoveryActivity.Idle
             }
@@ -259,17 +274,11 @@ internal fun PendingSendRecoveryContent(
         reclaimed = reclaimed,
         amounts = amounts,
         mintName = mintDisplayName(recovery.mintUrl, walletState.mints),
-        // History holds the send under its operation ID, which is all that
-        // says when this ecash left.
-        sentLabel = { id ->
-            walletState.transactions.firstOrNull { it.sagaId == id }?.let {
-                DateDisplay().dateAndTime(it.dateEpochMillis)
-            }
-        },
         onCheck = { resolve() },
         onReclaim = { reclaimTarget = it },
         onDone = onDone,
         modifier = modifier,
+        showsHeading = showsHeading,
     )
 
     reclaimTarget?.let { send ->
@@ -329,12 +338,12 @@ internal fun PendingSendRecoveryLayout(
     notice: SendRecoveryNotice?,
     reclaimed: ReclaimedEcash?,
     mintName: String,
-    sentLabel: (String) -> String?,
     onCheck: () -> Unit,
     onReclaim: (PendingSend) -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
     amounts: SendRecoveryAmounts = SendRecoveryAmounts(recovery.unit),
+    showsHeading: Boolean = true,
 ) {
     val working = activity != SendRecoveryActivity.Idle
     val settled = recovery.outcome == SendRecoveryOutcome.Completed || recovery.outcome == SendRecoveryOutcome.Returned
@@ -352,50 +361,53 @@ internal fun PendingSendRecoveryLayout(
         transitionSpec = { fadeThrough() },
         label = "send-recovery-face",
     ) { current ->
-        when (current) {
-            SendRecoveryFace.Tokens -> TokensFace(
-                recovery = recovery,
-                amounts = amounts,
-                checking = activity == SendRecoveryActivity.Checking,
-                working = working,
-                notice = notice,
-                mintName = mintName,
-                sentLabel = sentLabel,
-                onCheck = onCheck,
-                onReclaim = onReclaim,
-            )
-            SendRecoveryFace.Status -> PaymentStatusScreen(
-                phase = if (settled && !working) PaymentStatusPhase.Success else PaymentStatusPhase.Processing,
-                title = when {
-                    activity == SendRecoveryActivity.Reclaiming -> "Reclaiming…"
-                    working || !settled -> "Checking…"
-                    recovery.outcome == SendRecoveryOutcome.Completed -> "Payment complete"
-                    reclaimed != null -> "Ecash reclaimed"
-                    else -> "No pending ecash"
-                },
-                successAmount = reclaimed
-                    ?.takeIf { recovery.outcome == SendRecoveryOutcome.Returned }
-                    ?.let { amounts.text(it.amount) },
-                onDone = onDone,
-                rows = {
-                    reclaimed
-                        ?.takeIf { recovery.outcome == SendRecoveryOutcome.Returned && it.fee > 0 }
-                        ?.let {
-                            InspectorRow(
-                                label = "Fee",
-                                value = amounts.text(it.fee),
-                                valueMonospaced = true,
-                            )
-                        }
-                    InspectorRow(label = "Mint", value = mintName)
-                },
-            )
-            SendRecoveryFace.Unconfirmed -> UnconfirmedFace(
-                detail = notice?.message
-                    ?: "The wallet couldn't confirm what happened to this ecash. Check again before sending from this mint.",
-                mintName = mintName,
-                onCheck = onCheck,
-            )
+        // The face being left keeps no live buttons while it fades.
+        Box(modifier = inertWhileLeaving(), propagateMinConstraints = true) {
+            when (current) {
+                SendRecoveryFace.Tokens -> TokensFace(
+                    recovery = recovery,
+                    amounts = amounts,
+                    checking = activity == SendRecoveryActivity.Checking,
+                    working = working,
+                    notice = notice,
+                    mintName = mintName,
+                    onCheck = onCheck,
+                    onReclaim = onReclaim,
+                    showsHeading = showsHeading,
+                )
+                SendRecoveryFace.Status -> PaymentStatusScreen(
+                    phase = if (settled && !working) PaymentStatusPhase.Success else PaymentStatusPhase.Processing,
+                    title = when {
+                        activity == SendRecoveryActivity.Reclaiming -> "Reclaiming…"
+                        working || !settled -> "Checking…"
+                        recovery.outcome == SendRecoveryOutcome.Completed -> "Payment complete"
+                        reclaimed != null -> "Ecash reclaimed"
+                        else -> "No pending ecash"
+                    },
+                    successAmount = reclaimed
+                        ?.takeIf { recovery.outcome == SendRecoveryOutcome.Returned }
+                        ?.let { amounts.text(it.amount) },
+                    onDone = onDone,
+                    rows = {
+                        reclaimed
+                            ?.takeIf { recovery.outcome == SendRecoveryOutcome.Returned && it.fee > 0 }
+                            ?.let {
+                                InspectorRow(
+                                    label = "Fee",
+                                    value = amounts.text(it.fee),
+                                    valueMonospaced = true,
+                                )
+                            }
+                        InspectorRow(label = "Mint", value = mintName)
+                    },
+                )
+                SendRecoveryFace.Unconfirmed -> UnconfirmedFace(
+                    detail = notice?.message
+                        ?: "The wallet couldn't confirm what happened to this ecash. Check again before sending from this mint.",
+                    mintName = mintName,
+                    onCheck = onCheck,
+                )
+            }
         }
     }
 }
@@ -408,9 +420,9 @@ private fun TokensFace(
     working: Boolean,
     notice: SendRecoveryNotice?,
     mintName: String,
-    sentLabel: (String) -> String?,
     onCheck: () -> Unit,
     onReclaim: (PendingSend) -> Unit,
+    showsHeading: Boolean,
 ) {
     val several = recovery.sends.size > 1
     val density = LocalDensity.current
@@ -473,16 +485,18 @@ private fun TokensFace(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
                 ) {
+                    if (showsHeading) {
+                        Text(
+                            text = "Pending ecash",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                    }
                     Text(
-                        text = "Pending ecash",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    Text(
-                        text = if (several) "You can send from this mint again once these are claimed or reclaimed."
-                        else "You can send from this mint again once this ecash is claimed or reclaimed.",
+                        text = if (several) "Check whether these have been claimed, or reclaim them back to your wallet."
+                        else "Check whether this ecash has been claimed, or reclaim it back to your wallet.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -502,7 +516,6 @@ private fun TokensFace(
                                 send = send,
                                 amounts = amounts,
                                 qrSize = qrSize,
-                                sent = sentLabel(send.id),
                                 mintName = mintName,
                                 notice = notice.takeIf { send.id == shown?.id },
                                 onFactsMeasured = { if (send.id == shown?.id) factsHeight = it },
@@ -528,7 +541,6 @@ private fun TokensFace(
                         send = shown,
                         amounts = amounts,
                         qrSize = qrSize,
-                        sent = sentLabel(shown.id),
                         mintName = mintName,
                         notice = notice,
                         onFactsMeasured = { factsHeight = it },
@@ -597,20 +609,25 @@ private fun PageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
     }
 }
 
+/** TalkBack's reading of a pending token's copy row (iOS: label "Token", the short value). */
+internal fun pendingTokenRowDescription(token: String): String =
+    "Token, ${TransactionDisplay.middleTruncated(token)}"
+
+/** What a double tap on the token row does, as the iOS row's hint says it. */
+internal const val PENDING_TOKEN_ROW_ACTION = "Copy the ecash token"
+
 @Composable
 private fun TokenBlock(
     send: PendingSend,
     amounts: SendRecoveryAmounts,
     qrSize: Dp,
-    sent: String?,
     mintName: String,
     notice: SendRecoveryNotice?,
     onFactsMeasured: (Int) -> Unit,
     modifier: Modifier = Modifier,
     dotsRoom: Boolean = false,
 ) {
-    val clipboard = LocalClipboard.current
-    val confirmationToastController = LocalConfirmationToastController.current
+    val copyAction = rememberCopyAction()
     val scope = rememberCoroutineScope()
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -645,24 +662,26 @@ private fun TokenBlock(
                 )
             }
             Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (sent != null) {
-                    InspectorRow(label = "Date", value = sent)
-                }
-                InspectorRow(label = "Mint", value = mintName)
-                if (send.token != null) {
-                    // The receipts' way with an opaque value: the fixed short
-                    // cut, and a tap copies all of it.
-                    InspectorRow(
-                        label = "Token",
-                        value = TransactionDisplay.middleTruncated(send.token),
-                        onClick = {
-                            scope.launch {
-                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Cashu token", send.token)))
-                                confirmationToastController?.show("Copied ecash token")
-                            }
-                        },
-                        trailingIcon = Icons.Outlined.ContentCopy,
-                    )
+                DetailRowGroup {
+                    InspectorRow(label = "Mint", value = mintName)
+                    if (send.token != null) {
+                        // The receipts' way with an opaque value: the fixed short
+                        // cut, and a tap copies all of it.
+                        val copyToken = { copyAction.copy(send.token, "Copied ecash token", label = "Cashu token") }
+                        InspectorRow(
+                            label = "Token",
+                            value = TransactionDisplay.middleTruncated(send.token),
+                            onClick = copyToken,
+                            trailingIcon = Icons.Outlined.ContentCopy,
+                            // One spoken element, read the way VoiceOver reads the
+                            // iOS row: its label and short value, then what a tap does.
+                            modifier = Modifier.clearAndSetSemantics {
+                                contentDescription = pendingTokenRowDescription(send.token)
+                                role = Role.Button
+                                onClick(label = PENDING_TOKEN_ROW_ACTION) { copyToken(); true }
+                            },
+                        )
+                    }
                 }
                 // A failed check or reclaim, after the rows it is about.
                 DetailNotes(
@@ -696,7 +715,7 @@ private fun UnconfirmedFace(
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(scaffoldHeight * StatusTopFraction))
+                PayFlowTopSpacer(scaffoldHeight)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -706,12 +725,15 @@ private fun UnconfirmedFace(
                 ) {
                     ConfirmCautionFace(message = "Couldn't confirm send", detail = detail)
                 }
-                Column(
+                DetailRowGroup(
                     modifier = Modifier
                         .padding(horizontal = CashuTheme.spacing.comfortable)
                         .padding(top = CashuTheme.spacing.snug),
                 ) {
-                    InspectorRow(label = "Mint", value = mintName)
+                    // The status screen's rows.
+                    CompositionLocalProvider(LocalStatusDetailRows provides true) {
+                        InspectorRow(label = "Mint", value = mintName)
+                    }
                 }
             }
             Column(

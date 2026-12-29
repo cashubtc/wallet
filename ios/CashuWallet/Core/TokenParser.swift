@@ -8,6 +8,13 @@ enum TokenParser {
         return token
     }
 
+    /// Whether a token-shaped string actually decodes. The prefix alone says
+    /// it is meant to be a token; this says the wallet can read it.
+    static func isDecodableToken(_ token: String) -> Bool {
+        guard let normalized = normalizedToken(from: token) else { return false }
+        return (try? Token.decode(encodedToken: normalized)) != nil
+    }
+
     static func isCashuToken(_ token: String) -> Bool {
         normalizedToken(from: token) != nil
     }
@@ -20,6 +27,7 @@ enum TokenParser {
     static func tokenInfo(from tokenString: String) -> TokenInfo? {
         guard let normalized = normalizedToken(from: tokenString),
               let token = try? Token.decode(encodedToken: normalized),
+              let amount = try? token.value().value, amount > 0,
               let mint = try? token.mintUrl().url else {
             return nil
         }
@@ -28,8 +36,6 @@ enum TokenParser {
         // a keyset list. The token's aggregate value and unit remain available,
         // so keep returning useful metadata when proof expansion fails.
         let proofs = (try? token.proofsSimple()) ?? []
-        let amount = (try? token.value().value)
-            ?? proofs.reduce(UInt64(0)) { $0 + $1.amount.value }
         return TokenInfo(
             amount: amount,
             mint: mint,

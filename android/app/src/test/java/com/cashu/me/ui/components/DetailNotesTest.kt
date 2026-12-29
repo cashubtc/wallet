@@ -55,9 +55,9 @@ class DetailNotesTest {
     }
 
     @Test
-    fun `the notes sit under one hairline in the rows' rhythm`() {
-        assertEquals(8.dp, DetailNotesRuleTopGap)
-        assertEquals(10.dp, detailNoteGap(0))
+    fun `the notes sit under the rows' box like a section footer`() {
+        assertEquals(8.dp, DetailNotesTopGap)
+        assertEquals(0.dp, detailNoteGap(0))
         assertEquals(12.dp, detailNoteGap(1))
         assertEquals(12.dp, detailNoteGap(2))
     }

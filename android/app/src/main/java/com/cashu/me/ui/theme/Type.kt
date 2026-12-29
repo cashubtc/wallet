@@ -90,10 +90,9 @@ fun TextStyle.withMonoDigits(): TextStyle =
  * word, token id, npub or Lightning address is a transcription error waiting to
  * happen.
  *
- * Reached through **`ss09`, not the standard `zero` feature**: Geist ships no
- * `zero` feature in either face, but does carry a `zero.ss09` alternate that
- * `ss09` substitutes in. (On Geist Sans the same set also disambiguates `1`,
- * which is why this is applied to the mono roles only rather than app-wide.)
+ * Reached through **`ss09`, not the standard `zero` feature**: Geist Mono ships
+ * no `zero` feature, but does carry a `zero.ss09` alternate that `ss09`
+ * substitutes in. For the mono face only: Inter has no `ss09`.
  *
  * A face without the feature ignores it rather than failing, and a slashed zero
  * has the same advance as a plain one — so no measurement can detect it. The
@@ -102,47 +101,63 @@ fun TextStyle.withMonoDigits(): TextStyle =
 fun TextStyle.withSlashedZero(): TextStyle =
     copy(fontFeatureSettings = listOfNotNull(this.fontFeatureSettings, "ss09").joinToString(", "))
 
+/**
+ * Moves a style onto the mono face. The tracking goes with the family: the
+ * Material scale's is fitted to Inter and would crowd a monospaced string.
+ */
+fun TextStyle.inMono(fonts: CashuFonts): TextStyle =
+    copy(fontFamily = fonts.mono).tracked(fonts.tracking.mono)
+
 // ---------------------------------------------------------------------------
 // The Material scale
 // ---------------------------------------------------------------------------
 
 private val M3 = Typography()
 
-private fun TextStyle.on(family: FontFamily): TextStyle = copy(fontFamily = family)
+private fun TextStyle.on(family: FontFamily, trackingEm: Float): TextStyle =
+    copy(fontFamily = family).tracked(trackingEm)
+
+/** The iOS body size. Material's own is 16sp; the line box stays Material's 24sp. */
+private val BodySize = 17.sp
 
 /**
  * The Material 3 type scale, written out in full.
  *
  * Every role is listed even where it matches stock. That is deliberate: the
- * scale becomes greppable and diffable, each line is the obvious place for a
- * per-family delta to land, and `TypographyGuardTest` can assert that this
- * differs from stock only in the family and in deltas we declare — so a
- * Material upgrade that moves a token underneath us fails loudly instead of
- * quietly reshaping the app.
+ * scale becomes greppable and diffable, and `TypographyGuardTest` can assert
+ * that this differs from stock only in the family, the tracking and the sizes
+ * declared here, so a Material upgrade that moves a token underneath us fails
+ * loudly instead of quietly reshaping the app.
  *
- * Sizes, line heights and tracking are Material's own. Geist's cap height and
- * x-height are within a thousandth of Roboto's, so Material's Roboto-tuned
- * reading tracking transfers rather than needing to be re-authored; see
- * [CashuTracking.Geist].
+ * Two things are not Material's. `bodyLarge` and `titleMedium` are the iOS body
+ * size, so row titles, values and prose match the other app. And Material's
+ * tracking is replaced throughout: it is reading compensation for Roboto, it
+ * adds a visible gap between the letters of another face, and it was the
+ * largest visible difference between the two apps. See [CashuTracking.Inter].
+ *
+ * `bodyMedium` stays at 14sp because it stands in for two iOS sizes, 15pt
+ * subheadline and 13pt footnote.
  */
 fun cashuTypography(fonts: CashuFonts): Typography {
     val sans = fonts.sans
+    val display = fonts.display
+    val t = fonts.tracking
     return Typography(
-        displayLarge = M3.displayLarge.on(sans),
-        displayMedium = M3.displayMedium.on(sans),
-        displaySmall = M3.displaySmall.on(sans),
-        headlineLarge = M3.headlineLarge.on(sans),
-        headlineMedium = M3.headlineMedium.on(sans),
-        headlineSmall = M3.headlineSmall.on(sans),
-        titleLarge = M3.titleLarge.on(sans),
-        titleMedium = M3.titleMedium.on(sans),
-        titleSmall = M3.titleSmall.on(sans),
-        bodyLarge = M3.bodyLarge.on(sans),
-        bodyMedium = M3.bodyMedium.on(sans),
-        bodySmall = M3.bodySmall.on(sans),
-        labelLarge = M3.labelLarge.on(sans),
-        labelMedium = M3.labelMedium.on(sans),
-        labelSmall = M3.labelSmall.on(sans),
+        displayLarge = M3.displayLarge.on(display, t.display),
+        displayMedium = M3.displayMedium.on(display, t.display),
+        displaySmall = M3.displaySmall.on(display, t.display),
+        headlineLarge = M3.headlineLarge.on(display, t.headlineLarge),
+        headlineMedium = M3.headlineMedium.on(display, t.headlineMedium),
+        headlineSmall = M3.headlineSmall.on(display, t.headlineSmall),
+        titleLarge = M3.titleLarge.on(display, t.titleLarge),
+        titleMedium = M3.titleMedium.copy(fontSize = BodySize).on(sans, t.titleMedium),
+        titleSmall = M3.titleSmall.on(sans, t.label),
+        bodyLarge = M3.bodyLarge.copy(fontSize = BodySize).on(sans, t.body),
+        bodyMedium = M3.bodyMedium.on(sans, t.bodyMedium),
+        bodySmall = M3.bodySmall.on(sans, t.bodySmall),
+        labelLarge = M3.labelLarge.on(sans, t.label),
+        labelMedium = M3.labelMedium.on(sans, t.labelMedium),
+        labelSmall = M3.labelSmall.on(sans, t.labelSmall),
     )
 }
 
@@ -231,7 +246,7 @@ data class CashuTypeRoles(
     }
 }
 
-fun cashuTypeRoles(fonts: CashuFonts = CashuFonts.Geist): CashuTypeRoles {
+fun cashuTypeRoles(fonts: CashuFonts = CashuFonts.App): CashuTypeRoles {
     val t = fonts.tracking
     val m3 = cashuTypography(fonts)
     return CashuTypeRoles(
@@ -245,20 +260,18 @@ fun cashuTypeRoles(fonts: CashuFonts = CashuFonts.Geist): CashuTypeRoles {
             .withMonoDigits(),
 
         amountConfirm = m3.displaySmall
-            .atSize(40.sp, leading = LeadingHero, trackingEm = t.amountConfirm)
+            .atSize(48.sp, leading = LeadingHero, trackingEm = t.amountConfirm)
             .copy(fontWeight = FontWeight.SemiBold)
             .withMonoDigits(),
 
         amountCompact = m3.headlineMedium
-            .atSize(28.sp, leading = 1.15f, trackingEm = t.amountCompact)
+            .atSize(36.sp, leading = 1.15f, trackingEm = t.amountCompact)
             .copy(fontWeight = FontWeight.SemiBold)
             .withMonoDigits(),
 
-        // Money in list rows. Tracking is explicitly zero: Material's bodyLarge
-        // carries +0.5sp of Roboto reading compensation, which on an amount
-        // column reads as slack rather than legibility.
+        // Money in list rows, at the size of the title it sits across from.
         amountRow = m3.bodyLarge
-            .atSize(16.sp, leading = 1.5f, trackingEm = t.amountRow)
+            .atSize(BodySize, leading = 1.42f, trackingEm = t.amountRow)
             .copy(fontWeight = FontWeight.Medium)
             .withMonoDigits(),
 
@@ -266,7 +279,7 @@ fun cashuTypeRoles(fonts: CashuFonts = CashuFonts.Geist): CashuTypeRoles {
         // tighter than Material's 44sp default: a heading this size needs less
         // air between lines, not more.
         title = m3.displaySmall
-            .atSize(36.sp, leading = 1.11f, trackingEm = t.title)
+            .atSize(34.sp, leading = 1.18f, trackingEm = t.title)
             .copy(fontWeight = FontWeight.ExtraBold),
 
         // Section headers. Casing belongs to the component, not the style.
@@ -277,20 +290,20 @@ fun cashuTypeRoles(fonts: CashuFonts = CashuFonts.Geist): CashuTypeRoles {
         compactButtonLabel = m3.titleMedium.atSize(17.sp, leading = LeadingLabel, trackingEm = t.buttonLabel)
             .copy(fontWeight = FontWeight.SemiBold),
         buttonLabel = m3.titleMedium
-            .atSize(18.sp, leading = LeadingLabel, trackingEm = t.buttonLabel)
+            .atSize(17.sp, leading = LeadingLabel, trackingEm = t.buttonLabel)
             .copy(fontWeight = FontWeight.SemiBold),
 
         sheetTitle = m3.titleMedium
-            .atSize(19.sp, leading = 1.26f, trackingEm = t.sheetTitle)
+            .atSize(17.sp, leading = 1.42f, trackingEm = t.sheetTitle)
             .copy(fontWeight = FontWeight.SemiBold),
 
         // iOS uses a 17pt semibold supporting amount and a 15pt mint row.
         amountSecondary = m3.bodyLarge
-            .atSize(17.sp, leading = LeadingLabel)
+            .atSize(17.sp, leading = LeadingLabel, trackingEm = t.amountSecondary)
             .copy(fontWeight = FontWeight.SemiBold)
             .withMonoDigits(),
         mintSelector = m3.bodyMedium
-            .atSize(15.sp, leading = LeadingText)
+            .atSize(15.sp, leading = LeadingText, trackingEm = t.mintSelector)
             .copy(fontWeight = FontWeight.SemiBold),
 
         // Match the iOS title-sized keypad without changing the font family.
@@ -298,27 +311,25 @@ fun cashuTypeRoles(fonts: CashuFonts = CashuFonts.Geist): CashuTypeRoles {
             .atSize(28.sp, leading = LeadingLabel)
             .withMonoDigits(),
 
-        // Timestamps and secondary row text. One step up from the 12sp floor:
-        // metadata is already demoted by secondary ink, and 12sp on top of that
-        // is a double demotion that pushes it under the legibility line.
-        metadata = m3.bodyMedium,
+        // Timestamps and secondary row text, at the iOS footnote size. One step
+        // up from the 12sp floor: metadata is already demoted by secondary ink,
+        // and 12sp on top of that is a double demotion that pushes it under the
+        // legibility line.
+        metadata = m3.bodyMedium.atSize(13.sp, leading = LeadingText, trackingEm = t.metadata),
 
         // The value a QR/receipt sheet displays under its code — the technical
         // string as the sheet's second focal point, not a caption-sized
         // footnote (iOS `monoDisplay` parity).
         monoDisplay = m3.bodyLarge
-            .copy(fontFamily = fonts.mono)
-            .tracked(t.mono)
+            .inMono(fonts)
             .withSlashedZero(),
 
         monoBody = m3.bodyMedium
-            .copy(fontFamily = fonts.mono)
-            .tracked(t.mono)
+            .inMono(fonts)
             .withSlashedZero(),
 
         monoCaption = m3.bodySmall
-            .copy(fontFamily = fonts.mono)
-            .tracked(t.mono)
+            .inMono(fonts)
             .withSlashedZero(),
     )
 }

@@ -103,7 +103,7 @@ class PaymentExtendedLocalMintTest : PaymentFixtureTest() {
         exerciseDelayedDelivery(claim = true)
     }
 
-    @Test fun failedReclaimStaysPendingWithoutCreatingAnotherSend() = runBlocking {
+    @Test fun failedReclaimStaysPendingForRecovery() = runBlocking {
         exerciseDelayedDelivery(claim = false)
     }
 
@@ -132,9 +132,8 @@ class PaymentExtendedLocalMintTest : PaymentFixtureTest() {
             assertTrue(payer.gateway.listPendingSendOperationIds(payer.url).isEmpty())
         } else {
             val pending = payer.gateway.listPendingSendOperationIds(payer.url)
-            val retry = runCatching { payer.gateway.payCashuPaymentRequest(encoded, null, payer.url) }.exceptionOrNull()
-            assertTrue(retry is PendingSendRecovery)
-            assertEquals(pending, payer.gateway.listPendingSendOperationIds(payer.url))
+            assertEquals(1, pending.size)
+            assertEquals(pending, recovery.sends.map { it.id })
         }
     }
 
@@ -144,9 +143,20 @@ class PaymentExtendedLocalMintTest : PaymentFixtureTest() {
         payer.fund()
         val shared = payer.send(21)
         val failure = runCatching { payer.gateway.payCashuPaymentRequest(request(payer.url, "unavailable"), null, payer.url) }.exceptionOrNull()
-        assertTrue(failure is PendingSendRecovery)
+        assertTrue(failure is CashuRequestDeliveryReturned)
         assertEquals(79, payer.balance())
         assertEquals(21, recipient.receive(shared.token))
+    }
+
+    @Test fun concurrentManualEcashSendsSucceedWhileEarlierTokenRemainsUnclaimed() = runBlocking {
+        val payer = wallet("controlled")
+        val recipient = wallet("controlled")
+        payer.fund()
+        val first = payer.send(55)
+        val second = payer.send(21)
+        assertEquals(24, payer.balance())
+        assertEquals(55, recipient.receive(first.token))
+        assertEquals(21, recipient.receive(second.token))
     }
 
     private fun request(mintUrl: String, target: String): String = call("$root/request", "POST", buildJsonObject {

@@ -1,8 +1,5 @@
 package com.cashu.me.ui.settings
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
-import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -29,8 +25,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -39,12 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,7 +48,6 @@ import com.cashu.me.Core.WalletManager
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.InlineNotice
-import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.MintPickerSheet
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.NoticeSeverity
@@ -67,8 +57,23 @@ import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.components.ToggleRow
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.withSlashedZero
 import kotlinx.coroutines.launch
+import com.cashu.me.ui.components.rememberCopyAction
+import com.cashu.me.Core.PaymentRequestDecoder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import com.cashu.me.ui.components.SheetHeader
+import com.cashu.me.ui.components.KeyboardBottomSheet
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /** Settings and pairing surface for CDK's NIP-47 wallet service. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,9 +87,7 @@ fun NwcSettingsScreen(
     val walletState by walletManager.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
     val nwcState by nwcManager.state.collectAsState()
-    val clipboard = LocalClipboard.current
-    val confirmationToastController = LocalConfirmationToastController.current
-    val clipboardScope = rememberCoroutineScope()
+    val copyAction = rememberCopyAction()
     val amountFormatter = remember { AmountFormatter() }
 
     var mintPickerOpen by remember { mutableStateOf(false) }
@@ -162,12 +165,7 @@ fun NwcSettingsScreen(
                     isRunning = nwcState.isRunning,
                     onShowQr = { connectionQrOpen = true },
                     onCopy = {
-                        clipboardScope.launch {
-                            clipboard.setClipEntry(
-                                ClipEntry(ClipData.newPlainText("Wallet Connect", connectionUri)),
-                            )
-                            confirmationToastController?.show("Copied connection code")
-                        }
+                        copyAction.copy(connectionUri, "Copied connection code", label = "Wallet Connect", sensitive = true)
                     },
                 )
                 SettingsFooterText(
@@ -215,8 +213,8 @@ fun NwcSettingsScreen(
         MintPickerSheet(
             mints = walletState.mints,
             activeMintUrl = nwcState.selectedMintUrl,
+            // Applied on the tap; the sheet closes itself through onDismiss.
             onSelect = { mint ->
-                mintPickerOpen = false
                 mint?.let { selected ->
                     walletManager.launch { nwcManager.setSelectedMintUrl(selected.url) }
                 }
@@ -230,7 +228,6 @@ fun NwcSettingsScreen(
         NwcBudgetSheet(
             currentBudget = nwcState.budgetSats,
             onSave = { budget ->
-                budgetSheetOpen = false
                 walletManager.launch { nwcManager.setBudgetSats(budget) }
             },
             onDismiss = { budgetSheetOpen = false },
@@ -241,7 +238,10 @@ fun NwcSettingsScreen(
         QrDetailSheet(
             title = "Wallet Connect",
             content = nwcState.connectionUri.orEmpty(),
+            copiedMessage = "Copied connection code",
             onDismiss = { connectionQrOpen = false },
+            // The code carries a key that can spend, so it is copied like one.
+            sensitive = true,
         )
     }
 
@@ -291,9 +291,10 @@ private fun NwcConnectionRow(
                 .clip(CircleShape)
                 .background(if (isRunning) CashuTheme.colors.received else CashuTheme.colors.pending),
         )
+        // The fixed 8…6 cut every opaque string uses, never as much as fits.
         Text(
-            text = uri,
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero(),
+            text = PaymentRequestDecoder.middleTruncated(uri),
+            style = MaterialTheme.typography.bodyMedium.inMono(CashuTheme.fonts).withSlashedZero(),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
             maxLines = 1,
@@ -311,53 +312,69 @@ private fun NwcConnectionRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NwcBudgetSheet(
     currentBudget: Long?,
     onSave: (Long?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var text by remember(currentBudget) { mutableStateOf(currentBudget?.toString().orEmpty()) }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        // No half-open stop, like the app's other sheets: a drag-handle tap
-        // could park the sheet where system Back did nothing.
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        scrimColor = CashuTheme.colors.sheetScrim,
-    ) {
+    // Built like the reusable invoice's Description sheet (iOS parity): the
+    // compact sheet, the canonical header with Close, and the keyboard up
+    // on open, since typing a number is the only thing to do here.
+    var text by rememberSaveable(currentBudget) { mutableStateOf(currentBudget?.toString().orEmpty()) }
+    val focusRequester = remember { FocusRequester() }
+    KeyboardBottomSheet(onDismissRequest = onDismiss) { dismiss ->
+        fun save() = dismiss.choose({ onSave(text.toLongOrNull()?.takeIf { it > 0 }) }, onDismiss)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = CashuTheme.spacing.comfortable)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = CashuTheme.spacing.loose)
+                .padding(bottom = CashuTheme.spacing.comfortable),
         ) {
-            Text("Payment limit", style = MaterialTheme.typography.titleMedium)
+            SheetHeader(
+                title = "Payment limit",
+                navigationIcon = Icons.Outlined.Close,
+                navigationContentDescription = "Close",
+                onNavigationClick = { dismiss(onDismiss) },
+            )
             Text(
-                "Caps how much a single payment can spend. Leave empty for no limit.",
+                text = "Caps how much a single payment can spend.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = CashuTheme.spacing.comfortable),
             )
             CashuTextField(
                 value = text,
                 onValueChange = { value ->
                     text = value.filter(Char::isDigit).take(12)
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
                 label = "Sats per payment",
                 placeholder = "No limit",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { save() }),
                 singleLine = true,
+            )
+            Text(
+                text = "Leave blank for no limit.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = CashuTheme.spacing.snug, bottom = CashuTheme.spacing.section),
             )
             PrimaryButton(
                 text = "Save",
-                onClick = {
-                    onSave(text.toLongOrNull()?.takeIf { it > 0 })
-                },
+                onClick = ::save,
+                modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(CashuTheme.spacing.comfortable))
         }
+        LaunchedEffect(Unit) { focusRequester.requestFocus() }
     }
 }
 

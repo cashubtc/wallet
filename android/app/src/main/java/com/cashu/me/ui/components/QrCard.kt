@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,26 +24,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Views.Components.QRCodeView
 import com.cashu.me.ui.theme.CashuTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * White-cushioned wrapper around the legacy QRCodeView (which is off-limits per memory).
@@ -65,11 +65,13 @@ fun QrCard(
     confirmationMessage: String = "Copied",
     /** Called when the long-press menu copies or shares [content]. */
     onContentUsed: () -> Unit = {},
+    // Content that can spend or sign (a Wallet Connect code) is copied like a
+    // private key: marked sensitive and cleared after two minutes.
+    sensitive: Boolean = false,
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val copyAction = rememberCopyAction()
     val haptics = LocalHapticFeedback.current
-    val confirmationToastController = LocalConfirmationToastController.current
     var menuOpen by remember { mutableStateOf(false) }
     val qrAlpha by animateFloatAsState(
         targetValue = if (loading) 0.25f else 1f,
@@ -78,12 +80,18 @@ fun QrCard(
     LaunchedEffect(loading) {
         if (loading) menuOpen = false
     }
+    // On a light page the white card is the page's own colour and its edge
+    // disappears, so it takes a hairline there. A sheet's grey or the dark
+    // canvas already sets the card off, and there it stays bare.
+    val outlined = !LocalOnSheetGround.current && MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val outlineColor = MaterialTheme.colorScheme.outlineVariant
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
                 .clip(QrCardShape)
                 .background(Color.White)
+                .then(if (outlined) Modifier.border(Dp.Hairline, outlineColor, QrCardShape) else Modifier)
                 .semantics {
                     contentDescription = if (loading) {
                         "Updating QR code"
@@ -128,8 +136,7 @@ fun QrCard(
                 leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) },
                 onClick = {
                     menuOpen = false
-                    clipboard.setText(AnnotatedString(content))
-                    confirmationToastController?.show(confirmationMessage)
+                    copyAction.copy(content, confirmationMessage, label = shareSubject, sensitive = sensitive)
                     onContentUsed()
                 },
             )

@@ -8,6 +8,7 @@ struct HistoryView: View {
     @ObservedObject private var priceService = PriceService.shared
     @ObservedObject private var requestStore = CashuRequestStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     enum FilterMode: String, CaseIterable, Identifiable {
         case all
@@ -32,9 +33,12 @@ struct HistoryView: View {
     @State private var isSearchMounted = false
     @State private var isSearchPresented = false
     @FocusState private var isSearchFocused: Bool
-    @State private var selectedTransaction: WalletTransaction?
-    @State private var selectedRequest: CashuRequest?
-    @State private var isSheetDismissing = false
+    /// The receipt pushed on this tab's stack from a row.
+    @State private var openReceipt: ActivityReceipt?
+    /// Counts row taps, so only the latest one pushes its page.
+    @State private var openGeneration = 0
+    /// False while a pushed page or another tab covers the list.
+    @State private var isListOnScreen = false
     @State private var requestPendingDeletion: CashuRequest?
     @State private var receiveTokenPendingDeletion: WalletTransaction?
     @State private var didInitialLoad = false
@@ -72,10 +76,6 @@ struct HistoryView: View {
     // same from Home → History (16pt vertical padding, 4pt title/time gap).
     private let rowVerticalPadding: CGFloat = 16
 
-    private var isBottomSheetPresented: Bool {
-        selectedTransaction != nil || selectedRequest != nil
-    }
-
     var body: some View {
         let receivedTotals = receivedTotalByRequestID
         let items = filteredItems(receivedTotals: receivedTotals)
@@ -90,7 +90,10 @@ struct HistoryView: View {
                     // an empty Group detaches every modifier below, including
                     // the .task that performs the initial load, deadlocking a
                     // fresh wallet on a blank screen.
-                    if didInitialLoad {
+                    if Self.showsEmptyState(
+                        didInitialLoad: didInitialLoad,
+                        hasLoadedTransactions: walletManager.hasLoadedTransactions
+                    ) {
                         ScrollView {
                             emptyStateView
                                 .containerRelativeFrame([.horizontal, .vertical])
@@ -107,6 +110,8 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle("History")
+            .onAppear { isListOnScreen = true }
+            .onDisappear { isListOnScreen = false }
             .toolbar {
                 // Search left of Filter — same trailing action order as Android.
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -161,13 +166,10 @@ struct HistoryView: View {
                     isSearchMounted = false
                 }
             }
-            .sheet(item: $selectedTransaction) { transaction in
-                transactionDetailSheet(transaction)
-            }
-            .sheet(item: $selectedRequest) { request in
-                CashuRequestReceiptView(request: request)
-                    .environmentObject(walletManager)
-                    .observeBottomSheetDismissal { isSheetDismissing = $0 }
+            // Receipts push as pages on this tab's stack, with Back and the
+            // edge swipe, as Settings and a mint's page do.
+            .navigationDestination(item: $openReceipt) { receipt in
+                ActivityReceiptPage(receipt: receipt)
             }
             .backdropSheet(item: $requestPendingDeletion) { request in
                 ActionConfirmationSheet(
@@ -187,17 +189,17 @@ struct HistoryView: View {
                     destructive: true
                 ) {
                     walletManager.removePendingReceiveToken(tokenId: transaction.id)
-                    Task { await walletManager.loadTransactions() }
+                    Task { await walletManager.loadTransactions(includeRemoteObservations: false) }
                 }
             }
-            .task {
-                // Show the current ledger immediately, then quietly re-check
-                // pending mint quotes (throttled) so a paid BOLT12 offer lands
-                // in history just by opening the tab — no pull-to-refresh.
-                // Held payments get the same check, so "View in History" from
-                // a payment the mint hasn't confirmed asks the mint right away.
-                await walletManager.loadTransactions()
+            .task(id: walletManager.isRuntimeReady) {
+                guard walletManager.isRuntimeReady else { return }
+                // Show the current local ledger immediately without waiting on
+                // block-explorer or mint HTTP calls, then refresh on-chain
+                // observations and pending quotes in the background.
+                await walletManager.loadTransactions(includeRemoteObservations: false)
                 didInitialLoad = true
+                await walletManager.refreshOnchainDepositObservations()
                 await walletManager.syncPendingMintQuotesIfStale()
                 await walletManager.syncPendingMeltQuotes()
             }
@@ -205,17 +207,24 @@ struct HistoryView: View {
                 visibleCount = min(visibleCount, max(pageStep, filteredItems.count))
             }
         }
+        // Hosts the Remove confirmations' blur; receipts no longer need one.
         .bottomSheetBackdropHost()
         .accessibilityIdentifier("history-screen")
-        .bottomSheetBackdrop(
-            isPresented: isBottomSheetPresented && !isSheetDismissing
-        )
-        .onChange(of: isBottomSheetPresented) { _, presented in
-            if presented { isSheetDismissing = false }
-        }
     }
 
     // MARK: - History List
+
+    /// Pushes a row's page once its stored quote is read. A read that lands
+    /// after a later tap, or after the list has left the screen (another
+    /// tab, a page pushed over it), opens nothing.
+    private func open(_ resolve: (@escaping (ActivityReceipt) -> Void) -> Void) {
+        openGeneration &+= 1
+        let generation = openGeneration
+        resolve { receipt in
+            guard generation == openGeneration, isListOnScreen else { return }
+            openReceipt = receipt
+        }
+    }
 
     private func toggleSearch() {
         if isSearchPresented || isSearchMounted {
@@ -306,22 +315,6 @@ struct HistoryView: View {
             await rails.refreshOnchain()
         }
         await task.value
-    }
-
-    /// Detail sheet for a history row: on-chain rail rows get their own
-    /// receipt (fee rate, confirmations, Speed Up); ecash rows keep theirs.
-    @ViewBuilder
-    private func transactionDetailSheet(_ transaction: WalletTransaction) -> some View {
-        Group {
-            if transaction.onchainRail != nil {
-                OnchainTransactionDetailView(transaction: transaction)
-            } else {
-                TransactionDetailView(transaction: transaction)
-            }
-        }
-        .environmentObject(walletManager)
-        .environmentObject(rails)
-        .observeBottomSheetDismissal { isSheetDismissing = $0 }
     }
 
     private func extendWindow() {
@@ -535,6 +528,13 @@ struct HistoryView: View {
 
     // MARK: - Empty State
 
+    nonisolated static func showsEmptyState(
+        didInitialLoad: Bool,
+        hasLoadedTransactions: Bool
+    ) -> Bool {
+        didInitialLoad || hasLoadedTransactions
+    }
+
     @ViewBuilder
     private var emptyStateView: some View {
         if !searchText.isEmpty {
@@ -573,28 +573,57 @@ struct HistoryView: View {
         return Button {
             HapticFeedback.selection()
             isSearchFocused = false
-            selectedRequest = request
+            open { ActivityReceipt.open(request, in: walletManager, then: $0) }
         } label: {
-            HStack(spacing: 14) {
-                TransactionIcon(direction: .incoming)
+            // The transaction rows' layout (`TransactionRowView`): beside the
+            // title the amount and time are never cut short and the title
+            // gives way; at the accessibility sizes the amount moves under
+            // the time, at the start.
+            Group {
+                if typeSize.isAccessibilitySize {
+                    HStack(alignment: .top, spacing: 14) {
+                        TransactionIcon(direction: .incoming)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(request.displayTitle)
+                                .font(.body.weight(.medium))
+                                .lineLimit(2)
+                            Text(TransactionRowView.formatRelativeDate(activity))
+                                .cashuText(.metadata)
+                                .foregroundStyle(.secondary)
+                            CashuRequestAmountColumn(
+                                request: request,
+                                received: isReceived,
+                                receivedAmount: receivedAmount,
+                                isStacked: true
+                            )
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                } else {
+                    HStack(spacing: 14) {
+                        TransactionIcon(direction: .incoming)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(request.displayTitle)
-                        .font(.body.weight(.medium))
-                        .lineLimit(1)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(request.displayTitle)
+                                .font(.body.weight(.medium))
+                                .lineLimit(1)
 
-                    Text(TransactionRowView.formatRelativeDate(activity))
-                        .cashuText(.metadata)
-                        .foregroundStyle(.secondary)
+                            Text(TransactionRowView.formatRelativeDate(activity))
+                                .cashuText(.metadata)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        CashuRequestAmountColumn(
+                            request: request,
+                            received: isReceived,
+                            receivedAmount: receivedAmount
+                        )
+                        .fixedSize()
+                        .layoutPriority(1)
+                    }
                 }
-
-                Spacer(minLength: 8)
-
-                CashuRequestAmountColumn(
-                    request: request,
-                    received: isReceived,
-                    receivedAmount: receivedAmount
-                )
             }
             .padding(.horizontal, rowHorizontalPadding)
             .padding(.vertical, rowVerticalPadding)
@@ -610,6 +639,8 @@ struct HistoryView: View {
             )
         )
         .accessibilityHint("Opens request details")
+        // A full swipe asks to remove; the confirmation that follows is
+        // what removes.
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             Button {
                 requestPendingDeletion = request
@@ -660,7 +691,7 @@ struct HistoryView: View {
         ) {
             HapticFeedback.selection()
             isSearchFocused = false
-            selectedTransaction = transaction
+            open { ActivityReceipt.open(transaction, in: walletManager, then: $0) }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if transaction.isPendingReceiveToken {
@@ -688,6 +719,8 @@ enum HistorySearch {
         let query = normalized(query)
         guard !query.isEmpty else { return true }
         if transaction.displayTitle(mints: mints).lowercased().contains(query) { return true }
+        // "Payment failed" doesn't name its rail, so the rail still finds it.
+        if transaction.status == .failed, railName(transaction.kind).contains(query) { return true }
         if !transaction.isUnfundedAddress, "\(transaction.amount)".contains(query) { return true }
         if let memo = transaction.displayDescription, memo.lowercased().contains(query) { return true }
         return false
@@ -701,6 +734,14 @@ enum HistorySearch {
         if receivedTotal > 0, "\(receivedTotal)".contains(query) { return true }
         if let memo = request.displayDescription, memo.lowercased().contains(query) { return true }
         return false
+    }
+
+    private static func railName(_ kind: WalletTransaction.TransactionKind) -> String {
+        switch kind {
+        case .ecash: return "ecash"
+        case .lightning: return "lightning"
+        case .onchain: return "bitcoin"
+        }
     }
 
     private static func normalized(_ query: String) -> String {

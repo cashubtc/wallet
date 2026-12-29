@@ -129,16 +129,82 @@ final class WalletSurfaceCoordinatorTests: XCTestCase {
         XCTAssertNil(nav.activeFlowCover)
     }
 
+    // MARK: Home taps during a hand-off
+
+    func testHomeTapDuringHandoffDropsTheParkedPage() {
+        let nav = NavigationManager()
+        nav.activeWalletSheet = .scanner
+        nav.present(.cover(.receiveToken("cashuAparked")))
+        XCTAssertTrue(nav.hasPendingSurface)
+
+        // A Recent row or the History tab, tapped while the scanner closes.
+        nav.cancelPendingSurface()
+        nav.sheetDidDismiss()
+
+        XCTAssertNil(nav.activeFlowCover, "the page handed off to must not appear later")
+        XCTAssertNil(nav.activeWalletSheet)
+        XCTAssertFalse(nav.isFlowSurfaceOpen)
+        XCTAssertFalse(nav.hasPendingSurface)
+    }
+
+    func testHomeButtonDuringHandoffWinsOverTheParkedPage() {
+        let nav = NavigationManager()
+        nav.activeWalletSheet = .send(prefill: nil)
+        nav.present(.cover(.receiveToken("cashuAparked")))
+
+        nav.openFromHome(.receive)
+        nav.sheetDidDismiss()
+
+        XCTAssertEqual(nav.activeWalletSheet?.id, "receive")
+        XCTAssertNil(nav.activeFlowCover)
+    }
+
+    func testHomeButtonWhenIdleOpensItsSheet() {
+        let nav = NavigationManager()
+
+        nav.openFromHome(.scanner)
+
+        XCTAssertEqual(nav.activeWalletSheet?.id, "scanner")
+    }
+
+    func testDroppingAParkedPageKeepsHeldDeepLinks() {
+        let nav = NavigationManager()
+        nav.activeWalletSheet = .scanner
+        nav.handleDeepLink(url: URL(string: "cashu:cashuAheldlink")!)
+        nav.present(.cover(.receiveToken("cashuAparked")))
+
+        nav.cancelPendingSurface()
+        nav.sheetDidDismiss()
+
+        // Queued on its own, the deep link still presents once home is idle.
+        XCTAssertFalse(nav.isFlowSurfaceOpen)
+        XCTAssertEqual(nav.consumeHeldDeepLink(), .token("cashuAheldlink"))
+    }
+
+    func testParkingStillWorksAfterADroppedHandoff() {
+        let nav = NavigationManager()
+        nav.activeWalletSheet = .scanner
+        nav.present(.cover(.receiveToken("cashuAdropped")))
+        nav.cancelPendingSurface()
+        nav.sheetDidDismiss()
+
+        nav.activeWalletSheet = .receive
+        nav.present(.cover(.receiveToken("cashuAnext")))
+        nav.sheetDidDismiss()
+
+        XCTAssertEqual(nav.activeFlowCover?.id, FlowCover.receiveToken("cashuAnext").id)
+    }
+
     func testDeepLinkTokensQueueAndConsumeInOrder() {
         let nav = NavigationManager()
 
         nav.handleDeepLink(url: URL(string: "cashu:cashuAfirsttoken")!)
         nav.handleDeepLink(url: URL(string: "cashu:cashuBsecondtoken")!)
 
-        XCTAssertEqual(nav.heldDeepLinkTokens, ["cashuAfirsttoken", "cashuBsecondtoken"])
-        XCTAssertEqual(nav.consumeHeldDeepLinkToken(), "cashuAfirsttoken")
-        XCTAssertEqual(nav.consumeHeldDeepLinkToken(), "cashuBsecondtoken")
-        XCTAssertNil(nav.consumeHeldDeepLinkToken())
+        XCTAssertEqual(nav.heldDeepLinks, [.token("cashuAfirsttoken"), .token("cashuBsecondtoken")])
+        XCTAssertEqual(nav.consumeHeldDeepLink(), .token("cashuAfirsttoken"))
+        XCTAssertEqual(nav.consumeHeldDeepLink(), .token("cashuBsecondtoken"))
+        XCTAssertNil(nav.consumeHeldDeepLink())
     }
 
     func testDeepLinkWhileSurfaceOpenLeavesSurfaceUntouched() {
@@ -149,7 +215,7 @@ final class WalletSurfaceCoordinatorTests: XCTestCase {
 
         // The open flow is never interrupted; the token just queues.
         XCTAssertEqual(nav.activeWalletSheet?.id, "send")
-        XCTAssertEqual(nav.heldDeepLinkTokens, ["cashuAheld"])
+        XCTAssertEqual(nav.heldDeepLinks, [.token("cashuAheld")])
     }
 
     func testInvalidDeepLinkIsIgnored() {
@@ -158,6 +224,50 @@ final class WalletSurfaceCoordinatorTests: XCTestCase {
         nav.handleDeepLink(url: URL(string: "cashu:notatoken")!)
         nav.handleDeepLink(url: URL(string: "https://example.com")!)
 
-        XCTAssertTrue(nav.heldDeepLinkTokens.isEmpty)
+        XCTAssertTrue(nav.heldDeepLinks.isEmpty)
+    }
+
+    func testCashuRequestDeepLinkOpensSendWithTheRequest() throws {
+        let creq = try PaymentRequestBuilder.build(
+            id: "deep-link", amount: 21, unit: "sat", mints: ["https://mint.example.com"],
+            description: nil, nostrPubkeyHex: String(repeating: "b", count: 64),
+            relays: ["wss://relay.example.com"]
+        )
+        let nav = NavigationManager()
+
+        nav.handleDeepLink(url: URL(string: "cashu:\(creq)")!)
+        nav.handleDeepLink(url: URL(string: "cashu://\(creq)")!)
+
+        // Both URL forms keep the request intact and queue it as a payable.
+        XCTAssertEqual(nav.heldDeepLinks, [.payable(creq), .payable(creq)])
+        let deepLink = try XCTUnwrap(nav.consumeHeldDeepLink())
+        nav.present(NavigationManager.surface(for: deepLink))
+
+        // Same landing as pasting the request into Send.
+        guard case .send(let prefill) = nav.activeWalletSheet else {
+            return XCTFail("expected the Send sheet")
+        }
+        XCTAssertEqual(prefill, creq)
+    }
+
+    func testTokenDeepLinkOpensTheClaimPage() {
+        let nav = NavigationManager()
+        nav.handleDeepLink(url: URL(string: "cashu:cashuBtoken")!)
+
+        let deepLink = nav.consumeHeldDeepLink()!
+        nav.present(NavigationManager.surface(for: deepLink))
+
+        XCTAssertEqual(nav.activeFlowCover?.id, FlowCover.receiveToken("cashuBtoken").id)
+    }
+
+    func testCashuDoubleSlashPreservesQueryParameters() throws {
+        let creq = try PaymentRequestBuilder.build(
+            id: "bip321-query", amount: 21, unit: "sat", mints: ["https://mint.example.com"],
+            description: nil, nostrPubkeyHex: String(repeating: "c", count: 64),
+            relays: ["wss://relay.example.com"]
+        )
+        let bip321 = "bitcoin:bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh?creq=\(creq)"
+        let url = try XCTUnwrap(URL(string: "cashu://bitcoin%3Abc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh?creq=\(creq)"))
+        XCTAssertEqual(NavigationManager.deepLinkPayload(for: url), .payable(bip321))
     }
 }

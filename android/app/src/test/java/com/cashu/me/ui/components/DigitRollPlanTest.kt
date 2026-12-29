@@ -29,6 +29,13 @@ class DigitRollPlanTest {
     }
 
     @Test
+    fun onlyARollBetweenAmountsOfOneLengthKeepsItsDigitsInPlace() {
+        assertEquals(true, digitRollPlan("₿21,480", "₿21,597")?.keepsLength)
+        assertEquals(false, digitRollPlan("₿1,000", "₿999")?.keepsLength)
+        assertEquals(false, digitRollPlan("₿9,990", "₿10,010")?.keepsLength)
+    }
+
+    @Test
     fun growingAmountAlignsFromTheUnitsDigitAndFadesInTheNewLeadingDigit() {
         val plan = digitRollPlan("9,990", "10,010")
 

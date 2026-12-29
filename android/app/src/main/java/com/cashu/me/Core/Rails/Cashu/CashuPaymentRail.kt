@@ -89,7 +89,11 @@ data class CashuMeltDetail(
 }
 
 /** A melt the mint accepted: settled, or settling in the background (`settlement = Pending`). */
-data class CashuMeltPayment(val result: MeltPaymentResult) : RailPaymentDetail
+data class CashuMeltPayment(
+    val result: MeltPaymentResult,
+    /** The melt quote paid, so Send can follow a settling melt to its end. */
+    val quoteId: String? = null,
+) : RailPaymentDetail
 
 /**
  * The ecash rail (§3, §7): pays Lightning and on-chain destinations with the
@@ -263,14 +267,14 @@ class CashuPaymentRail(
                     kind = PendingKind.Processing,
                     amountSat = result.amount,
                     feeSat = result.feePaid ?: quote.feeSat,
-                    detail = CashuMeltPayment(result),
+                    detail = CashuMeltPayment(result, quoteId = payable.id),
                 )
             } else {
                 RailPaymentResult.Settled(
                     railId = id,
                     amountSat = result.amount,
                     feeSat = result.feePaid ?: quote.feeSat,
-                    detail = CashuMeltPayment(result),
+                    detail = CashuMeltPayment(result, quoteId = payable.id),
                 )
             }
         } catch (cancellation: CancellationException) {

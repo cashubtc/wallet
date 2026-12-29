@@ -5,9 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -41,7 +39,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cashu.me.Core.AmountDisplayPrimary
 import com.cashu.me.Core.AmountDisplayText
 import com.cashu.me.Core.AmountFormatter
@@ -51,6 +48,10 @@ import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietFade
 import com.cashu.me.ui.theme.quietSpec
 import com.cashu.me.ui.theme.withMonoDigits
+import com.cashu.me.Core.FiatDecimals
+import com.cashu.me.Core.UnitAmountEntry
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Hero amount whose whole primary/secondary pair toggles units, matching Home.
@@ -147,7 +148,7 @@ fun AmountFlipDisplay(
     } else {
         Modifier
     }
-    // Geist's entry hero has a tighter line box than iOS's SF amount.
+    // The entry hero's line box is tighter than iOS's.
     // Compensate here so the visible conversion gap matches, without
     // changing the hero's metrics or the smaller receipt amount pairs.
     val lineGap = Arrangement.spacedBy(
@@ -177,6 +178,7 @@ fun AmountFlipDisplay(
                     parts = display.primaryParts,
                     scale = entryScale,
                     color = color,
+                    typed = true,
                     accessibilityPrefix = primaryAccessibilityPrefix,
                 )
             } else {
@@ -202,6 +204,7 @@ fun AmountFlipDisplay(
                             parts = stateDisplay.primaryParts,
                             scale = primaryScale,
                             color = color,
+                            rollDigits = true,
                             accessibilityPrefix = primaryAccessibilityPrefix,
                         )
                     } else {
@@ -217,6 +220,7 @@ fun AmountFlipDisplay(
                             },
                             style = primaryStyle,
                             color = color,
+                            rollDigits = true,
                         )
                     }
                 }
@@ -230,16 +234,23 @@ fun AmountFlipDisplay(
                 LaunchedEffect(Unit) {
                     entrance.animateTo(1f, quietSpec())
                 }
+                // Cross-fades when the units trade places, and only then. A new
+                // value of the same unit is simply there, as on iOS: it changes
+                // on every key, and the typed amount is what to watch.
                 AnimatedContent(
-                    targetState = secondary,
+                    targetState = display.effectivePrimary to secondary,
+                    contentKey = { it.first },
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier.graphicsLayer { alpha = entrance.value },
                     transitionSpec = {
-                        quietFade()
+                        // No size transform: it would clip a value that
+                        // just grew until its own width caught up.
+                        quietFade().using(null)
                     },
                     label = "amount-flip-control",
-                ) { text ->
+                ) { (_, text) ->
                     Text(
-                        text = bitcoinAmountText(text),
+                        text = text,
                         style = CashuTheme.type.amountSecondary,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -397,5 +408,9 @@ internal fun AmountFormatter.entryDisplayText(
     }
 }
 
-private fun AmountFormatter.formatFiatZero(currencyCode: String): String =
-    entryFiatDisplay("0.00", currencyCode)
+/** Zero in the currency's own decimals: "$0.00", but "¥0". */
+private fun AmountFormatter.formatFiatZero(currencyCode: String): String {
+    val decimals = FiatDecimals.of(currencyCode)
+    val raw = if (decimals > 0) "0" + UnitAmountEntry.SEPARATOR + "0".repeat(decimals) else "0"
+    return entryFiatDisplay(raw, currencyCode)
+}

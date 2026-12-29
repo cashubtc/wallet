@@ -35,7 +35,9 @@ struct CashuRequestMintPickerSheet: View {
 
                 ForEach(walletManager.mints) { mint in
                     Button(action: { select(mint.url) }) {
-                        MintPickerRow(mint: mint, subtitle: SettingsManager.shared.formatAmountBalance(mint.balance) + " sat", isSelected: currentMintUrl == mint.url)
+                        MintPickerRow(mint: mint, subtitle: SettingsManager.shared.formatAmountBalance(mint.balance) + " sat", isSelected: currentMintUrl == mint.url,
+                                      subtitleIsAmount: true,
+                                      address: MintInfo.distinguishingAddress(for: mint, among: walletManager.mints))
                     }
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)

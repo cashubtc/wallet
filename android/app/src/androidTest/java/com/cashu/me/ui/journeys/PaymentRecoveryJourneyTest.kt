@@ -62,7 +62,7 @@ class PaymentRecoveryJourneyTest {
         robot.awaitTag(UiTestTags.WalletScreen).tapText("History")
             .tapTag(UiTestTags.transactionRow(pending.tokenId)).tapText("Receive")
             .awaitTag(UiTestTags.ReceiveEcashDetail)
-            .tapTextWithinTag(UiTestTags.ReceiveEcashDetail, "Receive").awaitText("Payment Received!")
+            .tapTextWithinTag(UiTestTags.ReceiveEcashDetail, "Receive").awaitText("Payment received")
             .tapText("Done").awaitTag(UiTestTags.HistoryScreen)
         compose.waitUntil { app.container.walletManager.state.value.pendingReceiveTokens.isEmpty() }
         assertEquals(25L, runBlocking { app.fakeGateway!!.totalBalance(FakeWalletGateway.TestMintUrl) })
@@ -133,7 +133,7 @@ class PaymentRecoveryJourneyTest {
         app.scenario.moveToState(Lifecycle.State.CREATED)
         fake.markMintQuotePaid(checkNotNull(fake.latestMintQuoteId))
         app.scenario.moveToState(Lifecycle.State.RESUMED)
-        robot.awaitText("Payment Received!", timeoutMillis = 20_000).tapText("Done")
+        robot.awaitText("Payment received", timeoutMillis = 20_000).tapText("Done")
             .awaitTag(UiTestTags.WalletScreen)
         assertEquals(2L, app.container.walletManager.state.value.balance)
         app.scenario.recreate()
@@ -161,7 +161,7 @@ class PaymentRecoveryJourneyTest {
         compose.onAllNodesWithTag(UiTestTags.ReceiveOnchainStatus).assertCountEquals(0)
         compose.onAllNodesWithText("Checking", substring = true).assertCountEquals(0)
         compose.runOnIdle { fake.markMintQuotePaid(quoteId, 21) }
-        robot.awaitText("Payment Received!", timeoutMillis = 20_000).tapText("Done")
+        robot.awaitText("Payment received", timeoutMillis = 20_000).tapText("Done")
         assertEquals(21L, runBlocking { fake.totalBalance(FakeWalletGateway.TestMintUrl) })
     }
 }

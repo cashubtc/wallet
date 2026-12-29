@@ -22,7 +22,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -129,8 +128,9 @@ fun MintSelectorRow(
             )
 
             if (onUseMax != null) {
-                TextButton(
+                GhostButton(
                     onClick = onUseMax,
+                    context = TextButtonContext.Compact,
                     modifier = Modifier
                         .defaultMinSize(minWidth = 0.dp, minHeight = MinimumTouchTarget)
                         .heightIn(min = MinimumTouchTarget)
@@ -139,8 +139,6 @@ fun MintSelectorRow(
                 ) {
                     Text(
                         text = "Send Max",
-                        style = CashuTheme.type.mintSelector,
-                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                     )
@@ -260,7 +258,7 @@ private fun MintName(name: String) {
 @Composable
 private fun MintBalance(balanceText: String, modifier: Modifier = Modifier) {
     Text(
-        text = bitcoinAmountText(balanceText),
+        text = balanceText,
         modifier = modifier,
         style = CashuTheme.type.mintSelector,
         fontWeight = FontWeight.SemiBold,
@@ -333,15 +331,16 @@ fun AmountEntryMintSelector(
             ) {
                 Box(Modifier.heightIn(min = MinimumTouchTarget), contentAlignment = Alignment.Center) {
                     Text(
-                        text = bitcoinAmountText("$balanceText available"),
+                        text = "$balanceText available",
                         style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                 }
                 if (onUseMax != null) {
-                    TextButton(
+                    GhostButton(
                         onClick = onUseMax,
+                        context = TextButtonContext.Compact,
                         enabled = enabled && !isFindingMax,
                         modifier = Modifier
                             .defaultMinSize(minWidth = MinimumTouchTarget, minHeight = MinimumTouchTarget)
@@ -353,7 +352,7 @@ fun AmountEntryMintSelector(
                     ) {
                         // The label keeps the button's width while the spinner stands in.
                         Box(contentAlignment = Alignment.Center) {
-                            Text("Max", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
+                            Text("Max",
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.alpha(if (isFindingMax) 0f else 1f))
                             if (isFindingMax) {

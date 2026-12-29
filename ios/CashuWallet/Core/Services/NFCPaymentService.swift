@@ -180,7 +180,7 @@ final class NFCPaymentService {
             )
         } catch {
             await walletManager.refreshBalance()
-            await walletManager.loadTransactions()
+            await walletManager.loadTransactions(includeRemoteObservations: false)
             throw error
         }
     }

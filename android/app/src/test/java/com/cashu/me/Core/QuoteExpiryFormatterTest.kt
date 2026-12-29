@@ -20,7 +20,8 @@ class QuoteExpiryFormatterTest {
     @Test
     fun formatsSecondsMinutesAndHours() {
         assertEquals("45s", quoteExpiryText(145, nowEpochSeconds = 100))
-        assertEquals("2m 5s", quoteExpiryText(225, nowEpochSeconds = 100))
+        assertEquals("2m 05s", quoteExpiryText(225, nowEpochSeconds = 100))
+        assertEquals("12m 09s", quoteExpiryText(829, nowEpochSeconds = 100))
         assertEquals("1h 1m", quoteExpiryText(3_760, nowEpochSeconds = 100))
     }
 }

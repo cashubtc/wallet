@@ -52,7 +52,7 @@ Contactless).
 **Gating states** (resolved by `WalletManager.state`):
 - `!isInitialized` → centered `CircularProgressIndicator` (full screen, no chrome).
 - `needsOnboarding` → full-screen `OnboardingScreen` (no bottom nav).
-- Otherwise → `WalletScaffold` with `NavigationBar`.
+- Otherwise → `WalletScaffold` with its floating tab bar.
 
 **Deep links** (existing `NavigationManager.pendingDeepLink`):
 - `cashu:` URL → push `ReceiveTokenDetailScreen` over the current tab.

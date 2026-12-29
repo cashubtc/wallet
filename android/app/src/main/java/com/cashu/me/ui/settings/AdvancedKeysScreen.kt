@@ -1,7 +1,5 @@
 package com.cashu.me.ui.settings
 
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import com.cashu.me.Core.Wallet.ActionErrorMessages
 
 import androidx.compose.animation.animateContentSize
@@ -50,6 +48,14 @@ import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.rememberReducedMotion
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import com.cashu.me.ui.components.IncognitoKeyboard
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Disposable device-only keys: generate, import, and browse. Each key opens its
@@ -219,28 +225,41 @@ internal fun ImportP2PKSheet(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            CashuTextField(
-                value = input,
-                onValueChange = { input = it; inputError = null },
-                label = "nsec1…",
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                isError = inputError != null,
-                supportingText = inputError,
-            )
+            fun importKey() {
+                val trimmed = input.trim()
+                if (!trimmed.startsWith("nsec1", ignoreCase = true)) {
+                    inputError = "That doesn't look like an nsec key. It should start with “nsec1”."
+                    return
+                }
+                onImport(trimmed)
+                    .onSuccess { onDismiss() }
+                    .onFailure { inputError = ActionErrorMessages.message(it, ActionErrorMessages.Context.KeyImport) }
+            }
+            // Incognito: the keyboard must not learn a private key.
+            IncognitoKeyboard {
+                CashuTextField(
+                    value = input,
+                    onValueChange = { input = it; inputError = null },
+                    label = "nsec1…",
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    isError = inputError != null,
+                    supportingText = inputError,
+                    // A key is plain ASCII the keyboard must not correct or
+                    // capitalise; the enter key imports, as the button does.
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = ImeAction.Done,
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { if (input.isNotBlank()) importKey() }),
+                )
+            }
             PrimaryButton(
                 text = "Import key",
                 enabled = input.isNotBlank(),
-                onClick = {
-                    val trimmed = input.trim()
-                    if (!trimmed.startsWith("nsec1", ignoreCase = true)) {
-                        inputError = "That doesn't look like an nsec key. It should start with “nsec1”."
-                        return@PrimaryButton
-                    }
-                    onImport(trimmed)
-                        .onSuccess { onDismiss() }
-                        .onFailure { inputError = ActionErrorMessages.message(it, ActionErrorMessages.Context.KeyImport) }
-                },
+                onClick = ::importKey,
             )
         }
     }

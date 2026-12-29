@@ -5,6 +5,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AbandonedReservationRecoveryTest {
+
+    private fun saga(kind: String = "send", type: String = "send", state: String = "token_created", unit: String = "sat", url: String = MINT) =
+        """{"id":"11111111-1111-4111-8111-111111111111","kind":"$kind","mint_url":"$url","unit":"$unit","state":{"type":"$type","state":"$state"}}"""
+
+    @Test fun unclaimedTokenDoesNotHoldAbandonedReservation() {
+        assertFalse(sagaBlocksReservationRelease(saga(), MINT, "sat"))
+        assertFalse(sagaBlocksReservationRelease(saga(url = "$MINT/"), MINT, "sat"))
+    }
+
+    @Test fun everyOtherSameAccountOperationStillHoldsIt() {
+        for (json in listOf(
+            saga(state = "proofs_reserved"), saga(state = "rolling_back"), saga(type = "rollback"),
+            saga(kind = "melt", type = "melt", state = "proofs_reserved"), saga(kind = "swap", type = "swap", state = "prepared"),
+            saga(kind = "mint", type = "mint", state = "secrets_prepared"),
+            """{"kind":"send","mint_url":"$MINT","unit":"sat"}""", "invalid",
+        )) assertTrue(json, sagaBlocksReservationRelease(json, MINT, "sat"))
+        assertFalse(sagaBlocksReservationRelease(saga(state = "proofs_reserved", unit = "usd"), MINT, "sat"))
+        assertFalse(sagaBlocksReservationRelease(saga(state = "proofs_reserved", url = "https://other.example"), MINT, "sat"))
+    }
+
     @Test fun returnsHeldFundsOnceAndLeavesOtherReservationsAlone() = runBlocking {
         val world = World()
         assertEquals(setOf("old"), world.recovery().recover(MINT, "sat"))

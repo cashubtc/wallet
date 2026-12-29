@@ -67,6 +67,7 @@ class NoPrivateCopyGuardTest {
             "Copy Private Key",
             "Reveal Private Key",
             "Nostr Private Key",
+            "Private key",
             "Private cash.\\nIn your pocket.",
         )
 

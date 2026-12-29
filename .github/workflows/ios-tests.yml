@@ -30,25 +30,62 @@ env:
   TEST_RUNNER_PAYMENT_TEST_TIER: ${{ (github.event_name == 'schedule' && 'full') || inputs.tier || 'pr' }}
 
 jobs:
-  build:
-    name: Build iOS test products
+  test:
+    # Consolidate the five logical test shards onto two balanced macOS runners
+    # (2 runner acquisitions total instead of build + 5 shards = 6). Under
+    # hosted macos-26 capacity constraints and the per-repo macOS concurrency
+    # cap, fewer runner acquisitions dramatically reduce runner-acquisition
+    # timeouts while keeping wall-clock time around 35 minutes.
+    name: iOS tests (${{ matrix.group }})
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: core
+            shards: "unit ui-live-payments ui-lifecycle"
+          - group: ui
+            shards: "ui-settings ui-other"
+    env:
+      GROUP: ${{ matrix.group }}
+      SHARDS: ${{ matrix.shards }}
     steps:
     - uses: actions/checkout@v4
     - uses: maxim-lobanov/setup-xcode@v1
       with:
         xcode-version: '26.5'
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
     - name: Cache Swift packages
       uses: actions/cache@v4
       with:
         path: ${{ runner.temp }}/SourcePackages
         key: ios-test-packages-macos-26-arm64-xcode-26.5-${{ hashFiles('ios/CashuWallet.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
-    - name: Validate shard routing and coverage aggregation
+    - name: Restore local mint runtimes
+      uses: actions/cache@v4
+      with:
+        path: |
+          CI/.nutshell-venv
+          CI/.cdk-bin
+        key: ios-test-mints-v2-macos-26-arm64-python-3.11-${{ hashFiles('CI/setup-nutshell.sh', 'CI/nutshell-overrides.txt', 'CI/setup-cdk.sh') }}
+    - name: Boot simulator
       run: |
-        python3 -m unittest discover -s CI/tests -v
-        python3 -m unittest discover -s CI/payment-tests -p test_coverage.py -v
-    - name: Build iOS tests once
+        set -euo pipefail
+        SIMULATOR_UDID="$(
+          xcrun simctl list devices available -j |
+            jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name == "iPhone 17" and .isAvailable == true)] | last | .udid // empty'
+        )"
+        if [ -z "$SIMULATOR_UDID" ]; then
+          echo "iPhone 17 simulator is not available"
+          exit 1
+        fi
+        echo "SIMULATOR_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
+        xcrun simctl boot "$SIMULATOR_UDID"
+        # Build and mint setup proceed while the simulator boots. The shard
+        # runner waits for boot completion before launching tests.
+    - name: Build iOS tests
       run: |
         set -euo pipefail
         xcodebuild build-for-testing \
@@ -63,73 +100,7 @@ jobs:
           ARCHS=arm64 ONLY_ACTIVE_ARCH=YES COMPILER_INDEX_STORE_ENABLE=NO \
           CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="-" \
           2>&1 | tee build-output.log | xcbeautify
-    - name: Package relocatable test products
-      run: |
-        # tar preserves executable permissions and framework symlinks. Include
-        # the xctestrun file and all products; no source checkout/package cache
-        # or build intermediates are needed by test-without-building.
-        tar -czf "$RUNNER_TEMP/ios-test-products.tar.gz" \
-          -C "$RUNNER_TEMP/CashuWalletDerivedData/Build" Products
-    - uses: actions/upload-artifact@v4
-      with:
-        name: ios-test-products
-        path: ${{ runner.temp }}/ios-test-products.tar.gz
-        compression-level: 0
-        retention-days: 1
-        if-no-files-found: error
-    - name: Upload build diagnostics
-      if: failure()
-      uses: actions/upload-artifact@v4
-      with:
-        name: ios-build-diagnostics
-        path: build-output.log
-
-  test:
-    name: iOS tests (${{ matrix.shard }})
-    needs: build
-    runs-on: macos-26
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [unit, ui-lifecycle, ui-settings, ui-live-payments, ui-other]
-    env:
-      SHARD: ${{ matrix.shard }}
-    steps:
-    - uses: actions/checkout@v4
-    - uses: maxim-lobanov/setup-xcode@v1
-      with:
-        xcode-version: '26.5'
-    - uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
-    - name: Restore local mint runtimes
-      uses: actions/cache@v4
-      with:
-        path: |
-          CI/.nutshell-venv
-          CI/.cdk-bin
-        key: ios-test-mints-v2-macos-26-arm64-python-3.11-${{ hashFiles('CI/setup-nutshell.sh', 'CI/nutshell-overrides.txt', 'CI/setup-cdk.sh') }}
-    - uses: actions/download-artifact@v4
-      with:
-        name: ios-test-products
-        path: ${{ runner.temp }}
-    - name: Unpack products and boot simulator
-      run: |
-        set -euo pipefail
-        tar -xzf "$RUNNER_TEMP/ios-test-products.tar.gz" -C "$RUNNER_TEMP"
-        SIMULATOR_UDID="$(
-          xcrun simctl list devices available -j |
-            jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name == "iPhone 17" and .isAvailable == true)] | last | .udid // empty'
-        )"
-        if [ -z "$SIMULATOR_UDID" ]; then
-          echo "iPhone 17 simulator is not available"
-          exit 1
-        fi
-        echo "SIMULATOR_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
-        xcrun simctl boot "$SIMULATOR_UDID"
-        # Mint setup can proceed while the simulator boots. The test script
-        # waits for boot completion before launching tests.
+        ln -sfn "$RUNNER_TEMP/CashuWalletDerivedData/Build/Products" "$RUNNER_TEMP/Products"
     - name: Setup local test mints
       id: setup_mints
       run: |
@@ -167,39 +138,49 @@ jobs:
         wait "$CDK_START_PID" || STATUS=$?
         if [ "$STATUS" != 0 ]; then exit "$STATUS"; fi
         ./CI/start-payment-fixtures.sh
-        if [ "$SHARD" = unit ]; then
+        if [ "$GROUP" = core ]; then
           CI/.nutshell-venv/bin/python -m unittest discover -s CI/payment-tests -v
         fi
 
-    - name: Run test shard
+    - name: Run test shards
       id: tests
-      timeout-minutes: 25
-      run: bash CI/run-ios-test-shard.sh "$SHARD"
+      timeout-minutes: 45
+      run: |
+        set -euo pipefail
+        for shard in $SHARDS; do
+          echo "::group::Running iOS test shard: $shard"
+          bash CI/run-ios-test-shard.sh "$shard"
+          echo "::endgroup::"
+        done
 
     - name: Export test results and timings
       if: ${{ always() && steps.tests.outcome != 'skipped' }}
       run: |
         set -euo pipefail
         mkdir -p "$RUNNER_TEMP/ios-results"
-        xcrun xcresulttool get test-results tests \
-          --path "$RUNNER_TEMP/$SHARD.xcresult" \
-          > "$RUNNER_TEMP/ios-results/$SHARD.json"
-        xcrun xcresulttool get test-results summary \
-          --path "$RUNNER_TEMP/$SHARD.xcresult" \
-          > "$RUNNER_TEMP/ios-results/$SHARD-summary.json"
-        {
-          echo "### $SHARD"
-          echo '```json'
-          cat "$RUNNER_TEMP/ios-results/$SHARD-summary.json"
-          echo '```'
-        } >> "$GITHUB_STEP_SUMMARY"
+        for shard in $SHARDS; do
+          if [ -d "$RUNNER_TEMP/$shard.xcresult" ]; then
+            xcrun xcresulttool get test-results tests \
+              --path "$RUNNER_TEMP/$shard.xcresult" \
+              > "$RUNNER_TEMP/ios-results/$shard.json"
+            xcrun xcresulttool get test-results summary \
+              --path "$RUNNER_TEMP/$shard.xcresult" \
+              > "$RUNNER_TEMP/ios-results/$shard-summary.json"
+            {
+              echo "### $shard"
+              echo '```json'
+              cat "$RUNNER_TEMP/ios-results/$shard-summary.json"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+        done
     - name: Upload test reports
       if: ${{ always() && steps.tests.outcome != 'skipped' }}
       uses: actions/upload-artifact@v4
       with:
-        name: ios-reports-${{ matrix.shard }}
+        name: ios-reports-${{ matrix.group }}
         path: ${{ runner.temp }}/ios-results/*.json
-        if-no-files-found: error
+        if-no-files-found: warn
 
     - name: Stop local test mints
       if: always()
@@ -218,10 +199,11 @@ jobs:
       if: ${{ failure() || cancelled() }}
       uses: actions/upload-artifact@v4
       with:
-        name: ios-diagnostics-${{ matrix.shard }}
+        name: ios-diagnostics-${{ matrix.group }}
         path: |
-          ios-test-output.log
-          ${{ runner.temp }}/${{ matrix.shard }}.xcresult
+          build-output.log
+          ios-test-output-*.log
+          ${{ runner.temp }}/*.xcresult
           ${{ runner.temp }}/simulator-boot.log
           ${{ runner.temp }}/receipt-proxy.log
           CI/.nutshell.log
@@ -231,7 +213,7 @@ jobs:
     # Preserve the existing required check name. Never let a skipped, failed,
     # or cancelled shard turn the combined check green.
     name: iOS Unit, Mint Integration & UI Tests
-    needs: [build, test]
+    needs: [test]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -240,12 +222,15 @@ jobs:
     - uses: actions/setup-python@v5
       with:
         python-version: '3.11'
+    - name: Validate shard routing and coverage aggregation
+      run: |
+        python3 -m unittest discover -s CI/tests -v
+        python3 -m unittest discover -s CI/payment-tests -p test_coverage.py -v
     - name: Check every test job succeeded
       env:
-        BUILD_RESULT: ${{ needs.build.result }}
         TEST_RESULT: ${{ needs.test.result }}
       run: |
-        test "$BUILD_RESULT" = success && test "$TEST_RESULT" = success
+        test "$TEST_RESULT" = success
     - uses: actions/download-artifact@v4
       with:
         pattern: ios-reports-*

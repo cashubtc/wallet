@@ -91,7 +91,7 @@ class LightningAddressReceiptComposeTest {
             .fetchSemanticsNode().boundsInWindow
         capture("address-dark")
         compose.runOnIdle { receivedAmount.value = "1 sat" }
-        compose.onNodeWithText("Payment Received!", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Payment received", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Amount: 1 sat", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Copy").assertDoesNotExist()
         compose.onNodeWithText("Share").assertDoesNotExist()
@@ -150,7 +150,7 @@ class LightningAddressReceiptComposeTest {
         compose.onNodeWithText("Try again").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(1, retries)
         capture("claim-failed-light")
-        compose.onNodeWithText("Payment Received!").assertDoesNotExist()
+        compose.onNodeWithText("Payment received").assertDoesNotExist()
         compose.onNodeWithText("Copy").assertIsDisplayed()
     }
 

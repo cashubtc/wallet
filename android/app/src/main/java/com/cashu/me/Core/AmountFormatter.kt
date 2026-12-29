@@ -96,7 +96,7 @@ class AmountFormatter(
     fun fiatParts(amountSats: Long, btcPrice: Double?, currencyCode: String): AmountParts? {
         val price = btcPrice ?: return null
         val fiat = amountSats.toDouble() / 100_000_000.0 * price
-        if (fiat < 0.01) return null
+        if (isFiatDust(fiat, currencyCode)) return null
         val normalizedCode = currencyCode.uppercase(Locale.US)
         val affix = currencyAffix(normalizedCode)
         val format = currencyFormat(normalizedCode, bare = true, locale = locale)
@@ -176,13 +176,20 @@ class AmountFormatter(
     override fun formatFiat(amountSats: Long, btcPrice: Double?, currencyCode: String): String? {
         val price = btcPrice ?: return null
         val fiat = amountSats.toDouble() / 100_000_000.0 * price
-        // Sub-cent conversions are never displayed — dust would render as a
-        // misleading "$0.00". Mirrors iOS AmountFormatter.fiat(sats:btcPrice:).
-        if (fiat < 0.01) return null
+        // Less than the currency's smallest step (a cent, a yen) is never
+        // displayed: dust would render as a misleading "$0.00" or "¥0".
+        // Mirrors iOS AmountFormatter.fiat(sats:btcPrice:).
+        if (isFiatDust(fiat, currencyCode)) return null
         // The device's region decides separators and where the symbol goes:
         // "$60.00" in the US, "60,00 $" in Germany. Matches iOS.
         val format = currencyFormat(currencyCode.uppercase(Locale.US), bare = false, locale = locale)
         return format.format(fiat)
+    }
+
+    private fun isFiatDust(fiat: Double, currencyCode: String): Boolean {
+        var smallestStep = 1.0
+        repeat(FiatDecimals.of(currencyCode)) { smallestStep /= 10.0 }
+        return fiat < smallestStep
     }
 
     fun compactSats(amount: Long): String = when {
@@ -227,9 +234,15 @@ class AmountFormatter(
         private fun currencyFormat(currencyCode: String, bare: Boolean, locale: Locale): NumberFormat =
             getOrCreateFormat(FormatCacheKey.Currency(locale, currencyCode, bare)) {
                 NumberFormat.getCurrencyInstance(locale).apply {
-                    minimumFractionDigits = 2
-                    maximumFractionDigits = 2
                     runCatching { currency = java.util.Currency.getInstance(currencyCode) }
+                    // The currency sets the decimals (two for dollars, none
+                    // for yen or won); the region only sets separators and
+                    // where the symbol goes. Set after the currency, since
+                    // the region's own currency set them when the format
+                    // was made.
+                    val decimals = FiatDecimals.of(currencyCode)
+                    minimumFractionDigits = decimals
+                    maximumFractionDigits = decimals
                     if (bare) {
                         (this as? DecimalFormat)?.apply {
                             positivePrefix = ""

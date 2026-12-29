@@ -109,6 +109,26 @@ class WalletJourneyRobot(
         return awaitText(text, timeoutMillis = timeoutMillis)
     }
 
+    /**
+     * Waits for [text] to exist, scrolls its page to it, then asserts it is
+     * displayed. Detail pages scroll, and on short screens such as the Pixel 2
+     * their lower rows start below the fold.
+     */
+    fun awaitTextScrolledTo(text: String, timeoutMillis: Long = DefaultTimeout): WalletJourneyRobot {
+        val matcher = hasText(text)
+        awaitExists(matcher, timeoutMillis)
+        compose.onNode(matcher, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        return this
+    }
+
+    /** Like [tapTag], for a control that may start below the fold of a scrolling page. */
+    fun tapTagScrolledTo(tag: String, timeoutMillis: Long = DefaultTimeout): WalletJourneyRobot {
+        val matcher = hasTestTag(tag)
+        awaitExists(matcher, timeoutMillis)
+        compose.onNode(matcher, useUnmergedTree = true).performScrollTo().assertIsDisplayed().performClick()
+        return this
+    }
+
     fun tapDescription(description: String): WalletJourneyRobot {
         awaitDescription(description)
         compose.onNodeWithContentDescription(
@@ -175,6 +195,12 @@ class WalletJourneyRobot(
             .tapTag(com.cashu.me.ui.testing.UiTestTags.SeedSaved)
             .awaitText("Pick your", substring = true)
         return this
+    }
+
+    private fun awaitExists(matcher: SemanticsMatcher, timeoutMillis: Long) {
+        compose.waitUntil(timeoutMillis) {
+            compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun await(matcher: SemanticsMatcher, timeoutMillis: Long) {

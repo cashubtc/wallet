@@ -130,6 +130,42 @@ class AmountFormatterTest {
         assertEquals("12,5\u00A0€", german.entryFiatDisplay(raw = "12.5", currencyCode = "EUR"))
     }
 
+    /**
+     * The currency decides the decimals, the region the separators: yen and
+     * won have none, and rupiah and forint follow iOS's CLDR table with none
+     * too, though ISO 4217 lists two.
+     */
+    @Test
+    fun fiatTakesTheCurrencysOwnDecimals() {
+        val japan = AmountFormatter(Locale.JAPAN)
+        val us = AmountFormatter(Locale.US)
+        val german = AmountFormatter(Locale.GERMANY)
+        // 0.1 BTC at 15,800,000 = 1,580,000.
+        assertEquals("￥1,580,000", japan.formatFiat(10_000_000, 15_800_000.0, "JPY"))
+        assertEquals("¥1,580,000", us.formatFiat(10_000_000, 15_800_000.0, "JPY"))
+        assertEquals("1.580.000\u00A0¥", german.formatFiat(10_000_000, 15_800_000.0, "JPY"))
+        assertEquals("₩1,580,000", us.formatFiat(10_000_000, 15_800_000.0, "KRW"))
+        assertEquals("$1,580,000.00", us.formatFiat(10_000_000, 15_800_000.0, "USD"))
+        assertEquals(
+            AmountParts("1,580,000", AmountParts.Affix.Prefix("¥")),
+            us.fiatParts(10_000_000, 15_800_000.0, "JPY"),
+        )
+        // Less than one yen is dust, as less than a cent is for dollars.
+        assertNull(us.formatFiat(amountSats = 1, btcPrice = 15_800_000.0, currencyCode = "JPY"))
+        assertEquals("¥1", us.formatFiat(amountSats = 7, btcPrice = 15_800_000.0, currencyCode = "JPY"))
+        assertEquals(0, FiatDecimals.of("JPY"))
+        assertEquals(0, FiatDecimals.of("KRW"))
+        assertEquals(0, FiatDecimals.of("VND"))
+        assertEquals(0, FiatDecimals.of("IDR"))
+        assertEquals(0, FiatDecimals.of("HUF"))
+        assertEquals(0, FiatDecimals.of("IQD"))
+        assertEquals(2, FiatDecimals.of("EUR"))
+        assertEquals(3, FiatDecimals.of("BHD"))
+        assertEquals(2, FiatDecimals.of("USD"))
+        assertEquals(2, FiatDecimals.of(null))
+        assertEquals(2, FiatDecimals.of("not-a-currency"))
+    }
+
     // ---------------------------------------------------------------------
     // AmountParts
     //

@@ -31,7 +31,7 @@ import java.time.ZonedDateTime
 
 /**
  * Verifies on a real device that toggling [DateDisplay.systemUses24HourClock]
- * redraws open [TransactionReceiptSheet] and [TransactionTechnicalDetailsSheet]
+ * redraws open [TransactionReceiptPage] and [TransactionTechnicalDetailsPage]
  * timestamps live, as well as History rows using a shared [DateDisplay].
  */
 @RunWith(AndroidJUnit4::class)

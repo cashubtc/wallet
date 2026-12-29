@@ -81,10 +81,14 @@ struct ReceiveTokenDetailView: View {
 
     /// Drives the shared full-screen status view once the user taps Receive:
     /// nil = confirm screen, .processing = "Claiming…", .success = "Payment
-    /// Received!". A brief `.processing` beat lets the redeem read as an
+    /// Received". A brief `.processing` beat lets the redeem read as an
     /// action that happened rather than an instant jump. Mirrors the send/pay
     /// side (`SendView.paymentPhase`).
     @State private var phase: PaymentStatusView.Phase?
+    /// Set when the page closes without claiming (the X, Receive Later,
+    /// Decline). A cheap one-shot guard: once the token is set aside, nothing
+    /// on this page redeems it or parks it again.
+    @State private var hasClosed = false
 
     init(
         tokenString: String,
@@ -145,6 +149,16 @@ struct ReceiveTokenDetailView: View {
     /// sats↔fiat hero) versus a mint account unit (eur/usd/custom).
     private var isSatUnit: Bool { tokenUnit.lowercased() == "sat" }
 
+    /// Whether the first row is there: the Amount while the fee can't be
+    /// fetched, the Fee's spinner while it loads, a fee the mint charges, or
+    /// Fee unavailable. Only a fee known to be zero has no row, so a fee not
+    /// yet known never reads as none. Receive waits for the answer either way.
+    private var showsFeeSlot: Bool {
+        if feeFailure != nil || isLoadingFee { return true }
+        guard let receiveFee else { return true }
+        return receiveFee > 0
+    }
+
     /// What claiming will actually credit: the token's gross value minus the
     /// previewed receive-swap fee. The hero and the success estimate both show
     /// this — a 5001-sat token that redeems for 5000 must read as 5000, with
@@ -173,10 +187,14 @@ struct ReceiveTokenDetailView: View {
     var body: some View {
         NavigationStack {
             Group {
+            // The confirm face stops taking touches as Claiming replaces it,
+            // so Receive Later or Decline cannot land on a token mid-redeem.
             if let phase {
                 statusView(phase)
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
             } else {
                 confirmContent
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
             }
             }
             .animation(CashuMotion.reflow, value: phase)
@@ -189,7 +207,9 @@ struct ReceiveTokenDetailView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     SheetCloseButton {
                         switch phase {
-                        case .none:              dismiss()
+                        case .none:
+                            hasClosed = true
+                            dismiss()
                         case .success, .failure: finish()
                         default:                 break   // .processing — button stays disabled
                         }
@@ -217,7 +237,7 @@ struct ReceiveTokenDetailView: View {
     /// sits at the SAME locked Y as the success screen (`PaymentStatusView`
     /// uses the same scaffold). Tapping Receive then morphs the hero
     /// (amount → checkmark + title) in place, with no layout jump — and the
-    /// rows are hairline-on-canvas, matching every other detail surface.
+    /// rows sit in the shared grouped box, matching every other detail surface.
     private var confirmContent: some View {
         PayFlowScaffold {
             // One slot: the warning and the amount fade through each other in
@@ -256,36 +276,39 @@ struct ReceiveTokenDetailView: View {
             }
         } details: {
             VStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    // Amount gives way to Fee in place, like the warning above it.
-                    ZStack {
-                        if feeFailure != nil {
-                            detailRow(label: "Amount", value: formatAmount(tokenAmount))
-                                .transition(feeWarningTransition)
-                        } else if isLoadingFee {
-                            PaymentDetailPair(label: "Fee") {
-                                ProgressView().scaleEffect(0.8)
-                            }
-                            .paymentDetailRow()
-                        } else if let receiveFee {
-                            // Prospective charge (docs/product/copy-guidance.md):
-                            // "No fee" states the user is charged nothing; a bare
-                            // "0 sat" reads as an accounting figure.
-                            detailRow(
-                                label: "Fee",
-                                value: receiveFee == 0 ? "No fee" : formatFee(receiveFee)
-                            )
-                            .transition(feeAnswerTransition)
-                        } else {
-                            PaymentDetailPair(label: feeFailure?.title ?? "Fee unavailable") {
-                                Button(action: retryFee) {
-                                    Text("Retry")
-                                        .frame(minHeight: PaymentDetailMetrics.minimumTouchHeight)
+                DetailRowGroup {
+                    // Only a slot with a row in it is a subview here: an empty
+                    // one would still draw its hairline in the box.
+                    if showsFeeSlot {
+                        // Amount gives way to Fee in place, like the warning above it.
+                        ZStack {
+                            if feeFailure != nil {
+                                detailRow(label: "Amount", value: formatAmount(tokenAmount))
+                                    .transition(feeWarningTransition)
+                            } else if isLoadingFee {
+                                PaymentDetailPair(label: "Fee") {
+                                    ProgressView().scaleEffect(0.8)
                                 }
-                                .disabled(!isValidToken)
+                                .paymentDetailRow()
+                                .accessibilityElement(children: .ignore)
+                                .accessibilityLabel("Fee")
+                                .accessibilityValue("Calculating")
+                            } else if let receiveFee {
+                                detailRow(label: "Fee", value: formatFee(receiveFee))
+                                    .transition(feeAnswerTransition)
+                            } else {
+                                PaymentDetailPair(label: feeFailure?.title ?? "Fee unavailable") {
+                                    Button(action: retryFee) {
+                                        Text("Retry")
+                                            .frame(minHeight: PaymentDetailMetrics.minimumTouchHeight)
+                                    }
+                                    .textLinkButton()
+                                    .disabled(!isValidToken)
+                                }
+                                .paymentDetailRow()
                             }
-                            .paymentDetailRow()
                         }
+                        .transition(feeSlotTransition)
                     }
                     detailRow(label: "Mint", value: MintInfo.displayName(for: mintUrl, in: walletManager.mints))
                     if let memo = reviewPresentation.memo {
@@ -330,7 +353,12 @@ struct ReceiveTokenDetailView: View {
                     : !isValidToken || !tokenLockedToKnownKey || isLoadingFee || receiveFee == nil)
 
                 if let secondaryActionTitle, let onSecondaryAction {
-                    Button(action: onSecondaryAction) {
+                    Button {
+                        // Like Receive Later: no declining a payment being claimed.
+                        guard phase == nil, !hasClosed else { return }
+                        hasClosed = true
+                        onSecondaryAction()
+                    } label: {
                         Text(secondaryActionTitle)
                     }
                     .ctaStackTextLinkButton()
@@ -356,7 +384,7 @@ struct ReceiveTokenDetailView: View {
             details: successRows,
             phase: phase,
             processingTitle: "Claiming…",
-            successTitle: "Payment Received!",
+            successTitle: "Payment Received",
             failureTitle: "Couldn't Receive",
             onDone: { finish() },
             onRetry: { withAnimation(CashuMotion.reflow) { self.phase = nil } }   // back to the confirm screen
@@ -521,7 +549,8 @@ struct ReceiveTokenDetailView: View {
         isLoadingFee = true
         receiveFee = nil
         // A retry's answer lands as one change: the warning fading through to the
-        // amount, Amount to Fee, and Retrying… to Receive (or back to Retry).
+        // amount, Amount to Fee (or Amount leaving, when there is no fee), and
+        // Retrying… to Receive (or back to Retry).
         let land: Animation? = isRetry ? SharedAxis.animation(reduceMotion: reduceMotion) : nil
         guard let outcome = await Self.awaitFeePreview(isRetry: isRetry, fetch: {
             try await walletManager.previewReceiveToken(tokenString: tokenString)
@@ -530,7 +559,11 @@ struct ReceiveTokenDetailView: View {
         }
         switch outcome {
         case .success(let preview):
-            withAnimation(land) {
+            // The first load's answer lands in the Fee row's place: a fee
+            // replaces the spinner, and no fee closes the row while the rows
+            // below move up, rather than jumping at once.
+            let arrival: Animation? = reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow
+            withAnimation(land ?? arrival) {
                 tokenAmount = preview.info.amount
                 tokenUnit = preview.info.unit
                 mintUrl = preview.info.mint
@@ -568,8 +601,16 @@ struct ReceiveTokenDetailView: View {
                     removal: .identity)
     }
 
+    /// The first row arriving or leaving as a whole. It leaves when the fee
+    /// turns out to be zero, on the first load or after a Retry, fading out
+    /// while the rows below close the gap, and comes back when a Retry starts
+    /// loading again.
+    private var feeSlotTransition: AnyTransition {
+        .asymmetric(insertion: .opacity, removal: SharedAxis.fadeThroughOut)
+    }
+
     func receiveToken() {
-        guard phase != .processing, isValidToken, !isLoadingFee, receiveFee != nil else { return }
+        guard !hasClosed, phase != .processing, isValidToken, !isLoadingFee, receiveFee != nil else { return }
         guard tokenLockedToKnownKey else {
             errorMessage = "This token is locked to a key you don't have. Ask the sender to lock it to your key instead."
             return
@@ -632,7 +673,9 @@ struct ReceiveTokenDetailView: View {
     }
 
     func receiveLater() {
-        guard isValidToken, phase != .processing else { return }
+        // Once: a cheap guard against a second submit parking the token twice.
+        guard !hasClosed, isValidToken, phase != .processing else { return }
+        hasClosed = true
         let pendingReceive = PendingReceiveToken(
             tokenId: UUID().uuidString,
             token: tokenString,
@@ -644,7 +687,7 @@ struct ReceiveTokenDetailView: View {
         )
         walletManager.savePendingReceiveToken(pendingReceive)
         // Rebuild History so the parked token shows as a claimable row right away.
-        Task { await walletManager.loadTransactions() }
+        Task { await walletManager.loadTransactions(includeRemoteObservations: false) }
         if let onComplete = onComplete {
             onComplete()
         } else {

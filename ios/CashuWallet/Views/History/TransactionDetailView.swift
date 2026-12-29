@@ -13,12 +13,13 @@ struct TransactionDetailView: View {
     @ObservedObject var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
 
-    @State private var contentHeight: CGFloat = 0
     @State private var claimReceiveToken: PendingReceiveToken?
-    @State private var showSendRecovery = false
+    /// Details or Manage pending ecash, pushed onto this page's stack. One
+    /// destination for both: a second `navigationDestination(isPresented:)`
+    /// on the same view never pushed.
+    @State private var nestedPage: NestedPage?
     @State private var isRecoveringSend = false
     @State private var showShareSheet = false
-    @State private var showTechnicalDetails = false
     @State private var isCheckingClaim = false
     @State private var manualClaimCheckResult: PendingTokenClaimCheckResult?
     @State private var manualClaimCheckTask: Task<Void, Never>?
@@ -87,72 +88,51 @@ struct TransactionDetailView: View {
         switch transaction.kind {
         case .ecash:     return "ecash token"
         case .lightning: return "payment request"
-        case .onchain:   return "bitcoin address"
+        case .onchain:   return "Bitcoin address"
         }
     }
 
-    // Keep upstream's content-fitting receipt sizing. Described live QRs use
-    // the adaptive receive layout so Mint and Description remain visible.
-    private var usesAdaptiveQR: Bool {
-        showsQR && transaction.descriptionHash == nil && transaction.displayDescription != nil
+    /// A pending send can still be checked or reclaimed from Send's recovery
+    /// screen.
+    private var offersSendRecovery: Bool {
+        transaction.kind == .ecash && transaction.type == .outgoing && transaction.status == .pending
+            && transaction.sagaId != nil && transaction.mintUrl != nil
     }
 
+    /// A page on Home's or History's stack. The rows scroll; the actions stay
+    /// pinned under them, so Copy never scrolls away. A live request opens
+    /// as `ReceiveLightningView` instead (see `ActivityReceipt`).
     var body: some View {
-        StoredReceiveView(quoteID: seed.liveReceiveQuoteID) { receipt }
-    }
-
-    private var receipt: some View {
-        ActivityDetailSheet(
+        ActivityDetailPage(
             title: transaction.displayTitle(mints: walletManager.mints),
-            contentHeight: contentHeight,
-            fitsContent: !usesAdaptiveQR,
             onShare: showsQR ? { showShareSheet = true } : nil
         ) {
-            Group {
-                if usesAdaptiveQR {
-                    VStack(spacing: 0) {
-                        PaymentDetailContent { qrSize in
-                            heroSlot(qrSize: qrSize)
-                        } details: {
-                            receiptDetails
-                        }
-                        receiptActions
-                            .padding(.horizontal)
-                            .padding(.bottom, 16)
-                    }
-                } else {
-                    VStack(spacing: 12) {
-                        VStack(spacing: 16) {
-                            heroSlot(qrSize: 280)
-                            receiptDetails
-                        }
-                        receiptActions
-                    }
-                    .padding(.horizontal)
-                    .padding(.bottom, 16)
-                    .contentFitMeasured { contentHeight = $0 }
+            // The QR keeps its full size, even beside a description; the
+            // rows scroll instead.
+            ScrollView {
+                VStack(spacing: 16) {
+                    heroSlot(qrSize: 280)
+                    receiptDetails
                 }
+                .padding(.horizontal)
+                .padding(.bottom, 16)
             }
-            .sheet(isPresented: $showSendRecovery) {
-                if let mintURL = seed.mintUrl, let operationID = seed.sagaId {
-                    // Send's chrome: the close button is the way out, as the
-                    // screen has no Done of its own.
-                    NavigationStack {
-                        PendingSendRecoveryView(
-                            recovery: PendingSendRecovery(mintURL: mintURL, unit: seed.unit, operationIDs: [operationID]),
-                            onDone: { showSendRecovery = false },
-                            onWorkingChanged: { isRecoveringSend = $0 }
-                        )
-                        .navigationBarTitleDisplayMode(.inline)
-                        .toolbarBackground(.hidden, for: .navigationBar)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                SheetCloseButton { showSendRecovery = false }
-                                    .disabled(isRecoveringSend)
-                            }
-                        }
-                    }
-                    .canvasSheetBackground()
+            .scrollBounceBehavior(.basedOnSize)
+            .activityPageFooter(isPresent: hasReceiptActions) {
+                receiptActions
+                    .padding(.horizontal)
+                    .padding(.top, 12)
+                    .padding(.bottom, 16)
+            }
+            .navigationDestination(item: $nestedPage) { page in
+                switch page {
+                case .details:
+                    TransactionTechnicalDetailsView(transaction: transaction)
+                        .environment(\.isActivityPage, true)
+                case .recovery:
+                    // Send's recovery screen. Back returns here, and is
+                    // hidden while it works.
+                    recoveryPage
                 }
             }
             .sheet(isPresented: $showShareSheet) {
@@ -162,14 +142,9 @@ struct TransactionDetailView: View {
                     ShareSheet(items: [invoice])
                 }
             }
-            .sheet(isPresented: $showTechnicalDetails) {
-                TransactionTechnicalDetailsView(transaction: transaction)
-                    .environmentObject(walletManager)
-                    .presentationDetents([.large])
-            }
-            .onDisappear {
-                manualClaimCheckTask?.cancel()
-            }
+            // No cancel on disappear: Details and Pending Ecash push over the
+            // receipt, and a status check started here still finishes and
+            // shows its answer when the person comes back.
         }
         .task(id: monitoredQuoteID) {
             guard let quoteID = monitoredQuoteID else { return }
@@ -190,6 +165,30 @@ struct TransactionDetailView: View {
                 claim: { try await walletManager.claimPendingReceiveToken(pending) }
             )
             .environmentObject(walletManager)
+        }
+    }
+
+    private enum NestedPage: Hashable {
+        case details, recovery
+    }
+
+    @ViewBuilder
+    private var recoveryPage: some View {
+        if let mintURL = seed.mintUrl, let operationID = seed.sagaId {
+            PendingSendRecoveryView(
+                recovery: PendingSendRecovery(mintURL: mintURL, unit: seed.unit, operationIDs: [operationID]),
+                showsHeading: false,
+                onDone: { nestedPage = nil },
+                onWorkingChanged: { isRecoveringSend = $0 }
+            )
+            .navigationBarBackButtonHidden(isRecoveringSend)
+            // The same title as Android's page; the screen drops its own
+            // heading here so the title isn't said twice.
+            .navigationTitle("Pending Ecash")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            // Send's own surface, not the receipt's sheet fills.
+            .environment(\.bottomSheetSurfaceStyle, .glass)
         }
     }
 
@@ -228,43 +227,52 @@ struct TransactionDetailView: View {
                 .padding(.top, heroSlotIsEmpty ? 16 : 0)
             }
 
-            // Detail rows on canvas, led by Status + Date. Type is
-            // omitted — the nav title names it.
+            // Detail rows in their grouped box, led by Status + Date. Type
+            // is omitted — the nav title names it.
             let rows = detailRows
             let visibleDescription = transaction.descriptionHash == nil ? transaction.displayDescription : nil
             // The notes stay with the rows they follow, not a block apart.
             VStack(spacing: 0) {
-                VStack(spacing: 0) {
+                DetailRowGroup {
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                         if let copyValue = row.copyValue {
-                            PaymentMetadataRow(label: row.label, value: row.value, layout: .history,
+                            PaymentMetadataRow(label: row.label, value: row.value,
                                                symbol: "doc.on.doc", hint: "Copies the \(row.label.lowercased()) to clipboard") {
-                                UIPasteboard.general.string = copyValue
-                                HapticFeedback.notification(.success)
-                                ConfirmationToast.show(copyConfirmationMessage(for: row.label))
+                                Clipboard.copy(copyValue, confirmation: copyConfirmationMessage(for: row.label))
                             }
                         } else {
-                            PaymentMetadataRow(label: row.label, value: row.value, layout: .history)
+                            PaymentMetadataRow(label: row.label, value: row.value)
                         }
                         if row.label == "Mint", let description = visibleDescription {
-                            DescriptionDetailRow(description: description, layout: .history)
+                            DescriptionDetailRow(description: description)
                         }
                     }
                     if !rows.contains(where: { $0.label == "Mint" }),
                        let description = visibleDescription {
-                        DescriptionDetailRow(description: description, layout: .history)
+                        DescriptionDetailRow(description: description)
                     }
                     if let explorerURL = onchainExplorerURL {
-                        PaymentExplorerLink(label: "View in block explorer", url: explorerURL, layout: .history)
+                        PaymentExplorerLink(label: "View in block explorer", url: explorerURL)
                     }
-                    PaymentDetailsButton(layout: .history) {
+                    // A way into Send's recovery screen, so it reads as a row
+                    // that opens a page, beside Details, not as a commit
+                    // under the receipt.
+                    if offersSendRecovery {
+                        PaymentDisclosureRow(label: "Manage pending ecash",
+                                             hint: "Opens the pending ecash screen") {
+                            HapticFeedback.selection()
+                            nestedPage = .recovery
+                        }
+                        .accessibilityIdentifier("cashu.history.manage-pending-send")
+                    }
+                    PaymentDetailsButton {
                         HapticFeedback.selection()
-                        showTechnicalDetails = true
+                        nestedPage = .details
                     }
                 }
                 .padding(.top, transaction.isUnfundedAddress && heroSlotIsEmpty ? 16 : 0)
 
-                DetailNotes(layout: .history) {
+                DetailNotes {
                     if offersManualClaimCheck {
                         switch manualClaimCheckResult {
                         case .notClaimed:
@@ -285,7 +293,6 @@ struct TransactionDetailView: View {
                     }
                 }
             }
-            .padding(.horizontal, 4)
         }
     }
 
@@ -310,10 +317,14 @@ struct TransactionDetailView: View {
         Task { await walletManager.refreshPendingMintQuote(quoteId: quoteID, force: true) }
     }
 
+    private var hasReceiptActions: Bool {
+        offersManualClaimCheck || copyableContent != nil || pendingReceive != nil
+            || pendingDeposit?.needsAttention == true
+    }
+
     @ViewBuilder
     private var receiptActions: some View {
-        if offersManualClaimCheck || copyableContent != nil || pendingReceive != nil
-            || pendingDeposit?.needsAttention == true {
+        if hasReceiptActions {
             VStack(spacing: 12) {
                 if pendingDeposit?.needsAttention == true {
                     Button("Retry Now", action: retryDeposit)
@@ -333,21 +344,15 @@ struct TransactionDetailView: View {
                     .accessibilityHint("Copies the \(qrContentAccessibilityLabel) to clipboard")
                 }
 
-                if transaction.kind == .ecash, transaction.type == .outgoing,
-                   transaction.status == .pending, transaction.sagaId != nil, transaction.mintUrl != nil {
-                    Button("Manage pending ecash") { showSendRecovery = true }
-                        .glassButton()
-                        .accessibilityIdentifier("cashu.history.manage-pending-send")
-                }
                 if offersManualClaimCheck {
                     Button(action: { startManualClaimCheck() }) {
-                        if isCheckingClaim {
-                            ProgressView()
-                        } else {
-                            Text("Check Status")
-                        }
+                        // Holds the label's size while the spinner stands in,
+                        // so the buttons above don't move.
+                        LoadingButtonLabel(title: "Check Status", isLoading: isCheckingClaim)
                     }
-                    .glassButton()
+                    // A helper on a token already sent, quiet as on Send's
+                    // own token screen.
+                    .flatSheetSecondaryButton()
                     .disabled(isCheckingClaim)
                     .accessibilityIdentifier("cashu.history.check-token-status")
                     .accessibilityLabel(isCheckingClaim ? "Checking claim status" : "Check Status")
@@ -385,7 +390,7 @@ struct TransactionDetailView: View {
                 .foregroundStyle(.green)
                 .padding(.top, 16)
                 .accessibilityLabel("Completed")
-        } else if transaction.status == .failed {
+        } else if transaction.showsFailure {
             Image(systemName: "xmark.circle.fill")
                 .font(.statusGlyph)
                 .foregroundStyle(ErrorSeverity.error.foreground)
@@ -398,7 +403,8 @@ struct TransactionDetailView: View {
     /// an expired invoice — deliberately quiet, no glyph), so the amount gets top
     /// breathing room instead of butting against the nav bar.
     private var heroSlotIsEmpty: Bool {
-        !showsQR && transaction.isUnsettled
+        // A reclaimed send has no glyph either: it neither failed nor paid.
+        !showsQR && (transaction.isUnsettled || transaction.isReclaimedEcash)
     }
 
     /// The lifecycle word for the Status row. Direction/rail come from the nav
@@ -423,7 +429,7 @@ struct TransactionDetailView: View {
                 return stage
             }
             return "Pending"
-        case .failed:  return "Failed"
+        case .failed:  return transaction.isReclaimedEcash ? "Reclaimed" : "Failed"
         case .expired: return "Expired"
         }
     }
@@ -522,9 +528,7 @@ struct TransactionDetailView: View {
     // MARK: - Actions
 
     private func copyContent(_ content: String) {
-        UIPasteboard.general.string = content
-        HapticFeedback.notification(.success)
-        ConfirmationToast.show("Copied \(qrContentAccessibilityLabel)")
+        Clipboard.copy(content, confirmation: "Copied \(qrContentAccessibilityLabel)")
     }
 
     private func copyConfirmationMessage(for label: String) -> String {
@@ -539,8 +543,11 @@ struct TransactionDetailView: View {
     private func startManualClaimCheck() {
         manualClaimCheckTask?.cancel()
         manualClaimCheckTask = Task {
+            // The last result stays on screen until the new one replaces it,
+            // so the line doesn't vanish and come back while the check runs.
+            // The answer is announced every time, so VoiceOver hears it even
+            // when the text is unchanged.
             isCheckingClaim = true
-            manualClaimCheckResult = nil
             defer { isCheckingClaim = false }
 
             do {
@@ -569,7 +576,11 @@ struct TransactionDetailView: View {
         case .failed(let message):
             announcement = "Couldn't check status. \(message.text)"
         }
-        AccessibilityNotification.Announcement(announcement).post()
+        // High priority, so a result the same as the last one is still spoken
+        // rather than dropped behind the button's own change of label.
+        var spoken = AttributedString(announcement)
+        spoken.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(spoken).post()
     }
 }
 
@@ -636,21 +647,59 @@ struct TransactionReceiptAmountPair: View {
 }
 
 /// Prose belongs to the inspector, with a native reader for longer descriptions.
+/// A short one ("Coffee") sits beside its label like any other row; one that
+/// doesn't fit on that line goes under the label, with Read more when cut.
 struct DescriptionDetailRow: View {
     let description: String
-    var layout: PaymentDetailLayout = .flow
     @Environment(\.compactPaymentDetails) private var compactPaymentDetails
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var fullHeight: CGFloat = 0
     @State private var previewHeight: CGFloat = 0
     @State private var showFullDescription = false
+    @Environment(\.isActivityPage) private var isActivityPage
 
     private var previewLines: Int {
         compactPaymentDetails || verticalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize ? 1 : 3
     }
 
     var body: some View {
+        content
+            .paymentDetailRow()
+            .activityNestedSurface(isPresented: $showFullDescription, pushes: isActivityPage) {
+                PaymentDescriptionView(description: description)
+            }
+    }
+
+    /// Beside the label when the whole description fits there on one line,
+    /// as `PaymentDetailPair` places other values; stacked at accessibility
+    /// sizes and for text that breaks lines of its own.
+    @ViewBuilder
+    private var content: some View {
+        if dynamicTypeSize.isAccessibilitySize || description.contains(where: \.isNewline) {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                inline
+                stacked
+            }
+        }
+    }
+
+    private var inline: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Description")
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 16)
+            Text(description)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .textSelection(.enabled)
+                .accessibilityIdentifier("payment-description-preview")
+        }
+    }
+
+    private var stacked: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Description")
@@ -681,40 +730,45 @@ struct DescriptionDetailRow: View {
                 }
                 .accessibilityIdentifier("payment-description-preview")
         }
-        .paymentDetailRow(layout: layout)
-        .sheet(isPresented: $showFullDescription) {
-            PaymentDescriptionView(description: description)
-                .presentationDetents([.large])
-        }
     }
 }
 
 private struct PaymentDescriptionView: View {
     let description: String
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isActivityPage) private var isActivityPage
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                Text(description)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-                    .padding()
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .navigationTitle("Description")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
+        if isActivityPage {
+            // Pushed from a receipt page: Back is the way out.
+            reader.activityPageChrome(title: "Description")
+        } else {
+            NavigationStack {
+                reader
+                    .navigationTitle("Description")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { dismiss() }
+                        }
+                    }
             }
         }
+    }
+
+    private var reader: some View {
+        ScrollView {
+            Text(description)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+                .padding()
+        }
+        .scrollBounceBehavior(.basedOnSize)
     }
 }
 
 
-/// History keeps the original request controls inside the shared activity sheet.
+/// History keeps the original request controls on the shared activity page.
 struct CashuRequestReceiptView: View {
     let request: CashuRequest
     @ObservedObject private var store = CashuRequestStore.shared
@@ -723,11 +777,7 @@ struct CashuRequestReceiptView: View {
     private var current: CashuRequest { store.request(withId: request.id) ?? request }
 
     var body: some View {
-        StoredReceiveView(quoteID: current.rail == .bolt12 ? current.quoteId : nil) { receipt }
-    }
-
-    private var receipt: some View {
-        ActivityDetailSheet(title: current.displayTitle, onShare: { showShareSheet = true }) {
+        ActivityDetailPage(title: current.displayTitle, onShare: { showShareSheet = true }) {
             CashuRequestDetailView(request: current, showsNavigationHeader: false)
         }
         .sheet(isPresented: $showShareSheet) {
@@ -736,31 +786,78 @@ struct CashuRequestReceiptView: View {
     }
 }
 
-/// Resolve a live request once on opening; settled or unavailable quotes retain their receipt.
-private struct StoredReceiveView<Receipt: View>: View {
-    let quoteID: String?
-    @ViewBuilder var receipt: () -> Receipt
-    @EnvironmentObject private var walletManager: WalletManager
-    @State private var receiveQuote: MintQuoteInfo?
-    @State private var didLoad = false
+/// What a History or Home row opens. A request that can still be paid opens
+/// as its live receive screen, anything else as its receipt. The stored quote
+/// is looked up before the push, so the page arrives with its content and no
+/// loading frame slides in.
+enum ActivityReceipt: Hashable {
+    case transaction(WalletTransaction)
+    case request(CashuRequest)
+    /// `rowID` is the row's own id, so the page keeps one identity.
+    case liveRequest(rowID: String, quote: MintQuoteInfo)
 
-    var body: some View {
-        Group {
-            if let receiveQuote {
-                ReceiveLightningView(quote: receiveQuote)
-            } else if quoteID != nil && !didLoad {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+    private var id: String {
+        switch self {
+        case .transaction(let transaction): return "tx-\(transaction.id)"
+        case .request(let request): return "req-\(request.id)"
+        case .liveRequest(let rowID, _): return rowID
+        }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+
+    /// Hands back the row's page: at once when the row has no stored quote
+    /// to look up, after the local lookup otherwise.
+    @MainActor
+    static func open(_ transaction: WalletTransaction, in walletManager: WalletManager,
+                     then push: @escaping (ActivityReceipt) -> Void) {
+        // An on-chain rail row has no mint quote behind it.
+        open(quoteID: transaction.onchainRail == nil ? transaction.liveReceiveQuoteID : nil,
+             rowID: "tx-\(transaction.id)",
+             receipt: .transaction(transaction), in: walletManager, then: push)
+    }
+
+    @MainActor
+    static func open(_ request: CashuRequest, in walletManager: WalletManager,
+                     then push: @escaping (ActivityReceipt) -> Void) {
+        open(quoteID: request.rail == .bolt12 ? request.quoteId : nil, rowID: "req-\(request.id)",
+             receipt: .request(request), in: walletManager, then: push)
+    }
+
+    @MainActor
+    private static func open(quoteID: String?, rowID: String, receipt: ActivityReceipt,
+                             in walletManager: WalletManager, then push: @escaping (ActivityReceipt) -> Void) {
+        guard let quoteID else { return push(receipt) }
+        Task {
+            // Settled or missing quotes keep their receipt.
+            if let quote = await walletManager.storedReceiveQuote(quoteID: quoteID) {
+                push(.liveRequest(rowID: rowID, quote: quote))
             } else {
-                receipt()
+                push(receipt)
             }
         }
-        .task(id: quoteID) {
-            receiveQuote = nil
-            didLoad = false
-            let stored = await walletManager.storedReceiveQuote(quoteID: quoteID)
-            guard !Task.isCancelled else { return }
-            receiveQuote = stored
-            didLoad = true
+    }
+}
+
+/// The page for a row, pushed on Home's or History's stack.
+struct ActivityReceiptPage: View {
+    let receipt: ActivityReceipt
+
+    var body: some View {
+        switch receipt {
+        case .transaction(let transaction):
+            // On-chain rail rows get their own receipt (fee rate,
+            // confirmations, Speed Up); ecash rows keep theirs.
+            if transaction.onchainRail != nil {
+                OnchainTransactionDetailView(transaction: transaction)
+            } else {
+                TransactionDetailView(transaction: transaction)
+            }
+        case .request(let request):
+            CashuRequestReceiptView(request: request)
+        case .liveRequest(_, let quote):
+            ReceiveLightningView(quote: quote, pushed: true)
         }
     }
 }

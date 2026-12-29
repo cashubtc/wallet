@@ -32,6 +32,30 @@ final class MintDetailInfoLoaderTests: XCTestCase {
         }
     }
 
+    func testSavedInformationShowsWhileTheFetchRunsAndTheFetchReplacesIt() async {
+        let loader = MintDetailInfoLoader<String>()
+        let fetch = SuspendedFetch()
+        let task = Task { await loader.load(saved: { "stored" }) { try await fetch.value() } }
+        await fulfillment(of: [fetch.started], timeout: 2)
+
+        XCTAssertEqual(loader.info, "stored")
+        XCTAssertTrue(loader.isLoading)
+
+        fetch.finish(with: .success("live"))
+        await task.value
+        XCTAssertEqual(loader.info, "live")
+        XCTAssertEqual(loader.connection, .online)
+    }
+
+    func testSavedInformationStaysWhenTheFetchFails() async {
+        let loader = MintDetailInfoLoader<String>()
+        await loader.load(saved: { "stored" }) { throw URLError(.timedOut) }
+
+        XCTAssertEqual(loader.info, "stored")
+        XCTAssertEqual(loader.connection, .offline)
+        XCTAssertNotNil(loader.errorMessage)
+    }
+
     func testCancelledRefreshPreservesLoadedInformation() async {
         let loader = MintDetailInfoLoader<String>()
         await loader.load { "saved" }

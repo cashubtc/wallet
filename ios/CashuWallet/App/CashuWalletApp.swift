@@ -145,6 +145,7 @@ struct CashuWalletApp: App {
                         // The on-chain rail turns on by itself when a mint
                         // advertises on-chain minting (or funds remain).
                         railRegistry.reevaluate()
+                        BitchatPaymentCoordinator.shared.attach(walletManager: walletManager)
                         // Start price refresh deterministically on cold launch
                         // once initial wallet state is loaded; scenePhase
                         // resume is gated on returning from background.

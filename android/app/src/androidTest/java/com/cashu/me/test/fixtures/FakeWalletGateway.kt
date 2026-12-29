@@ -552,12 +552,32 @@ class FakeWalletGateway(
         const val TestMintUrl = "https://mint.test"
         const val FixedMnemonic =
             "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+        // Each token holds proofs of 16, 8 and 1 sat, the 25 sat `receiveEcashToken`
+        // credits. The app refuses a token without a positive value.
         const val DeterministicToken =
-            "cashuAeyJ0b2tlbiI6W3sicHJvb2ZzIjpbXSwibWludCI6Imh0dHBzOi8vbWludC50ZXN0In1dfQ"
+            "cashuAeyJ0b2tlbiI6W3sibWludCI6Imh0dHBzOi8vbWludC50ZXN0IiwicHJvb2ZzIjpbeyJhbW91bnQiOjE2LCJpZCI6Ij" +
+            "AwMTEyMjMzNDQ1NTY2NzciLCJzZWNyZXQiOiJ1aS10ZXN0LTE2IiwiQyI6IjAyNzliZTY2N2VmOWRjYmJhYzU1YTA2Mjk1Y2" +
+            "U4NzBiMDcwMjliZmNkYjJkY2UyOGQ5NTlmMjgxNWIxNmY4MTc5OCJ9LHsiYW1vdW50Ijo4LCJpZCI6IjAwMTEyMjMzNDQ1NT" +
+            "Y2NzciLCJzZWNyZXQiOiJ1aS10ZXN0LTgiLCJDIjoiMDI3OWJlNjY3ZWY5ZGNiYmFjNTVhMDYyOTVjZTg3MGIwNzAyOWJmY2" +
+            "RiMmRjZTI4ZDk1OWYyODE1YjE2ZjgxNzk4In0seyJhbW91bnQiOjEsImlkIjoiMDAxMTIyMzM0NDU1NjY3NyIsInNlY3JldC" +
+            "I6InVpLXRlc3QtMSIsIkMiOiIwMjc5YmU2NjdlZjlkY2JiYWM1NWEwNjI5NWNlODcwYjA3MDI5YmZjZGIyZGNlMjhkOTU5Zj" +
+            "I4MTViMTZmODE3OTgifV19XX0"
         const val UnknownMintDeterministicToken =
-            "cashuAeyJ0b2tlbiI6W3sicHJvb2ZzIjpbXSwibWludCI6Imh0dHBzOi8vbWludC5taW5pYml0cy5jYXNoIn1dfQ"
+            "cashuAeyJ0b2tlbiI6W3sibWludCI6Imh0dHBzOi8vbWludC5taW5pYml0cy5jYXNoIiwicHJvb2ZzIjpbeyJhbW91bnQiOj" +
+            "E2LCJpZCI6IjAwMTEyMjMzNDQ1NTY2NzciLCJzZWNyZXQiOiJ1aS10ZXN0LTE2IiwiQyI6IjAyNzliZTY2N2VmOWRjYmJhYz" +
+            "U1YTA2Mjk1Y2U4NzBiMDcwMjliZmNkYjJkY2UyOGQ5NTlmMjgxNWIxNmY4MTc5OCJ9LHsiYW1vdW50Ijo4LCJpZCI6IjAwMT" +
+            "EyMjMzNDQ1NTY2NzciLCJzZWNyZXQiOiJ1aS10ZXN0LTgiLCJDIjoiMDI3OWJlNjY3ZWY5ZGNiYmFjNTVhMDYyOTVjZTg3MG" +
+            "IwNzAyOWJmY2RiMmRjZTI4ZDk1OWYyODE1YjE2ZjgxNzk4In0seyJhbW91bnQiOjEsImlkIjoiMDAxMTIyMzM0NDU1NjY3Ny" +
+            "IsInNlY3JldCI6InVpLXRlc3QtMSIsIkMiOiIwMjc5YmU2NjdlZjlkY2JiYWM1NWEwNjI5NWNlODcwYjA3MDI5YmZjZGIyZG" +
+            "NlMjhkOTU5ZjI4MTViMTZmODE3OTgifV19XX0"
         const val MemoDeterministicToken =
-            "cashuAeyJ0b2tlbiI6W3sibWludCI6Imh0dHBzOi8vbWludC5taW5pYml0cy5jYXNoIiwicHJvb2ZzIjpbXX1dLCJ1bml0Ijoic2F0IiwibWVtbyI6IkNvZmZlZSBmcm9tIEFsaWNlIn0"
+            "cashuAeyJ0b2tlbiI6W3sibWludCI6Imh0dHBzOi8vbWludC5taW5pYml0cy5jYXNoIiwicHJvb2ZzIjpbeyJhbW91bnQiOj" +
+            "E2LCJpZCI6IjAwMTEyMjMzNDQ1NTY2NzciLCJzZWNyZXQiOiJ1aS10ZXN0LTE2IiwiQyI6IjAyNzliZTY2N2VmOWRjYmJhYz" +
+            "U1YTA2Mjk1Y2U4NzBiMDcwMjliZmNkYjJkY2UyOGQ5NTlmMjgxNWIxNmY4MTc5OCJ9LHsiYW1vdW50Ijo4LCJpZCI6IjAwMT" +
+            "EyMjMzNDQ1NTY2NzciLCJzZWNyZXQiOiJ1aS10ZXN0LTgiLCJDIjoiMDI3OWJlNjY3ZWY5ZGNiYmFjNTVhMDYyOTVjZTg3MG" +
+            "IwNzAyOWJmY2RiMmRjZTI4ZDk1OWYyODE1YjE2ZjgxNzk4In0seyJhbW91bnQiOjEsImlkIjoiMDAxMTIyMzM0NDU1NjY3Ny" +
+            "IsInNlY3JldCI6InVpLXRlc3QtMSIsIkMiOiIwMjc5YmU2NjdlZjlkY2JiYWM1NWEwNjI5NWNlODcwYjA3MDI5YmZjZGIyZG" +
+            "NlMjhkOTU5ZjI4MTViMTZmODE3OTgifV19XSwidW5pdCI6InNhdCIsIm1lbW8iOiJDb2ZmZWUgZnJvbSBBbGljZSJ9"
     }
 }
 

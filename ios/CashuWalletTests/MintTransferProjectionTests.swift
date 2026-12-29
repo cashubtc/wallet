@@ -77,6 +77,12 @@ final class MintTransferProjectionTests: XCTestCase {
         XCTAssertEqual(rows.map(\.displayTitle), ["Lightning paid", "Lightning received"])
     }
 
+    func testFailedPaymentIsTitledAsAFailure() {
+        let rows = project([payment(status: .failed)], [])
+
+        XCTAssertEqual(rows.map(\.displayTitle), ["Payment failed"])
+    }
+
     func testDraftRecordChangesNothing() {
         let rows = project([payment(), receipt()], [record(.draft)])
 

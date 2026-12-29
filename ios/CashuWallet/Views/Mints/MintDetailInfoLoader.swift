@@ -16,12 +16,21 @@ final class MintDetailInfoLoader<Info> {
 
     var isLoading: Bool { connection == .checking }
 
-    func load(fetch: () async throws -> Info?) async {
+    /// `saved` is what the wallet stored from an earlier fetch. It shows at
+    /// once when nothing is shown yet, and the live fetch replaces it.
+    func load(
+        saved: () async -> Info? = { nil },
+        fetch: () async throws -> Info?
+    ) async {
         guard !Task.isCancelled else { return }
         let request = UUID()
         requestID = request
         connection = .checking
         // Keep the recovery explanation visible until a retry succeeds.
+
+        if info == nil, let stored = await saved(), requestID == request, info == nil {
+            info = stored
+        }
 
         do {
             let fetched = try await fetch()

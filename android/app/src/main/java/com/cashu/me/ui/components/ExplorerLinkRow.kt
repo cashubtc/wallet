@@ -37,13 +37,16 @@ fun ExplorerLinkRow(
     style: InspectorRowStyle = InspectorRowStyle.Payment,
     enabled: Boolean = true,
 ) {
+    // In a DetailRowGroup it takes the group's measures, whatever its style.
+    val grouped = LocalInDetailRowGroup.current
+    val payment = style == InspectorRowStyle.Payment && !grouped
     Row(
-        modifier = (if (style == InspectorRowStyle.Payment) modifier.paymentDetailWidth() else modifier.fillMaxWidth())
+        modifier = (if (payment) modifier.paymentDetailWidth() else modifier.fillMaxWidth())
             .heightIn(min = 48.dp)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(
                 horizontal = CashuTheme.spacing.comfortable,
-                vertical = if (style == InspectorRowStyle.Payment) CashuTheme.spacing.snug else CashuTheme.spacing.default,
+                vertical = if (payment) CashuTheme.spacing.snug else CashuTheme.spacing.default,
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),

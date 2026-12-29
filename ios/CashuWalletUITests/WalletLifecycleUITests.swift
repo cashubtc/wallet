@@ -154,14 +154,10 @@ final class WalletLifecycleUITests: UITestBase {
                 .waitForExistence(timeout: 10),
             "The transaction detail keeps the real amount"
         )
-        // The receipt has no close button; drag its system grabber away.
-        let grabber = app.buttons["Sheet Grabber"]
-        XCTAssertTrue(grabber.waitForExistence(timeout: 5))
-        grabber.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.1,
-                   thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)),
-                   withVelocity: .fast, thenHoldForDuration: 0)
-        XCTAssertTrue(grabber.waitForNonExistence(timeout: 5), "The receipt should dismiss")
+        // The receipt is a pushed page that hides the tab bar; Back leaves it.
+        let back = app.navigationBars.buttons["BackButton"]
+        tapWhenReady(back)
+        XCTAssertTrue(back.waitForNonExistence(timeout: 5), "The receipt should pop")
 
         tapTab("Wallet")
         tapWhenReady(balance)
@@ -243,9 +239,8 @@ final class WalletLifecycleUITests: UITestBase {
         }
         tapWhenReady(privacy)
         let polling = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Check sent ecash")).firstMatch
-        if (polling.value as? String) != "0" {
-            polling.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        }
+        XCTAssertTrue(polling.waitForExistence(timeout: 10), "Privacy settings should appear")
+        setSwitch(polling, toOn: false)
         tapWhenReady(app.navigationBars.buttons.element(boundBy: 0))
         tapWhenReady(app.navigationBars.buttons.element(boundBy: 0))
         openSendEcash()
@@ -264,7 +259,7 @@ final class WalletLifecycleUITests: UITestBase {
         tapWhenReady(app.buttons["Paste from clipboard"])
         let receive = app.buttons["receive-token-confirm"]
         tapWhenReady(receive)
-        XCTAssertTrue(app.staticTexts["Payment Received!"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Payment Received"].waitForExistence(timeout: 30))
         tapWhenReady(app.buttons["Done"])
         assertBalance("100")
     }
@@ -280,9 +275,9 @@ final class WalletLifecycleUITests: UITestBase {
         }
         tapWhenReady(row)
         let quickLock = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Quick lock to my key")).firstMatch
-        if (quickLock.value as? String) != "1" {
-            quickLock.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        }
+        XCTAssertTrue(quickLock.waitForExistence(timeout: 10), "Locked Ecash settings should appear")
+        // The relaunch below kills the app, so the switch must read on first.
+        setSwitch(quickLock, toOn: true)
         relaunchPreservingWallet()
         openSendEcash()
         tapWhenReady(app.buttons["2"])
@@ -354,7 +349,7 @@ final class WalletLifecycleUITests: UITestBase {
         tapWhenReady(app.buttons["1"])
         tapWhenReady(app.buttons["0"])
         tapWhenReady(app.buttons["receive-lightning-create-request"])
-        XCTAssertTrue(app.staticTexts["Payment Received!"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.staticTexts["Payment Received"].waitForExistence(timeout: 45))
         tapWhenReady(app.buttons["Done"])
         openSendEcash()
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Unit:")).firstMatch)
@@ -382,7 +377,7 @@ final class WalletLifecycleUITests: UITestBase {
         tapWhenReady(app.buttons["wallet-flow-receiveLightning"])
         for digit in sats { tapWhenReady(app.buttons[String(digit)]) }
         tapWhenReady(app.buttons["receive-lightning-create-request"])
-        XCTAssertTrue(app.staticTexts["Payment Received!"].waitForExistence(timeout: 45))
+        XCTAssertTrue(app.staticTexts["Payment Received"].waitForExistence(timeout: 45))
         tapWhenReady(app.buttons["Done"])
         waitForMainTab()
     }
@@ -409,7 +404,11 @@ final class WalletLifecycleUITests: UITestBase {
     }
 
     private func mintRow(url: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", url)).firstMatch
+        // The Mints row shows a mint's address without its scheme.
+        let address = url
+            .replacingOccurrences(of: "https://", with: "")
+            .replacingOccurrences(of: "http://", with: "")
+        return app.buttons.matching(NSPredicate(format: "label CONTAINS %@", address)).firstMatch
     }
 
     private func addMint(url: String) {

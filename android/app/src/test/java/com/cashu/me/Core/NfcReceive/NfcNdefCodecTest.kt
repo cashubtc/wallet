@@ -8,6 +8,29 @@ import org.junit.Test
 
 class NfcNdefCodecTest {
     @Test
+    fun nfcEnvelopeCarriesRequestIdAndRejectsMismatches() {
+        val encoded = """{"id":"order-1","token":"cashuBtest"}"""
+        val record = NfcNdefCodec.parseType4File(NfcNdefCodec.textFile(encoded)) as NfcNdefPayload.Text
+        assertEquals("cashuBtest", nfcPaymentToken(record.value, "order-1"))
+        assertEquals(null, nfcPaymentToken(encoded, "other"))
+        assertEquals("cashuBtest", nfcPaymentToken("""{"token":"cashuBtest"}""", "abc"))
+        assertEquals("cashuBtest", nfcPaymentToken("""{"id":null,"token":"cashuBtest"}""", "abc"))
+    }
+
+    @Test
+    fun legacyNfcTokensRemainReadableButInvalidJsonCannotFallBack() {
+        val record = NfcNdefCodec.parseType4File(NfcNdefCodec.textFile("cashuBtest")) as NfcNdefPayload.Text
+        assertEquals("cashuBtest", nfcPaymentToken(record.value, "abc"))
+        assertEquals("cashuAtest", nfcPaymentToken("cashuAtest", "abc"))
+        assertEquals("cashuBtest", nfcPaymentToken("https://cashu.me/#token=cashuBtest", "abc"))
+        for (invalid in listOf(
+            """{"token":"cashuBtest","mint":"x"}""", """{"token":"cashuAtest"}""",
+            """{"token":"cashu:cashuBtest"}""", """{"id":1,"token":"cashuBtest"}""",
+            """{"token":"cashuBtest"""", """["cashuBtest"]""",
+        )) assertEquals(null, nfcPaymentToken(invalid, "abc"))
+    }
+
+    @Test
     fun `rejects invalid declared payload lengths`() {
         for (length in listOf(Int.MAX_VALUE, Int.MAX_VALUE - 6, Int.MIN_VALUE, -1, NfcType4Tag.MAX_NDEF_SIZE + 1)) {
             assertThrows(IllegalArgumentException::class.java) {

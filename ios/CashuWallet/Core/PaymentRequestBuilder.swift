@@ -6,6 +6,29 @@ enum PaymentRequestBuilder {
         case nprofileEncodeFailed
     }
 
+    /// Bitchat BLE mesh variant: advertises the `bitchat` transport bound to Noise + Ed25519 keys.
+    static func buildBitchat(
+        id: String,
+        amount: Int64?,
+        unit: String?,
+        singleUse: Bool? = nil,
+        mints: [String],
+        description: String?,
+        noisePublicKeyHex: String,
+        signingPublicKeyHex: String
+    ) -> String {
+        Nut18BitchatCodec.buildRequest(
+            id: id,
+            amount: amount,
+            unit: unit,
+            singleUse: singleUse,
+            mints: mints,
+            description: description,
+            noisePublicKeyHex: noisePublicKeyHex,
+            signingPublicKeyHex: signingPublicKeyHex
+        )
+    }
+
     /// Build a NUT-18 creqA-encoded payment request.
     /// Wire format: "creqA" + base64url(no padding)(CBOR(payload)).
     static func build(

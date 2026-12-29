@@ -1,7 +1,6 @@
 package com.cashu.me.Views.Send
 
 import com.cashu.me.ui.components.findActivity
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.nfc.NdefMessage
@@ -33,12 +32,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -71,6 +68,8 @@ import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * Android has no system-owned NFC reader sheet, so reader mode renders as a
@@ -88,6 +87,13 @@ fun ContactlessPayView(
     onDone: () -> Unit,
     onDismissLockChanged: (Boolean) -> Unit = {},
     onCompactSheetChanged: (Boolean) -> Unit = {},
+    /**
+     * False while the host sheet is on its way down. The reader stays on so
+     * the system doesn't hand the tag to another app, but a read then starts
+     * nothing: a payment begun during the close was cancelled when the sheet
+     * finished going, with the payer's terminal mid-exchange.
+     */
+    acceptsReads: () -> Boolean = { true },
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -99,6 +105,7 @@ fun ContactlessPayView(
     val inFlight = remember { AtomicBoolean(false) }
     var paymentJob by remember { mutableStateOf<Job?>(null) }
     val currentDismissLockChanged by rememberUpdatedState(onDismissLockChanged)
+    val currentAcceptsReads by rememberUpdatedState(acceptsReads)
     var nfcEnabled by remember(adapter) { mutableStateOf(adapter?.isEnabled == true) }
     var status by remember { mutableStateOf("Hold the phone near an NFC payment tag.") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -156,6 +163,11 @@ fun ContactlessPayView(
                     scope.launch {
                       paymentJob = coroutineContext[Job]
                       try {
+                        if (!currentAcceptsReads()) {
+                            // Free the reader for a sheet caught and pulled back up.
+                            inFlight.set(false)
+                            return@launch
+                        }
                         if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
                             || appLockManager.state.value.isLocked || currentPaymentComplete) return@launch
                         isProcessing = true
@@ -164,7 +176,7 @@ fun ContactlessPayView(
                         lastPaymentAmount = null
                         error = null
                         runCatching {
-                            status = "Reading payment request..."
+                            status = "Reading payment request…"
                             val payload = withContext(Dispatchers.IO) { readFirstNdefPayload(tag) }
                             when (val input = service.decodePaymentInput(payload)) {
                                 is NFCPaymentInput.CashuRequest -> {

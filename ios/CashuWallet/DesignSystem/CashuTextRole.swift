@@ -280,4 +280,10 @@ extension View {
     func cashuAmount(_ role: CashuTextRole, value: Double?) -> some View {
         modifier(CashuTextModifier(role: role, numericValue: value))
     }
+
+    /// Only the digit roll, for money set in a shared row's own type (a
+    /// detail row's value). Nil leaves the text as it is.
+    func rollsDigits(of value: Double?) -> some View {
+        modifier(NumericTransitionModifier(value: value))
+    }
 }

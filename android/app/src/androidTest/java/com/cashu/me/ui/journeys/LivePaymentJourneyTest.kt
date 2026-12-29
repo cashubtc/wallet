@@ -96,7 +96,7 @@ class LivePaymentJourneyTest : PaymentFixtureTest() {
             .awaitTag(UiTestTags.ReceiveLightningScreen)
             .tapDescription("1").tapDescription("0").tapDescription("0")
             .tapTextWithinTag(UiTestTags.ReceiveLightningScreen, "Create invoice")
-            .awaitText("Payment Received!", timeoutMillis = 30_000)
+            .awaitText("Payment received", timeoutMillis = 30_000)
             .tapText("Done")
             .awaitTag(UiTestTags.WalletScreen)
         val manager = fixture.container.walletManager

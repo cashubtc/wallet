@@ -60,7 +60,7 @@ jobs:
         java-version: '21'
         cache: gradle
         cache-dependency-path: |
-          android/*.gradle.kts
+          android/**/*.gradle.kts
           android/gradle/libs.versions.toml
           android/gradle/wrapper/gradle-wrapper.properties
 
@@ -103,7 +103,7 @@ jobs:
         java-version: '21'
         cache: gradle
         cache-dependency-path: |
-          android/*.gradle.kts
+          android/**/*.gradle.kts
           android/gradle/libs.versions.toml
           android/gradle/wrapper/gradle-wrapper.properties
 
@@ -280,7 +280,7 @@ jobs:
         java-version: '21'
         cache: gradle
         cache-dependency-path: |
-          android/*.gradle.kts
+          android/**/*.gradle.kts
           android/gradle/libs.versions.toml
           android/gradle/wrapper/gradle-wrapper.properties
 

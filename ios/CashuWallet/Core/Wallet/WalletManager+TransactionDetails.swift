@@ -23,7 +23,7 @@ extension WalletManager {
 
     func transactionTechnicalDetails(for transaction: WalletTransaction) async -> TransactionTechnicalDetails {
         let snapshot = await transactionQuoteSnapshot(for: transaction)
-        return snapshot.details(for: transaction)
+        return snapshot.details(for: transaction, useBitcoinSymbol: SettingsManager.shared.useBitcoinSymbol)
     }
 
     func requestQuoteSnapshot(for request: CashuRequest) async -> TransactionTechnicalDetails.MintQuoteSnapshot? {

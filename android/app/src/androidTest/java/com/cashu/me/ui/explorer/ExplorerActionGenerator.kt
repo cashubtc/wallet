@@ -33,10 +33,11 @@ class ExplorerActionGenerator(private val random: Random) {
 
     fun isDenied(n: XNode): Boolean {
         if (n.testTag in deniedTags) return true
-        // Every row of the transaction details sheet copies its value on tap,
+        // Every row of the transaction details page copies its value on tap,
         // which overwrites the phone's clipboard and raises the system's
-        // clipboard preview (whose share chip leaves the app).
-        if ("cashu.sheet.transaction-details" in n.inAncestorTags && n.label != "Done") return true
+        // clipboard preview (whose share chip leaves the app). Its top bar's
+        // Back is the way out, as Done was on the sheet.
+        if ("cashu.sheet.transaction-details" in n.inAncestorTags && n.label != "Back" && n.label != "Done") return true
         val label = (n.label + " " + (n.clickLabel ?: "")).lowercase()
         return denied.any { label.contains(it) }
     }

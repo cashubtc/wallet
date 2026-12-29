@@ -27,16 +27,26 @@ internal fun abandonedReservationRecovery(db: WalletSqliteDatabase, owners: Set<
     },
     hasOperation = { db.getSaga(it) != null },
     hasTransaction = { owner -> db.listTransactions(null, null, null).any { it.sagaId == owner } },
-    hasActivity = { mintUrl, unit ->
-        db.getIncompleteSagas().any { json ->
-            val identity = Json.parseToJsonElement(json).jsonObject
-            mintRemovalUrlsMatch(identity.getValue("mint_url").jsonPrimitive.content, mintUrl) &&
-                identity.getValue("unit").jsonPrimitive.content == unit
-        }
-    },
+    hasActivity = { mintUrl, unit -> db.getIncompleteSagas().any { sagaBlocksReservationRelease(it, mintUrl, unit) } },
     checkUnspent = { mintUrl, ids -> AbandonedReservationRecovery.checkMint(mintUrl, ids) },
     release = { db.releaseProofs(it) },
 )
+
+/**
+ * A created, unclaimed token owns its own pending-spent proofs, so it cannot
+ * hold an abandoned reservation. Any other operation on the same account, or
+ * a journal entry that does not parse, keeps the reservation held.
+ */
+internal fun sagaBlocksReservationRelease(json: String, mintUrl: String, unit: String): Boolean = runCatching {
+    val identity = Json.parseToJsonElement(json).jsonObject
+    if (!mintRemovalUrlsMatch(identity.getValue("mint_url").jsonPrimitive.content, mintUrl) ||
+        identity.getValue("unit").jsonPrimitive.content != unit
+    ) return@runCatching false
+    val state = identity.getValue("state").jsonObject
+    !(identity.getValue("kind").jsonPrimitive.content == "send" &&
+        state.getValue("type").jsonPrimitive.content == "send" &&
+        state.getValue("state").jsonPrimitive.content == "token_created")
+}.getOrDefault(true)
 
 internal data class ReservationProof(
     val id: String,

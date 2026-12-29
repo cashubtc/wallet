@@ -42,6 +42,20 @@ struct AbandonedReservationRecovery {
         return recovered
     }
 
+    /// Whether another operation at this mint and unit may still move proofs.
+    /// An unclaimed token (a send saga in `token_created`) only holds its own
+    /// pending-spent proofs, so it never blocks releasing an abandoned
+    /// reservation. Anything else, or a record that can't be read, does.
+    static func hasActivity(sagas: [String], mintURL: String, unit: String) -> Bool {
+        sagas.contains { json in
+            guard let data = json.data(using: .utf8),
+                  let saga = try? JSONDecoder().decode(SagaIdentity.self, from: data) else { return true }
+            guard MintURLIdentity.normalized(saga.mint_url) == MintURLIdentity.normalized(mintURL),
+                  saga.unit == unit else { return false }
+            return !saga.isUnclaimedToken
+        }
+    }
+
     static func allUnspent(_ ys: [String], response: Data) -> Bool {
         struct Response: Decodable {
             struct State: Decodable { let Y: String; let state: String }
@@ -97,12 +111,9 @@ extension LightningService {
                 try await database.listTransactions(mintUrl: nil, direction: nil, unit: nil).contains { $0.sagaId == owner }
             },
             hasActivity: { mintURL, unit in
-                struct Identity: Decodable { let mint_url: String; let unit: String }
-                for json in try await database.getIncompleteSagas() {
-                    guard let data = json.data(using: .utf8), let identity = try? JSONDecoder().decode(Identity.self, from: data) else { return true }
-                    if MintURLIdentity.normalized(identity.mint_url) == MintURLIdentity.normalized(mintURL), identity.unit == unit { return true }
-                }
-                return false
+                try await AbandonedReservationRecovery.hasActivity(
+                    sagas: database.getIncompleteSagas(), mintURL: mintURL, unit: unit
+                )
             },
             checkUnspent: { try await AbandonedReservationRecovery.checkMint($0, ys: $1) },
             release: { try await database.releaseProofs(operationId: $0) }
@@ -132,10 +143,62 @@ enum MintQuoteRecovery {
     }
 }
 
-/// NUT-09 rewrites proof state. Only an issue saga (which owns no input
-/// proofs) may coexist with a scan of the same mint. Other mints are isolated.
+/// The identity fields every CDK wallet saga serializes.
+struct SagaIdentity: Decodable {
+    struct State: Decodable { let type: String; let state: String }
+    let id: String
+    let kind: String
+    let mint_url: String
+    let unit: String
+    let state: State?
+
+    /// A healthy unclaimed ecash token: the send finished and waits for the
+    /// recipient, holding only its own pending-spent proofs.
+    var isUnclaimedToken: Bool {
+        kind == "send" && state?.type == "send" && state?.state == "token_created"
+    }
+}
+
+/// An unclaimed ecash token that keeps a mint from being restored.
+struct PendingEcashReference: Equatable {
+    let mintURL: String
+    let unit: String
+    let operationID: String
+}
+
+/// Restoring this mint now could overwrite funds another operation holds.
+struct MintRestoreBlocked: LocalizedError, Equatable {
+    let mintURL: String
+    /// Set only when unclaimed ecash is the sole reason; the user can resolve
+    /// that themselves from Pending Ecash.
+    var pendingEcash: [PendingEcashReference] = []
+
+    var errorDescription: String? {
+        pendingEcash.isEmpty
+            ? "This mint has an interrupted send or reserved funds. Recover that payment before restoring this mint. Other mints can still be restored."
+            : "You have unclaimed ecash from this mint. Reclaim it or wait until it's claimed, then try again."
+    }
+
+    /// The Pending Ecash screen for the blocking tokens of one currency.
+    var pendingEcashRecovery: PendingSendRecovery? {
+        guard let first = pendingEcash.first else { return nil }
+        let ids = pendingEcash.filter { $0.unit == first.unit && $0.mintURL == first.mintURL }.map(\.operationID)
+        return PendingSendRecovery(mintURL: first.mintURL, unit: first.unit, operationIDs: ids)
+    }
+}
+
+/// NUT-09 rewrites proof state: CDK's restore() upserts every proof it finds,
+/// resetting a pending token's proofs to unspent and orphaning its send.
+/// Only an issue saga (which owns no input proofs) may coexist with a scan of
+/// the same mint. Other mints are isolated.
 @MainActor
 enum MintRestoreSafety {
+    struct ProofSnapshot {
+        let mintURL: String
+        let state: ProofState
+        let usedByOperation: String?
+    }
+
     static func allows(sagas: [String], mintURL: String, hasProtectedProofs: Bool) -> Bool {
         guard !hasProtectedProofs else { return false }
         struct Identity: Decodable { let kind: String; let mint_url: String }
@@ -146,24 +209,56 @@ enum MintRestoreSafety {
         }
     }
 
+    /// Why restoring `mintURL` is unsafe right now, or nil when it is safe.
+    static func blocker(sagas: [String], proofs: [ProofSnapshot], mintURL: String) -> MintRestoreBlocked? {
+        var pendingEcash: [PendingEcashReference] = []
+        for json in sagas {
+            guard let data = json.data(using: .utf8),
+                  let saga = try? JSONDecoder().decode(SagaIdentity.self, from: data) else {
+                return MintRestoreBlocked(mintURL: mintURL)
+            }
+            guard MintRemovalPolicy.matches(saga.mint_url, mintURL), saga.kind != "mint" else { continue }
+            guard saga.isUnclaimedToken else { return MintRestoreBlocked(mintURL: mintURL) }
+            pendingEcash.append(PendingEcashReference(mintURL: saga.mint_url, unit: saga.unit, operationID: saga.id))
+        }
+        let tokens = Set(pendingEcash.map(\.operationID))
+        for proof in proofs where MintRemovalPolicy.matches(proof.mintURL, mintURL) {
+            // A spent proof keeps the operation that spent it, but restore
+            // never stores spent proofs, so it has nothing left to protect.
+            let isProtected = proof.state == .reserved || proof.state == .pending || proof.state == .pendingSpent
+                || (proof.usedByOperation != nil && proof.state != .spent)
+            guard isProtected else { continue }
+            // Only a token's own pending-spent proofs are explained by it.
+            guard proof.state == .pendingSpent, let owner = proof.usedByOperation, tokens.contains(owner) else {
+                return MintRestoreBlocked(mintURL: mintURL)
+            }
+        }
+        return pendingEcash.isEmpty ? nil : MintRestoreBlocked(mintURL: mintURL, pendingEcash: pendingEcash)
+    }
+
     /// An imported seed can reach a paid quote before its mint scan succeeds.
     /// Do not allocate deterministic outputs from an empty account ledger.
     static func prepareEmptyAccount(database: WalletSqliteDatabase, wallet: Wallet, mintURL: String) async throws {
         let proofs = try await database.getProofs(mintUrl: nil, unit: nil, state: nil, spendingConditions: nil)
         guard !proofs.contains(where: { MintRemovalPolicy.matches($0.mintUrl.url, mintURL) }) else { return }
-        try await requireSafe(database: database, mintURL: mintURL)
-        _ = try await wallet.restore()
+        _ = try await restore(database: database, wallet: wallet, mintURL: mintURL)
     }
 
     static func requireSafe(database: WalletSqliteDatabase, mintURL: String) async throws {
         // restore() scans every keyset, including other units at this mint.
-        let proofs = try await database.getProofs(mintUrl: nil, unit: nil, state: nil, spendingConditions: nil)
-        let protected = proofs.contains {
-            MintRemovalPolicy.matches($0.mintUrl.url, mintURL) &&
-                ($0.usedByOperation != nil || $0.state == .reserved || $0.state == .pending || $0.state == .pendingSpent)
+        let proofs = try await database.getProofs(mintUrl: nil, unit: nil, state: nil, spendingConditions: nil).map {
+            ProofSnapshot(mintURL: $0.mintUrl.url, state: $0.state, usedByOperation: $0.usedByOperation)
         }
-        guard allows(sagas: try await database.getIncompleteSagas(), mintURL: mintURL, hasProtectedProofs: protected) else {
-            throw WalletError.networkError("This mint has an interrupted send or reserved funds. Recover that payment before restoring this mint. Other mints can still be restored.")
+        if let blocked = blocker(sagas: try await database.getIncompleteSagas(), proofs: proofs, mintURL: mintURL) {
+            throw blocked
         }
+    }
+
+    /// The only way the app runs NUT-09 for a mint: never while another
+    /// operation holds funds there.
+    @discardableResult
+    static func restore(database: WalletSqliteDatabase, wallet: Wallet, mintURL: String) async throws -> Restored {
+        try await requireSafe(database: database, mintURL: mintURL)
+        return try await wallet.restore()
     }
 }

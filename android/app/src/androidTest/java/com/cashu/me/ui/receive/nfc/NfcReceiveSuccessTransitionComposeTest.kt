@@ -84,7 +84,7 @@ class NfcReceiveSuccessTransitionComposeTest {
             NfcReceivePhase.Validating to "Checking payment",
             NfcReceivePhase.Redeeming to "Securing ecash",
             NfcReceivePhase.Converting to "Moving to your default mint",
-            NfcReceivePhase.Success to "Payment Received!",
+            NfcReceivePhase.Success to "Payment received",
         )
         for ((phase, title) in phases) {
             compose.runOnIdle {

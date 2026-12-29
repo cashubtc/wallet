@@ -98,6 +98,7 @@ class WalletManager: ObservableObject {
     /// Token operations service
     private(set) lazy var tokenService = TokenService(
         walletRepository: { [weak self] in self?.walletRepository },
+        walletDatabase: { [weak self] in self?.db },
         getActiveMint: { [weak self] in self?.activeMint }
     )
     

@@ -30,7 +30,10 @@ internal sealed interface DigitRollPiece {
 internal data class DigitRollPlan(
     val direction: DigitRollDirection,
     val pieces: List<DigitRollPiece>,
-)
+) {
+    /** No glyph comes or goes, so with tabular figures every digit rolls where it stands. */
+    val keepsLength: Boolean get() = pieces.none { it is DigitRollPiece.Enter || it is DigitRollPiece.Exit }
+}
 
 /**
  * Plans the roll from one formatted amount to the next, or returns null when the

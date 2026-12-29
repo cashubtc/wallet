@@ -19,4 +19,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "CashuWalletAndroid"
 include(":app")
+include(":bitchat-pay")
 include(":macrobenchmark")

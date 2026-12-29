@@ -372,7 +372,8 @@ final class SettingsUITests: UITestBase {
         app.launch()
         waitForMainTab()
         tapTab("Mints")
-        let address = app.staticTexts.matching(NSPredicate(format: "label == %@", "https://mint.example.invalid")).firstMatch
+        // The row shows the address without its scheme.
+        let address = app.staticTexts.matching(NSPredicate(format: "label == %@", "mint.example.invalid")).firstMatch
         let balance = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^(₿|[0-9]).*")).firstMatch
         XCTAssertTrue(address.waitForExistence(timeout: 10), "The mint's address should show")
         let attachment = XCTAttachment(screenshot: app.screenshot())
@@ -659,9 +660,12 @@ final class SettingsUITests: UITestBase {
     private func walletConnectCode() -> String {
         let connection = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Connection code.")).firstMatch
         tapWhenReady(connection, timeout: 10)
-        let code = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "nostr+walletconnect://")).firstMatch
+        // The sheet shows the code cut to 8…6, which is the same before and
+        // after a reset; its identifier carries a fingerprint of the whole code.
+        let code = app.staticTexts.matching(NSPredicate(format: "identifier BEGINSWITH %@", "qr-sheet-content-")).firstMatch
         XCTAssertTrue(code.waitForExistence(timeout: 5))
-        let value = code.label
+        XCTAssertTrue(code.label.hasPrefix("nostr+wa"), "The sheet should show the connection code")
+        let value = code.identifier
         // The connection row also contains this text behind the QR sheet.
         // The sheet-only Copy action is the unambiguous dismissal boundary.
         let copy = app.buttons["Copy"]
@@ -684,59 +688,6 @@ final class SettingsUITests: UITestBase {
         app.switches
             .matching(NSPredicate(format: "label BEGINSWITH %@", labelPrefix))
             .firstMatch
-    }
-
-    private func setSwitch(_ element: XCUIElement, toOn: Bool) {
-        XCTAssertTrue(element.waitUntilEnabledAndHittable(timeout: 10))
-        let isOn = (element.value as? String) == "1"
-        let expectedValue = toOn ? "1" : "0"
-        if isOn != toOn {
-            tapSwitchControl(element)
-            let changed = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "value == %@", expectedValue), object: element
-            )
-            if XCTWaiter.wait(for: [changed], timeout: 5) != .completed {
-                // A touch can be swallowed while the scroll view settles. Retry
-                // only after observing that the switch still has its old value.
-                XCTAssertEqual(element.value as? String, toOn ? "0" : "1")
-                tapSwitchControl(element)
-            }
-        }
-        let finalState = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", expectedValue), object: element
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [finalState], timeout: 5), .completed,
-                       "Switch must reach the requested state before continuing")
-    }
-
-    /// SwiftUI can replace the nested native switch while the settings page
-    /// settles. Wait for its geometry to stabilize before delivering a touch.
-    private func tapSwitchControl(_ element: XCUIElement) {
-        XCTAssertTrue(element.waitUntilEnabledAndHittable(timeout: 10))
-        let control = element.switches.firstMatch
-        let target = control.exists ? control : element
-        XCTAssertTrue(target.waitUntilEnabledAndHittable(timeout: 10))
-        var previousFrame = CGRect.null
-        var stableSince = Date()
-        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            guard target.exists, target.isEnabled, target.isHittable else {
-                previousFrame = .null
-                stableSince = Date()
-                return false
-            }
-            let frame = target.frame
-            guard !frame.isEmpty, !frame.isInfinite, frame == previousFrame else {
-                previousFrame = frame
-                stableSince = Date()
-                return false
-            }
-            return Date().timeIntervalSince(stableSince) >= 0.5
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 10), .completed,
-                       "Switch must settle before interaction")
-        // A short press gives the enclosing scroll view time to deliver the
-        // touch to the switch. The caller observes the value before any retry.
-        target.press(forDuration: 0.1)
     }
 
     func testWebSocketsToggleStaysEnabledWhenPollingDisabled() throws {
@@ -769,5 +720,19 @@ final class SettingsUITests: UITestBase {
             before,
             "WebSockets toggle must remain settable independently of polling settings"
         )
+    }
+
+    func testContactlessSettingsDisplaysLimitFields() {
+        navigateToSettings()
+
+        let contactlessRow = app.buttons["Contactless"].firstMatch
+        tapWhenReady(contactlessRow, timeout: 10)
+
+        let perTap = app.textFields["Per-tap limit in sats"]
+        XCTAssertTrue(perTap.waitForExistence(timeout: 10), "Per-tap limit field should appear")
+        let daily = app.textFields["Daily limit in sats"]
+        XCTAssertTrue(daily.waitForExistence(timeout: 5), "Daily limit field should appear")
+        let saveButton = app.buttons["Save limits"]
+        XCTAssertTrue(saveButton.waitForExistence(timeout: 5), "Save limits button should appear")
     }
 }

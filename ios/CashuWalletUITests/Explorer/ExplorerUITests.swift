@@ -93,7 +93,7 @@ final class ExplorerUITests: UITestBase {
         let create = app.buttons["receive-lightning-create-request"]
         guard create.waitUntilEnabledAndHittable(timeout: 10) else { return false }
         create.tap()
-        guard app.staticTexts["Payment Received!"].waitForExistence(timeout: 90) else { return false }
+        guard app.staticTexts["Payment Received"].waitForExistence(timeout: 90) else { return false }
         let done = app.buttons["Done"]
         if done.waitUntilEnabledAndHittable(timeout: 10) { done.tap() }
         return app.tabBars.firstMatch.waitForExistence(timeout: 20)
@@ -182,6 +182,9 @@ final class ExplorerUITests: UITestBase {
             for label in ["Close", "Done", "Cancel"] where app.buttons[label].firstMatch.exists && app.buttons[label].firstMatch.isHittable {
                 app.buttons[label].firstMatch.tap(); settle(0.6); return
             }
+            // A pushed page (a receipt hides the tab bar) leaves by Back.
+            let back = app.navigationBars.buttons["BackButton"]
+            if back.exists && back.isHittable { back.tap(); settle(0.6); return }
             app.swipeDown(velocity: .fast); settle(0.6)
         }
 

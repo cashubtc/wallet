@@ -8,8 +8,8 @@ Rule of thumb: when iOS uses a pattern Android also has natively (sheet, alert, 
 
 | iOS | Android | Divergence |
 |-----|---------|-------------|
-| `TabView` with 4 tabs (Wallet / History / Mints / Settings) | `NavigationBar` with 4 items (same labels and order) | Same shape. |
-| Bottom tab is system-style, pinned | M3 `NavigationBar` at bottom of `Scaffold`, pinned | Same. |
+| `TabView` with 3 tabs (Wallet / History / Mints) | Floating capsule with 3 items (same labels and order), `CashuNavigationBar` in `WalletScaffold.kt` | Same shape, drawn flat (no glass). |
+| Bottom tab is the iOS 26 floating bar, pinned | Capsule at the bottom of `Scaffold`, pinned; slides away on pushed pages | iOS keeps it on most pushed pages. |
 | `.onOpenURL` deep links | `MainActivity.onNewIntent` → existing `NavigationManager.pendingDeepLink` `StateFlow` → `NavController.navigate(...)` | Same; existing implementation kept. |
 | Loading gate (spinner) | Centered `CircularProgressIndicator` full screen | Same. |
 | Onboarding gate (full-screen) | Onboarding destination outside `WalletScaffold` | Same — no bottom nav while onboarding. |

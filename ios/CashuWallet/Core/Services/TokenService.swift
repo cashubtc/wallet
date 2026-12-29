@@ -16,15 +16,18 @@ class TokenService: ObservableObject {
     // MARK: - Dependencies
     
     private let walletRepository: () -> WalletRepository?
+    private let walletDatabase: () -> WalletSqliteDatabase?
     private let getActiveMint: () -> MintInfo?
     
     // MARK: - Initialization
     
     init(
         walletRepository: @escaping () -> WalletRepository?,
+        walletDatabase: @escaping () -> WalletSqliteDatabase? = { nil },
         getActiveMint: @escaping () -> MintInfo?
     ) {
         self.walletRepository = walletRepository
+        self.walletDatabase = walletDatabase
         self.getActiveMint = getActiveMint
     }
 
@@ -109,7 +112,8 @@ class TokenService: ObservableObject {
         // Avoids calling token.proofsSimple() after confirm, which fails for
         // IDv2 keyset tokens because proofsSimple passes an empty keyset list
         // to the underlying token.proofs() call and can't resolve the short ID.
-        onPrepared(prepared.operationId())
+        let operationId = prepared.operationId()
+        onPrepared(operationId)
         let fee = prepared.fee().value
 
         let token: Token
@@ -122,8 +126,13 @@ class TokenService: ObservableObject {
                 },
                 confirm: { try await prepared.confirm(memo: memo) },
                 cancel: { try await prepared.cancel() },
-                reclaim: { _ = try await wallet.revokeSend(operationId: prepared.operationId()) },
-                deliver: { try await contactless.deliver($0.encode()) }
+                reclaim: {
+                    let reclaimed = try await wallet.revokeSend(operationId: operationId).value
+                    guard reclaimed > 0 else { throw ContactlessReclaimError.notReclaimed }
+                },
+                deliver: { try await contactless.deliver($0.encode()) },
+                checkClaimed: { try await wallet.checkSendStatus(operationId: operationId) },
+                onReclaimOutcome: contactless.onReclaimOutcome
             )
         } else {
             token = try await prepared.confirm(memo: memo)
@@ -132,7 +141,7 @@ class TokenService: ObservableObject {
         // CDK 0.18 records the send as a Pending transaction whose id derives
         // from the send saga's operation id, so it can be computed here without
         // a store round-trip.
-        let transactionId = SagaTransactionId.transactionIdHex(operationId: prepared.operationId())
+        let transactionId = SagaTransactionId.transactionIdHex(operationId: operationId)
 
         if let normalizedP2PKPubkey,
            SettingsManager.shared.p2pkKeys.contains(where: {
@@ -226,13 +235,17 @@ class TokenService: ObservableObject {
                 }
                 if !didRestore {
                     // One-shot NUT-13 restore fast-forwards the keyset counter past
-                    // every index the mint has already signed. Safe here: it doesn't
-                    // consume the pending token, and it recovers any other unspent
-                    // proofs for this mint as a bonus. Best-effort — if it fails we
-                    // still fall back to the per-attempt counter bump below.
+                    // every index the mint has already signed. It doesn't consume the
+                    // incoming token, and it recovers any other unspent proofs for
+                    // this mint as a bonus. It is skipped while another operation
+                    // holds funds at this mint, since restore() would reset them.
+                    // Best-effort — otherwise we fall back to the per-attempt
+                    // counter bump below.
                     didRestore = true
                     AppLogger.wallet.warning("Receive hit NUT-13 counter desync; restoring to resync the counter")
-                    _ = try? await wallet.restore()
+                    if let database = walletDatabase() {
+                        _ = try? await MintRestoreSafety.restore(database: database, wallet: wallet, mintURL: tokenMintUrl.url)
+                    }
                 } else {
                     AppLogger.wallet.warning("Receive still colliding after restore; retrying with a fresh wallet (attempt \(attempt + 1)/\(maxAttempts))")
                 }

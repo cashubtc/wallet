@@ -313,11 +313,14 @@ private struct EcashReviewPart: View {
     private var rows: some View {
         if let quote = meltQuote {
             let summary = MeltPaymentSummary(quote: quote)
-            PaymentDetailTextRow(
-                label: "Network fee",
-                value: summary.feeText { AmountFormatter.sats($0, useBitcoinSymbol: useSymbol) },
-                isPending: context.isRefreshing
-            )
+            // Only a fee known to be zero leaves its row out.
+            if !summary.isFree {
+                PaymentDetailTextRow(
+                    label: "Network fee",
+                    value: summary.feeText { AmountFormatter.sats($0, useBitcoinSymbol: useSymbol) },
+                    isPending: context.isRefreshing
+                )
+            }
             PaymentDetailTextRow(
                 label: summary.totalLabel,
                 value: summary.totalText { AmountFormatter.sats($0, useBitcoinSymbol: useSymbol) },
@@ -361,7 +364,10 @@ enum RailStatusRows {
             if let explanation = context.routeExplanation {
                 rows.append(.init(label: "Route", value: explanation.localizedValue))
             }
-            rows.append(.init(label: "Network fee", value: summary.feeText(format: sats)))
+            // A payment that cost nothing has no fee row.
+            if !summary.isFree {
+                rows.append(.init(label: "Network fee", value: summary.feeText(format: sats)))
+            }
             rows.append(.init(label: summary.totalLabel, value: summary.totalText(format: sats)))
             if let mint = context.mintForURL(melt.mintUrl) ?? context.fallbackMint {
                 rows.append(.init(label: "Mint", value: mint.name))

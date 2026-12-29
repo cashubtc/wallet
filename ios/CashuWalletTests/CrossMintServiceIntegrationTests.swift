@@ -39,8 +39,30 @@ final class CrossMintServiceIntegrationTests: PaymentFixtureTestCase {
         XCTAssertEqual(held, 0)
     }
 
+    /// An unclaimed token at the same mint owns its own proofs and must not
+    /// keep an unrelated failed payment's funds held.
     @MainActor
-    private func preparationWallet() async throws -> (Wallet, PreparationFailureDatabase, WalletRepository, String, String) {
+    func testFailedPreparationReturnsFundsWhileAnotherTokenIsUnclaimed() async throws {
+        let (source, db, repo, _, _) = try await preparationWallet()
+        _ = try await send(source, amount: 21).confirm(memo: nil)
+        let request = try await invoice(amount: 100000)
+        let quote = try await source.meltQuote(method: .bolt11, request: request, options: nil, extra: nil)
+        let service = LightningService(walletRepository: { repo }, walletDatabase: { db }, getActiveMint: { nil })
+        db.rejectNextMelt()
+        do {
+            _ = try await service.meltTokens(quoteId: quote.id, mintUrl: source.mintUrl().url)
+            XCTFail("Expected the unpaid payment to be returned")
+        } catch MeltPaymentRecoveryError.compensated { }
+        let available = try await balance(source)
+        let held = try await source.totalReservedBalance().value
+        let pending = try await source.getPendingSends()
+        XCTAssertEqual(available, 131072 - 21)
+        XCTAssertEqual(held, 0)
+        XCTAssertEqual(pending.count, 1, "The unclaimed token stays pending")
+    }
+
+    @MainActor
+    private func preparationWallet()async throws -> (Wallet, PreparationFailureDatabase, WalletRepository, String, String) {
         let seed = try generateMnemonic()
         let path = NSTemporaryDirectory() + "held-funds-\(UUID().uuidString).sqlite"
         let db = try PreparationFailureDatabase(filePath: path)

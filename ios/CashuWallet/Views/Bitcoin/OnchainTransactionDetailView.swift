@@ -3,8 +3,8 @@ import SwiftUI
 /// Receipt for a payment on the on-chain rail: amount, Private: No, the
 /// address, fee and fee rate, status with confirmations, block height, the
 /// transaction ID and the explorer, plus Speed up while an outgoing payment
-/// is unconfirmed. Shares the activity sheet and receipt rows of
-/// `TransactionDetailView`.
+/// is unconfirmed. A page like `TransactionDetailView`, with the same
+/// grouped receipt rows.
 struct OnchainTransactionDetailView: View {
     @EnvironmentObject private var rails: PaymentRailRegistry
     @ObservedObject private var settings = SettingsManager.shared
@@ -14,7 +14,6 @@ struct OnchainTransactionDetailView: View {
     /// replacement after a speed-up.
     private let seed: WalletTransaction
     @State private var followedID: String
-    @State private var contentHeight: CGFloat = 0
     @State private var showSpeedUp = false
 
     init(transaction: WalletTransaction) {
@@ -30,29 +29,30 @@ struct OnchainTransactionDetailView: View {
     private var details: OnchainRailDetails? { transaction.onchainRail }
 
     var body: some View {
-        ActivityDetailSheet(
-            title: transaction.displayTitle,
-            contentHeight: contentHeight,
-            fitsContent: true
-        ) {
-            VStack(spacing: 12) {
+        // A page on Home's or History's stack, as every receipt is (#548):
+        // the rows scroll, Speed Up is pinned under them.
+        ActivityDetailPage(title: transaction.displayTitle) {
+            ScrollView {
                 VStack(spacing: 16) {
                     hero
                     receiptDetails
                 }
-                if details?.canSpeedUp == true {
-                    Button("Speed Up") {
-                        HapticFeedback.selection()
-                        showSpeedUp = true
-                    }
-                    .flatSheetSecondaryButton()
-                    .accessibilityHint("Pays a higher fee so this payment confirms sooner")
-                    .accessibilityIdentifier("cashu.history.onchain.speed-up")
-                }
+                .padding(.horizontal)
+                .padding(.bottom, 16)
             }
-            .padding(.horizontal)
-            .padding(.bottom, 16)
-            .contentFitMeasured { contentHeight = $0 }
+            .scrollBounceBehavior(.basedOnSize)
+            .activityPageFooter(isPresent: details?.canSpeedUp == true) {
+                Button("Speed Up") {
+                    HapticFeedback.selection()
+                    showSpeedUp = true
+                }
+                .flatSheetSecondaryButton()
+                .accessibilityHint("Pays a higher fee so this payment confirms sooner")
+                .accessibilityIdentifier("cashu.history.onchain.speed-up")
+                .padding(.horizontal)
+                .padding(.top, 12)
+                .padding(.bottom, 16)
+            }
             .sheet(isPresented: $showSpeedUp) {
                 if let details {
                     OnchainSpeedUpSheet(
@@ -111,29 +111,26 @@ struct OnchainTransactionDetailView: View {
     }
 
     private var receiptDetails: some View {
-        VStack(spacing: 0) {
+        // The rows in their grouped box, as every receipt's (#575).
+        DetailRowGroup {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 if let copyValue = row.copyValue {
                     PaymentMetadataRow(
                         label: row.label,
                         value: row.value,
-                        layout: .history,
                         symbol: "doc.on.doc",
                         hint: "Copies the \(row.label.lowercased()) to clipboard"
                     ) {
-                        UIPasteboard.general.string = copyValue
-                        HapticFeedback.notification(.success)
-                        ConfirmationToast.show(Self.copiedText(row.label))
+                        Clipboard.copy(copyValue, confirmation: Self.copiedText(row.label))
                     }
                 } else {
-                    PaymentMetadataRow(label: row.label, value: row.value, layout: .history)
+                    PaymentMetadataRow(label: row.label, value: row.value)
                 }
             }
             if let url = details?.explorerURL {
-                PaymentExplorerLink(label: "View in block explorer", url: url, layout: .history)
+                PaymentExplorerLink(label: "View in block explorer", url: url)
             }
         }
-        .padding(.horizontal, 4)
     }
 
     /// The same rows, in the same order, as a mint's on-chain receipt (§8).

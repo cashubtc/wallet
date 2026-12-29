@@ -227,7 +227,8 @@ class UiCleanupOptimizationsComposeTest {
         compose.onNodeWithText("Mint unreachable").assertIsDisplayed()
         compose.onNodeWithText("Retrying…").assertIsDisplayed().assertIsNotEnabled()
 
-        // Retry lands with fadeThrough: Fee row replaces Amount, Receive is enabled.
+        // Retry lands with fadeThrough: Amount gives way and, with no fee to
+        // show, no Fee row takes its place; Receive is enabled.
         compose.runOnIdle {
             review = TokenReview(
                 token = parsed.token,
@@ -238,8 +239,9 @@ class UiCleanupOptimizationsComposeTest {
             isLoadingFee = false
         }
         compose.waitForIdle()
-        compose.onNodeWithText("Fee").assertIsDisplayed()
-        compose.onNodeWithText("No fee").assertIsDisplayed()
+        compose.onNodeWithText("Amount").assertDoesNotExist()
+        compose.onNodeWithText("Fee").assertDoesNotExist()
+        compose.onNodeWithText("No fee").assertDoesNotExist()
         compose.onNodeWithText("Receive").assertIsDisplayed().assertIsEnabled()
     }
 }

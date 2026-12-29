@@ -2,6 +2,7 @@ package com.cashu.me.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -100,19 +102,28 @@ fun SheetHeader(
         var lastNavigationIcon by remember { mutableStateOf(navigationIcon) }
         if (navigationIcon != null) lastNavigationIcon = navigationIcon
         val shownIcon = navigationIcon ?: lastNavigationIcon
+        val navigationShown = navigationIcon != null && onNavigationClick != null
+        // The control stays hit-testable while it fades out, so a quick second
+        // tap on Back (Send's amount face back to its input) reached the step
+        // with no Back and closed the sheet. Once it is leaving it answers nothing.
+        val navigationLive by rememberUpdatedState(navigationShown)
         AnimatedVisibility(
-            visible = navigationIcon != null && onNavigationClick != null,
+            visible = navigationShown,
             modifier = Modifier.align(Alignment.CenterStart),
             enter = fadeIn(quietSpec()),
             exit = fadeOut(quietSpec()),
             label = "sheet-header-navigation",
         ) {
             if (shownIcon != null) {
-                IconButton(onClick = { onNavigationClick?.invoke() }) {
-                    ToolbarIcon(
-                        imageVector = shownIcon,
-                        contentDescription = navigationContentDescription,
-                    )
+                IconButton(onClick = { if (navigationLive) onNavigationClick?.invoke() }) {
+                    // X and the back arrow trade places in one spot (Nearby
+                    // while a phone connects) rather than switching in a frame.
+                    Crossfade(targetState = shownIcon, animationSpec = quietSpec(), label = "sheet-header-navigation-icon") { icon ->
+                        ToolbarIcon(
+                            imageVector = icon,
+                            contentDescription = navigationContentDescription,
+                        )
+                    }
                 }
             }
         }

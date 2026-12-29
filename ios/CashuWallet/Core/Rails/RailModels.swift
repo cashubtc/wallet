@@ -438,6 +438,32 @@ struct RailPaymentReceipt {
     /// Where the payment can be looked up, when the rail has an explorer.
     let explorerURL: URL?
     let payload: RailPaymentPayload
+    /// The melt quote paid (ecash rail), so Send can follow a settling melt
+    /// to its end.
+    var meltQuoteID: String? = nil
+
+    /// The same payment once its melt settled: the final amount and fee.
+    func settled(amount: UInt64, fee: UInt64?) -> RailPaymentReceipt {
+        var payload = self.payload
+        if case .ecashMelt(let result) = payload {
+            payload = .ecashMelt(MeltPaymentResult(
+                preimage: result.preimage,
+                amount: amount > 0 ? amount : result.amount,
+                feePaid: fee,
+                mintUrl: result.mintUrl,
+                settlement: .settled
+            ))
+        }
+        return RailPaymentReceipt(
+            railID: railID,
+            reference: reference,
+            amountSat: amount > 0 ? amount : amountSat,
+            feeSat: fee ?? feeSat,
+            explorerURL: explorerURL,
+            payload: payload,
+            meltQuoteID: meltQuoteID
+        )
+    }
 }
 
 /// A payment that left but isn't settled.

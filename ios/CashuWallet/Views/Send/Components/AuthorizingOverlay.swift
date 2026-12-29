@@ -5,6 +5,12 @@ import SwiftUI
 /// fixed 72pt icon slot morphs `spinner → green check → red X` in place, with the
 /// preserved payment facts (amount / mint / method / fee) shown once beneath and a
 /// pinned Liquid Glass CTA. The caller owns the toolbar header ("Pay Lightning" …).
+///
+/// Every face is the same stack at the same place on the screen: the icon, the
+/// title, one slot of fixed height for the amount or the message, then the rows.
+/// The amount and rows are up from the first processing frame, so a payment
+/// landing changes only the icon and the title. Two text styles: the title,
+/// and body for the message and every row.
 struct PaymentStatusView: View {
     enum Phase: Equatable {
         case processing
@@ -37,9 +43,13 @@ struct PaymentStatusView: View {
     let details: [DetailRow]
     let phase: Phase
 
+    /// A payment that didn't go through. Title Case like every title on this
+    /// screen; the History row for the same payment reads "Payment failed".
+    static let paymentFailedTitle = "Payment Failed"
+
     var processingTitle: String = "Processing…"
-    var successTitle: String = "Payment Sent!"
-    var failureTitle: String = "Payment Failed"
+    var successTitle: String = "Payment Sent"
+    var failureTitle: String = PaymentStatusView.paymentFailedTitle
 
     /// The mint accepted the payment for asynchronous settlement (NUT-05) and
     /// pays out in the background. The success face then must not claim
@@ -55,10 +65,6 @@ struct PaymentStatusView: View {
     /// What is happening right now while `.processing`, for a flow with more
     /// than one step to report. Changes are announced.
     var processingMessage: String? = nil
-
-    /// Keep the detail rows up while `.processing`, for a flow whose facts
-    /// (which mints, how much) are what the user is waiting on.
-    var showsDetailsWhileProcessing: Bool = false
 
     /// Try Again in the quiet secondary style, for a flow whose own actions are
     /// tonal (Transfer: moving between your own mints is no payment).
@@ -77,6 +83,9 @@ struct PaymentStatusView: View {
     /// The pending face's action when it has one of its own (Check Again).
     /// Nil: View in History, or Done.
     var awaitingCTA: FailureCTA? = nil
+    /// The failed payment's funds are back in the wallet, so a retryable
+    /// failure offers Done under Try Again: leaving is as safe as retrying.
+    var fundsReturned: Bool = false
 
     /// Optional custom failure CTA (overrides the default Done / Try Again button).
     var failureCTA: FailureCTA? = nil
@@ -112,16 +121,16 @@ struct PaymentStatusView: View {
         details: [DetailRow],
         phase: Phase,
         processingTitle: String = "Processing…",
-        successTitle: String = "Payment Sent!",
-        failureTitle: String = "Payment Failed",
+        successTitle: String = "Payment Sent",
+        failureTitle: String = PaymentStatusView.paymentFailedTitle,
         settlementPending: Bool = false,
         settlementMessage: String? = nil,
         processingMessage: String? = nil,
-        showsDetailsWhileProcessing: Bool = false,
         quietRetry: Bool = false,
         awaitingMint: Bool = false,
         awaitingTitle: String? = nil,
         awaitingCTA: FailureCTA? = nil,
+        fundsReturned: Bool = false,
         failureCTA: FailureCTA? = nil,
         successCTA: FailureCTA? = nil,
         onViewHistory: (() -> Void)? = nil,
@@ -136,11 +145,11 @@ struct PaymentStatusView: View {
         self.settlementPending = settlementPending
         self.settlementMessage = settlementMessage
         self.processingMessage = processingMessage
-        self.showsDetailsWhileProcessing = showsDetailsWhileProcessing
         self.quietRetry = quietRetry
         self.awaitingMint = awaitingMint
         self.awaitingTitle = awaitingTitle
         self.awaitingCTA = awaitingCTA
+        self.fundsReturned = fundsReturned
         self.failureCTA = failureCTA
         self.successCTA = successCTA
         self.onViewHistory = onViewHistory
@@ -176,7 +185,7 @@ struct PaymentStatusView: View {
         if case .failure(let message, _, _) = phase, !message.isEmpty { return message }
         if case .success = phase, settlementPending {
             return settlementMessage
-                ?? "The mint accepted this payment and is settling it. Your balance will update automatically."
+                ?? "This payment isn't settled yet. The wallet keeps checking with the mint, and your balance will update automatically."
         }
         return nil
     }
@@ -188,18 +197,40 @@ struct PaymentStatusView: View {
     /// band's own delayed animation supplies its cadence).
     private var bandVisible: Bool { !staged || entered }
 
-    private var successAmount: DetailRow? {
-        guard phase == .success, !settlementPending else { return nil }
-        return details.first { $0.isAmount && !$0.isPending && !$0.value.isEmpty }
+    /// The slot under the title holds the amount while the payment runs and
+    /// once it has gone through. A failure, a settlement still running, or a
+    /// processing step to report puts its words there instead, and the
+    /// amount stays among the rows.
+    private var amountInSlot: Bool {
+        switch phase {
+        case .processing: return processingMessage == nil
+        case .success: return !settlementPending
+        case .failure: return false
+        }
+    }
+
+    private var amountRow: DetailRow? {
+        guard amountInSlot else { return nil }
+        return details.first { $0.isAmount }
+    }
+
+    /// The amount in the slot, once its value is known.
+    private var slotAmount: DetailRow? {
+        guard let amountRow, !amountRow.isPending, !amountRow.value.isEmpty else { return nil }
+        return amountRow
     }
 
     private var receiptDetails: [DetailRow] {
-        details.filter { $0.id != successAmount?.id }
+        details.filter { $0.id != amountRow?.id }
     }
 
+    /// Room for the 64pt amount; a message of up to three lines fits in it
+    /// too, so the rows start on the same line whichever one is shown.
+    private static let slotMinHeight: CGFloat = 80
+
     var body: some View {
-        // Reuse the payment scaffold. Completed payments promote the amount
-        // into the hero; the remaining receipt facts stay below it.
+        // Reuse the payment scaffold. The amount sits in the slot under the
+        // title; the remaining receipt facts stay below it.
         PayFlowScaffold {
             VStack(spacing: 16) {
                 iconSlot
@@ -212,7 +243,7 @@ struct PaymentStatusView: View {
                     // content transition interpolates their different widths,
                     // sliding the outgoing title sideways as the amount arrives.
                     // Faded through, not crossed: "Processing…" is gone before
-                    // "Payment Sent!" comes in.
+                    // "Payment Sent" comes in.
                     ZStack {
                         Text(statusTitle)
                             .font(.title2.weight(.semibold))
@@ -222,44 +253,10 @@ struct PaymentStatusView: View {
                             .transition(SharedAxis.fadeThrough)
                     }
 
-                    if let amount = successAmount {
-                        AmountLockup(
-                            parts: AmountParts.parse(amount.value),
-                            role: .amountHero,
-                            accessibilityPrefix: amount.label
-                        )
-                        .padding(.horizontal, 24)
-                        .padding(.top, 16)
-                    } else if phase == .processing, let processingMessage {
-                        // Same slot as the message below. Each step replaces
-                        // the last in place, faded through so two steps never
-                        // read at once.
-                        ZStack {
-                            Text(processingMessage)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                                .lineLimit(3)
-                                .frame(maxWidth: .infinity)
-                                .id(processingMessage)
-                                .transition(SharedAxis.fadeThrough)
-                        }
-                        .padding(.horizontal, 32)
-                        // Top-aligned so the line sits under the title, not
-                        // floated mid-slot (Android parity).
-                        .frame(minHeight: 44, alignment: .top)
-                        .animation(CashuMotion.reflow, value: processingMessage)
-                    } else {
-                        // Reserved slot so success ↔ failure never nudges the icon above it.
-                        Text(statusMessage ?? " ")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(3)
-                            .opacity(statusMessage == nil ? 0 : 1)
-                            .padding(.horizontal, 32)
-                            .frame(minHeight: 44, alignment: .top)
-                    }
+                    // One place for whichever is shown, so an amount giving
+                    // way to a message cross-fades on the spot.
+                    ZStack(alignment: .top) { slot }
+                        .frame(maxWidth: .infinity, minHeight: Self.slotMinHeight, alignment: .top)
                 }
                 .opacity(bandVisible ? 1 : 0)
                 .offset(y: staged && !entered ? 8 : 0)
@@ -267,17 +264,16 @@ struct PaymentStatusView: View {
             }
             .frame(minHeight: 220, alignment: .top)
         } details: {
-            // Payment facts are terminal-only unless the caller opts in:
-            // processing shows just the spinner and title, matching the
-            // claiming screen.
-            if !receiptDetails.isEmpty, phase != .processing || showsDetailsWhileProcessing {
-                VStack(spacing: 0) {
+            // Up from the first processing frame, so nothing below the title
+            // moves when the payment lands.
+            if !receiptDetails.isEmpty {
+                DetailRowGroup {
                     ForEach(receiptDetails) { row in
                         detailRow(row)
                     }
                 }
-                .frame(maxWidth: PaymentDetailMetrics.maxWidth)
-                .padding(.horizontal, 24)
+                // The footer's inset, so the box lines up with Done.
+                .padding(.horizontal)
                 // Beat 3: the receipt settles in last. Opacity + a 6pt rise —
                 // never blur; these rows are money values.
                 .opacity(bandVisible ? 1 : 0)
@@ -314,8 +310,52 @@ struct PaymentStatusView: View {
             // the check instead of before it.
             guard staged, !entered else { return }
             try? await Task.sleep(for: .milliseconds(100))
+            // Done is live from the first frame; a face closed inside the
+            // beat gets no late success haptic on its way out.
+            guard !Task.isCancelled else { return }
             entered = true
             HapticFeedback.notification(.success)
+        }
+    }
+
+    /// What sits under the title: the amount, a processing step, or the
+    /// outcome's message.
+    @ViewBuilder
+    private var slot: some View {
+        if let amount = slotAmount {
+            AmountLockup(
+                parts: AmountParts.parse(amount.value),
+                role: .amountHero,
+                accessibilityPrefix: amount.label
+            )
+            .padding(.horizontal, 24)
+            .transition(.opacity)
+        } else if phase == .processing, let processingMessage {
+            // Each step replaces the last in place, faded through so two
+            // steps never read at once.
+            ZStack {
+                Text(processingMessage)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .frame(maxWidth: .infinity)
+                    .id(processingMessage)
+                    .transition(SharedAxis.fadeThrough)
+            }
+            .padding(.horizontal, 32)
+            .animation(CashuMotion.reflow, value: processingMessage)
+        } else {
+            // No line limit: a mint's own error can run long, and its last
+            // sentence (what happened to the ecash) matters most. A long one
+            // grows the slot and the screen scrolls.
+            Text(statusMessage ?? " ")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .opacity(statusMessage == nil ? 0 : 1)
+                .padding(.horizontal, 32)
         }
     }
 
@@ -441,12 +481,18 @@ struct PaymentStatusView: View {
                 Button(action: onRetry) { Text("Try Again") }
                     .glassButton()
             }
+            if fundsReturned, !awaitingMint, failureCTA == nil, !isTerminal {
+                // Nothing was lost, so closing is a real choice beside a
+                // retry: the quiet Done under the primary Try Again.
+                Button(action: onDone) { Text("Done") }
+                    .flatSheetSecondaryButton()
+            }
         }
     }
 
     private func detailRow(_ row: DetailRow) -> some View {
         standardDetailRow(row)
-            .paymentDetailRow()
+            .paymentDetailRow(layout: .status)
             .accessibilityElement(children: .combine)
     }
 
@@ -542,7 +588,7 @@ enum PayFlowHeroBand {
 /// processing → success (no jump as the state changes). Layout contract:
 ///
 ///     [ topAccessory ]   ← overlaid at the top (e.g. mint chip); does NOT shift the anchor
-///     [ fixed top inset — upper-middle anchor ]
+///     [ top inset — the hero starts at one height on the screen ]
 ///     [ HERO BAND — fixed min-height, content centered ]   ← amount hero | spinner/check + title
 ///     [ DETAILS BLOCK — its top edge starts at one locked Y everywhere ]
 ///     [ flexible gap ]
@@ -553,9 +599,12 @@ enum PayFlowHeroBand {
 /// scrolls if it exceeds the viewport (small devices / large Dynamic Type) rather
 /// than clipping. Amount entry can instead center its content in the space above a
 /// fixed keypad by selecting `.centered`. The caller still owns the toolbar header.
+///
+/// The hero's height is measured from the top of the screen, not from the top
+/// of the space under the header (`PayFlowAnchor`), so a sheet with a title
+/// bar and a full screen with only a close button put the status icon and the
+/// amount on the same line.
 struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: View>: View {
-    /// Fraction of the available height reserved above the hero band (upper-middle anchor).
-    private static var topFraction: CGFloat { 0.16 }
     /// Hero-band height — sized to the tallest hero (Cashu mint-identity + amount).
     /// A floor, not a clamp: it grows for oversized Dynamic Type instead of clipping.
     private static var heroBandHeight: CGFloat { 220 }
@@ -597,6 +646,11 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
 
     var body: some View {
         GeometryReader { geo in
+            let topInset = PayFlowAnchor.topInset(
+                height: geo.size.height,
+                bottomInset: geo.safeAreaInsets.bottom,
+                windowHeight: PayFlowAnchor.phoneWindowHeight
+            )
             VStack(spacing: 0) {
                 if contentLayout == .anchoredScrollable {
                     if #available(iOS 26, *) {
@@ -605,7 +659,7 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
                             // run on behind the buttons under iOS's own soft scroll edge
                             // effect: what's below (a New mint note) can be seen to be
                             // there, not just a line fading out above Receive.
-                            anchoredScroll(height: geo.size.height)
+                            anchoredScroll(topInset: topInset)
                                 .scrollEdgeEffectStyle(.soft, for: .bottom)
                                 .safeAreaBar(edge: .bottom, spacing: 0) { footer }
                         } else {
@@ -615,11 +669,11 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
                             // view: a switch, picker or row under it sees the
                             // touch go down but never come up, so nothing in the
                             // details can be tapped.
-                            anchoredScroll(height: geo.size.height)
+                            anchoredScroll(topInset: topInset)
                                 .scrollEdgeEffectStyle(.soft, for: .bottom)
                         }
                     } else {
-                        anchoredScroll(height: geo.size.height)
+                        anchoredScroll(topInset: topInset)
                             .modifier(PayFlowBottomScrollFade())
                         footer
                     }
@@ -646,11 +700,11 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
 
     /// The hero and details in a scroll view, the hero anchored in the upper
     /// part of the page.
-    private func anchoredScroll(height: CGFloat) -> some View {
+    private func anchoredScroll(topInset: CGFloat) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 0) {
                 Color.clear
-                    .frame(height: heroBand == .compact ? Self.compactTopInset : height * Self.topFraction)
+                    .frame(height: heroBand == .compact ? Self.compactTopInset : topInset)
                 hero
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: heroBand == .compact ? nil : Self.heroBandHeight)
@@ -668,6 +722,45 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
             // leaves opacity/scale transitions (the spinner→check morph) untouched.
             .geometryGroup()
         }
+    }
+}
+
+/// Where a pay flow's hero starts. Worked out in layout units (the window's
+/// height less the space from the view's top to the window's bottom), never
+/// from global frames, which follow a sheet while it is dragged or drawn
+/// scaled. Android: `payFlowTopInset` / `PayFlowTopSpacer`.
+enum PayFlowAnchor {
+    /// Where the hero starts, as a share of the window's height from its top.
+    /// It is where a full-height sheet with a title bar put the hero when the
+    /// inset was 16% of the space under the header, so sheets stay where they
+    /// were and full screens move down to meet them.
+    static let screenFraction: CGFloat = 0.268
+    /// The older inset, a share of the view's own height. Used where the view
+    /// does not run to the bottom of the window (an iPad form sheet, a
+    /// part-height sheet), so the screen's height says nothing about it.
+    static let fallbackFraction: CGFloat = 0.16
+    static let minimumInset: CGFloat = 16
+
+    /// The space above the hero for a view `height` tall with `bottomInset`
+    /// of safe area under it, in a window `windowHeight` tall (nil off iPhone).
+    /// A view that runs to the window's bottom starts `windowHeight` less its
+    /// height and that inset from the window's top; the hero then starts at
+    /// the screen anchor. A view that starts low in the window keeps the
+    /// older share of its own height.
+    static func topInset(height: CGFloat, bottomInset: CGFloat, windowHeight: CGFloat?) -> CGFloat {
+        let fallback = height * fallbackFraction
+        guard let windowHeight, windowHeight > 0 else { return fallback }
+        let viewTop = windowHeight - height - bottomInset
+        guard viewTop >= 0, viewTop <= windowHeight * 0.25 else { return fallback }
+        return max(minimumInset, windowHeight * screenFraction - viewTop)
+    }
+
+    /// The window's height on iPhone, in layout points. iPad presents these
+    /// flows in form sheets that float mid-screen, so it keeps the older inset.
+    @MainActor
+    static var phoneWindowHeight: CGFloat? {
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return nil }
+        return ContentFitSheetMetrics.activeWindow?.bounds.height
     }
 }
 
@@ -718,6 +811,8 @@ struct ConfirmCautionFace: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.statusGlyph)
                 .foregroundStyle(.orange)
+                // The status screen's icon slot, so its title lands where theirs does.
+                .frame(width: 72, height: 72)
 
             VStack(spacing: 8) {
                 Text(message)
@@ -726,7 +821,7 @@ struct ConfirmCautionFace: View {
 
                 if let detail {
                     Text(detail)
-                        .font(.callout)
+                        .font(.body)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }

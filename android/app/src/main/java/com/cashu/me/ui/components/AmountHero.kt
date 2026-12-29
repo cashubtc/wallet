@@ -26,7 +26,6 @@ import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountParts
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.AmountUnitScale
-import com.cashu.me.ui.theme.BitcoinSymbol
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.asSubordinateUnit
 import com.cashu.me.ui.theme.oneStepDown
@@ -70,7 +69,9 @@ private const val SymbolScale = 0.85f
  * fixed `62.dp` had to go.
  *
  * [rollDigits] rolls the digits that changed instead of cross-fading the whole
- * lockup — the home balance only, matching its iOS `.numericText`.
+ * lockup, for an amount that takes a new value while it is on screen (iOS
+ * `.numericText`). [typed] is for an amount on a keypad, whose digits each keep
+ * their place (iOS `isEntry`).
  */
 @Composable
 fun AmountHero(
@@ -80,6 +81,7 @@ fun AmountHero(
     color: Color = LocalContentColor.current,
     animated: Boolean = true,
     rollDigits: Boolean = false,
+    typed: Boolean = false,
     accessibilityPrefix: String? = null,
     /** Replaces the spoken amount outright, e.g. "Balance hidden" in private mode. */
     accessibilityLabel: String? = null,
@@ -99,9 +101,13 @@ fun AmountHero(
             color = color,
             animated = animated,
             rollDigits = rollDigits,
+            typed = typed,
             maxLines = 1,
             autoSize = TextAutoSize.StepBased(
-                minFontSize = style.fontSize * AmountHeroMinScale,
+                // The floor is the default text size's floor: at large text a
+                // long amount may shrink back to what everyone else sees, so
+                // it is never cut short.
+                minFontSize = style.fontSize * AmountHeroMinScale / LocalDensity.current.fontScale.coerceAtLeast(1f),
                 maxFontSize = style.fontSize,
             ),
             semanticsLabel = accessibilityLabel
@@ -113,6 +119,16 @@ fun AmountHero(
 
 /** One autoscale floor for every hero, rather than the 0.4/0.5/0.7 spread. */
 const val AmountHeroMinScale = 0.5f
+
+/**
+ * Auto-size for a one-line amount that must never be cut short: it runs at
+ * [this] style's size and shrinks to the hero's floor when the line is too
+ * narrow (Home's fiat line under a long won or rupiah balance).
+ */
+internal fun TextStyle.shrinkToFit(): TextAutoSize = TextAutoSize.StepBased(
+    minFontSize = fontSize * AmountHeroMinScale,
+    maxFontSize = fontSize,
+)
 
 /** The height an [AmountHero] occupies, for parents that must pre-reserve it. */
 @Composable
@@ -146,21 +162,21 @@ private fun lockup(parts: AmountParts, style: TextStyle): AnnotatedString {
         fontSize = 1.sp,
         letterSpacing = (style.fontSize.value * UnitGapEm).sp,
     )
-    val symbolSpan = SpanStyle(fontSize = style.fontSize * SymbolScale)
-    val bitcoinSymbolSpan = SpanStyle(
-        fontSize = style.fontSize,
-        fontFamily = BitcoinSymbol,
-        fontWeight = style.fontWeight,
-    )
+    // Sized relative to the line, not in fixed sp: when auto-size shrinks a
+    // long amount the symbol shrinks with its digits. In sp it stayed full
+    // size, set the line's height, and the shrunken digits were clipped.
+    val symbolSpan = SpanStyle(fontSize = SymbolScale.em)
+    // The Bitcoin sign is the unit's own mark, drawn at the digits' full size.
+    val bitcoinSymbolSpan = SpanStyle(fontSize = 1.em)
 
     return buildAnnotatedString {
         when (val affix = parts.affix) {
-            // A hidden balance steps down one weight. Geist's asterisk carries
-            // about 15% more ink than SF's at the same weight, so at the hero's
-            // semibold it reads heavier than the iOS mask; at medium it sits
-            // within 4% of it.
+            // A hidden balance steps down two weights. Inter's asterisk carries
+            // about a third more ink than SF's at the same weight, so at the
+            // hero's semibold it reads heavier than the iOS mask; at regular
+            // it is the closest.
             is AmountParts.Affix.None -> if (parts.value == AmountFormatter.HiddenDigits) {
-                withStyle(SpanStyle(fontWeight = (style.fontWeight ?: FontWeight.Normal).oneStepDown())) {
+                withStyle(SpanStyle(fontWeight = (style.fontWeight ?: FontWeight.Normal).oneStepDown().oneStepDown())) {
                     append(parts.value)
                 }
             } else {

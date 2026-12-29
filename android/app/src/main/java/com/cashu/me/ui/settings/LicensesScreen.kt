@@ -27,19 +27,20 @@ import com.cashu.me.ui.theme.CashuTheme
  * Third-party notices.
  *
  * The SIL Open Font License requires the copyright notice and licence text to
- * travel with the font, so bundling Geist obliges the app to surface this. The
- * text is read from `res/raw` rather than `assets` so it is R-referenced and
- * cannot be dropped by resource shrinking without the build failing first.
+ * travel with the font, so bundling Inter and Geist Mono obliges the app to
+ * surface theirs. The text is read from `res/raw` rather than `assets` so it is
+ * R-referenced and cannot be dropped by resource shrinking without the build
+ * failing first.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LicensesScreen(onClose: () -> Unit) {
     val context = LocalContext.current
-    val oflGeist = remember {
-        context.resources.openRawResource(R.raw.ofl_geist)
-            .bufferedReader()
-            .use { it.readText() }
-    }
+    fun notice(resource: Int) = context.resources.openRawResource(resource)
+        .bufferedReader()
+        .use { it.readText() }
+    val oflInter = remember { notice(R.raw.ofl_inter) }
+    val oflGeist = remember { notice(R.raw.ofl_geist) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -65,22 +66,35 @@ fun LicensesScreen(onClose: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = CashuTheme.spacing.comfortable),
         ) {
-            SectionHeader("Geist")
-            Text(
-                text = "Geist and Geist Mono set every surface of this wallet. " +
-                    "Copyright © 2023 Vercel, Inc.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            FontNotice(
+                name = "Inter",
+                summary = "Inter sets the text of this wallet. Copyright © 2016 The Inter Project Authors.",
+                licence = oflInter,
             )
-            Text(
-                text = oflGeist,
-                // The licence is a legal text, not prose the reader is being
-                // invited into: set it small, quiet, and monospaced so it is
-                // legible and unmistakably not app copy.
-                style = CashuTheme.type.monoCaption,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = CashuTheme.spacing.comfortable),
+            FontNotice(
+                name = "Geist Mono",
+                summary = "Geist Mono sets keys, seed words and tokens. Copyright © 2023 Vercel, Inc.",
+                licence = oflGeist,
             )
         }
     }
+}
+
+@Composable
+private fun FontNotice(name: String, summary: String, licence: String) {
+    SectionHeader(name)
+    Text(
+        text = summary,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        text = licence,
+        // The licence is a legal text, not prose the reader is being
+        // invited into: set it small, quiet, and monospaced so it is
+        // legible and unmistakably not app copy.
+        style = CashuTheme.type.monoCaption,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(vertical = CashuTheme.spacing.comfortable),
+    )
 }

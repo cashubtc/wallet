@@ -63,7 +63,7 @@ class OnchainHistoryJourneyTest {
             robot.tapText("History").awaitText("Bitcoin sent").awaitText("Bitcoin received")
                 .tapDescription("Filter transactions").tapText("Completed only")
                 .awaitText("Bitcoin sent").awaitText("Bitcoin received")
-                .tapText("Bitcoin sent").awaitText("Confirmed").awaitText("Transaction ID")
+                .tapText("Bitcoin sent").awaitText("Confirmed").awaitTextScrolledTo("Transaction ID")
                 .pressSystemBack()
             runBlocking {
                 container.cdkGateway.closeWalletRepository()
@@ -74,8 +74,8 @@ class OnchainHistoryJourneyTest {
             fixture.scenario.recreate()
             robot.awaitTag(UiTestTags.HistoryScreen)
                 .awaitText("Bitcoin sent").awaitText("Bitcoin received")
-                .tapText("Bitcoin received").awaitText("Confirmed").awaitText("Address")
-                .awaitText("Transaction ID")
+                .tapText("Bitcoin received").awaitText("Confirmed").awaitTextScrolledTo("Address")
+                .awaitTextScrolledTo("Transaction ID")
         }
     }
 
@@ -132,12 +132,13 @@ class OnchainHistoryJourneyTest {
             compose.onAllNodesWithText("0 sat").assertCountEquals(0)
             robot.tapTag(UiTestTags.transactionRow(quote.id))
                 .awaitTag(UiTestTags.ReceiveLightningScreen)
-                .awaitText("Address").awaitText("Copy address")
+                .awaitTextScrolledTo("Address").awaitText("Copy address")
                 // Details lives behind ⋯ on a deposit address (one look for both sources, §8).
                 .tapDescription("More options").tapText("Details").awaitText("Quote ID")
                 .pressSystemBack().awaitTag(UiTestTags.ReceiveLightningScreen)
             compose.onAllNodesWithText("0 sat").assertCountEquals(0)
-            compose.onAllNodesWithContentDescription("Back").assertCountEquals(0)
+            // A page over History: Back in its top bar, no Close.
+            compose.onAllNodesWithContentDescription("Back").assertCountEquals(1)
             compose.onAllNodesWithContentDescription("Close").assertCountEquals(0)
             robot.pressSystemBack()
                 .assertTagDoesNotExist(UiTestTags.TransactionReceiptSheet)

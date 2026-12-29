@@ -1,0 +1,51 @@
+name: Rerun Unacquired iOS Tests
+
+on:
+  workflow_run:
+    workflows: ["iOS Tests"]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write
+  checks: read
+
+jobs:
+  rerun-unacquired:
+    # Hosted macOS runners are occasionally not acquired ("The job was not
+    # acquired by Runner of type hosted even after multiple attempts"), which
+    # abandons the job and turns the required iOS check red for infra reasons.
+    # GitHub rejects rerunning a workflow run while it is still in progress, so
+    # this runs after `iOS Tests` completes and re-dispatches failed jobs only
+    # when every failure was a runner acquisition timeout and no newer run
+    # exists for the branch. macOS arm64 capacity shortages can last longer
+    # than one retry, so allow up to three automatic reruns
+    # (`run_attempt < 4`) with a growing backoff between them.
+    name: Rerun if a hosted runner was not acquired
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    # Always check out the default branch (never untrusted PR code).
+    - uses: actions/checkout@v4
+    - name: Rerun failed jobs if runner was not acquired
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN_ID: ${{ github.event.workflow_run.id }}
+        REPO: ${{ github.repository }}
+        RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      run: |
+        if ! python3 CI/check_ios_infra_rerun.py --repo "$REPO" --run-id "$RUN_ID"; then
+          echo "Skipping automatic rerun."
+          exit 0
+        fi
+        # Give hosted macOS capacity time to recover: 5, 10, then 15 minutes.
+        sleep $((RUN_ATTEMPT * 300))
+        # Re-check after the backoff in case a newer run started meanwhile.
+        if python3 CI/check_ios_infra_rerun.py --repo "$REPO" --run-id "$RUN_ID"; then
+          gh run rerun "$RUN_ID" --failed --repo "$REPO"
+        else
+          echo "Skipping automatic rerun."
+        fi

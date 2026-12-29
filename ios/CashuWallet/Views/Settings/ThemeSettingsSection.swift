@@ -173,13 +173,23 @@ struct CurrencyPickerSheet: View {
             if !stacksUpdated { updatedText }
 
             Button(action: { Task { await priceService.fetchPrice() } }) {
-                if priceService.isFetching {
-                    ProgressView()
-                } else {
-                    Image(systemName: "arrow.clockwise")
-                        .foregroundStyle(Color.accentColor)
+                // The spinner and the glyph share one fixed box, so the
+                // "Updated" text beside it holds still while a fetch runs.
+                ZStack {
+                    if priceService.isFetching {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .foregroundStyle(Color.accentColor)
+                    }
                 }
+                .frame(width: 24, height: 24)
+                // Padding expands the hit area to 44pt; the negative padding
+                // outside the button keeps the price bar's height.
+                .padding(10)
+                .contentShape(Rectangle())
             }
+            .padding(-10)
             .disabled(priceService.isFetching)
             .accessibilityLabel("Refresh price")
         }

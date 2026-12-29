@@ -51,8 +51,18 @@ struct RestoreMintProgressRow: View {
                         .foregroundStyle(result.unspent > 0 ? .primary : .secondary)
                 }
             case .failed:
-                Button("Retry") { onRetry() }
-                    .textLinkButton()
+                // Stops taking touches as the spinner replaces it.
+                Button {
+                    onRetry()
+                } label: {
+                    // Padding expands the hit area to 44pt; the negative padding
+                    // outside the button keeps the row's height.
+                    Text("Retry")
+                        .padding(12)
+                }
+                .textLinkButton()
+                .padding(-12)
+                    .transition(AnyTransition.opacity.combined(with: .leavesInert))
             }
         }
         .padding(.horizontal, 4)

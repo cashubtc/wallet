@@ -74,7 +74,8 @@ final class AmountFormatterCachingTests: XCTestCase {
             let affix = AmountFormatter.currencyAffix(currencyCode: code)
 
             XCTAssertEqual(parts.affix, affix)
-            XCTAssertEqual(parts.value, "1,234.56")
+            // The currency decides the decimals: yen has none.
+            XCTAssertEqual(parts.value, code == "JPY" ? "1,235" : "1,234.56")
             XCTAssertEqual(
                 AmountFormatter.fiat(1_234.56, currencyCode: code),
                 formatted,

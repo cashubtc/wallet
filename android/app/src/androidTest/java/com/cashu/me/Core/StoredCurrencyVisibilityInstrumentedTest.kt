@@ -26,7 +26,8 @@ class StoredCurrencyVisibilityInstrumentedTest {
             }
             assertEquals(listOf("sat"), manager.state.value.activeMint?.units)
             assertEquals(listOf("sat", "usd"), runBlocking { manager.storedAccountUnits(FakeWalletGateway.TestMintUrl) })
-            assertTrue(device.wait(Until.hasObject(By.text("Mints")), 5_000))
+            // The first UiAutomator query after a cold launch can be slow on a loaded CI emulator.
+            assertTrue(device.wait(Until.hasObject(By.text("Mints")), 15_000))
             device.waitForIdle(5_000)
             // Derive the swipe from the displayed balance's actual bounds.
             val hero = device.wait(Until.findObject(By.descContains("500")), 5_000)

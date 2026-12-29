@@ -40,4 +40,29 @@ class FirstMintUrlDraftTest {
         assertEquals(InvalidFirstMintUrlMessage, rejected.updateInput("not a url").error)
         assertNull(rejected.updateInput("mint.example.com").error)
     }
+
+    @Test
+    fun localTestMintFollowsTheBuildPolicy() {
+        val local = "http://10.0.2.2:3342"
+
+        val release = FirstMintUrlDraft(local).stage(emptyList())
+        assertNull(release.stagedUrl)
+        assertEquals(InvalidFirstMintUrlMessage, release.draft.error)
+
+        val testBuild = FirstMintUrlDraft(local).stage(
+            existingUrls = emptyList(),
+            allowCleartextLocalTestMints = true,
+        )
+        assertEquals(local, testBuild.stagedUrl)
+    }
+
+    @Test
+    fun remoteCleartextMintStaysRejectedEvenWhenLocalTestMintsAreAllowed() {
+        val result = FirstMintUrlDraft("http://insecure.example").stage(
+            existingUrls = emptyList(),
+            allowCleartextLocalTestMints = true,
+        )
+
+        assertNull(result.stagedUrl)
+    }
 }

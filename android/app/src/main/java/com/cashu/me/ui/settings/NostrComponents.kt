@@ -47,6 +47,7 @@ import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.SelectionRow
 import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.withSlashedZero
 
 /**
@@ -94,6 +95,7 @@ internal fun NostrKeySection(
                 KeyCardCopyOption("Copy npub", npub),
                 KeyCardCopyOption("Copy public key (hex)", publicKeyHex),
             ),
+            copiedMessage = "Copied Nostr public key",
             modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
         )
     } else {
@@ -218,7 +220,7 @@ internal fun NostrRelayInputRow(
         singleLine = true,
         isError = isError,
         supportingText = errorText,
-        textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero(),
+        textStyle = MaterialTheme.typography.bodyMedium.inMono(CashuTheme.fonts).withSlashedZero(),
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,
@@ -269,7 +271,7 @@ internal fun NostrRelayRow(
         )
         Text(
             text = relay,
-            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = CashuTheme.fonts.mono).withSlashedZero(),
+            style = MaterialTheme.typography.bodyMedium.inMono(CashuTheme.fonts).withSlashedZero(),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
             maxLines = 1,

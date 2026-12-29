@@ -342,7 +342,8 @@ final class CashuPaymentRail: SendingRail {
                 amountSat: result.amount,
                 feeSat: result.feePaid,
                 explorerURL: nil,
-                payload: .ecashMelt(result)
+                payload: .ecashMelt(result),
+                meltQuoteID: melt.id
             )
             if result.settlement == .pending {
                 // The mint took it and pays out in the background (NUT-05).

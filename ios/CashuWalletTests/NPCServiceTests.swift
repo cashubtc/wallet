@@ -808,7 +808,7 @@ private struct PaymentSheetSurfaceHarness: View {
                                 .init(label: "Fees", value: "2 sat")
                             ],
                             phase: .success,
-                            successTitle: "Payment Received!",
+                            successTitle: "Payment Received",
                             onDone: {}, onRetry: {}
                         )
                     } else {

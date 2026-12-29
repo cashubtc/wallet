@@ -42,9 +42,8 @@ final class DetailNotesTests: XCTestCase {
         )
     }
 
-    func testTheNotesSitUnderOneHairlineInTheRowsRhythm() {
-        XCTAssertEqual(DetailNotes<EmptyView>.ruleTopGap, 8)
-        XCTAssertEqual(DetailNotes<EmptyView>.gap(beforeNoteAt: 0), 10)
+    func testTheNotesSitUnderTheBoxLikeASectionFooter() {
+        XCTAssertEqual(DetailNotes<EmptyView>.gap(beforeNoteAt: 0), 8)
         XCTAssertEqual(DetailNotes<EmptyView>.gap(beforeNoteAt: 1), 12)
         XCTAssertEqual(DetailNotes<EmptyView>.gap(beforeNoteAt: 2), 12)
     }

@@ -48,13 +48,38 @@ class MeltPaymentRecoveryTest {
             } catch (error: MeltPaymentRecoveryException) {
                 assertEquals(reserved, error.unresolved)
                 assertEquals(reserved, error.walletMessage.awaitsMintConfirmation)
-                assertTrue(error.walletMessage.isTerminal)
+                // Held funds leave nothing to retry; refunded funds retry on a
+                // fresh quote only, never the old one.
+                assertEquals(reserved, error.walletMessage.isTerminal)
+                assertEquals(!reserved, error.walletMessage.retryNeedsFreshQuote)
             }
         }
         try {
             resolveAmbiguousMelt("quote", "operation", { QuoteState.UNPAID }, {}, { it }, { error("database unavailable") })
             fail("A failed read is not compensation")
         } catch (error: MeltPaymentRecoveryException) { assertTrue(error.unresolved) }
+    }
+
+    @Test fun refundedPaymentReadsAsAPlainFailure() {
+        val message = MeltPaymentRecoveryException("quote", "operation", unresolved = false).walletMessage
+        assertEquals("Payment failed", message.title)
+        assertEquals("The payment didn't go through, and your funds are back in your wallet.", message.text)
+        assertEquals(com.cashu.me.Core.Wallet.WalletMessageSeverity.Error, message.severity)
+        assertFalse(message.isTerminal)
+        assertFalse(message.awaitsMintConfirmation)
+        assertTrue(message.retryNeedsFreshQuote)
+    }
+
+    @Test fun heldPaymentKeepsTheWaitingFace() {
+        val message = MeltPaymentRecoveryException("quote", "operation", unresolved = true).walletMessage
+        assertEquals("Waiting for mint", message.title)
+        assertEquals(
+            "The mint hasn't confirmed this payment yet. Your funds are held until it's paid or refunded.",
+            message.text,
+        )
+        assertEquals(com.cashu.me.Core.Wallet.WalletMessageSeverity.Caution, message.severity)
+        assertTrue(message.isTerminal)
+        assertFalse(message.retryNeedsFreshQuote)
     }
 
     @Test fun cancellationPreservesCoroutineCancellation() = runBlocking {
