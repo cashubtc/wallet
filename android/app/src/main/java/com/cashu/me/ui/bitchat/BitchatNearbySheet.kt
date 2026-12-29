@@ -179,6 +179,13 @@ fun BitchatNearbySheet(
         }
     }
 
+    NearbyRadioBackEffect {
+        if (coordinator.sendState.value.phase == BitchatSendPhase.BluetoothOff) {
+            availabilityRefreshCount++
+            if (currentTerminal == null) coordinator.startScanning()
+        }
+    }
+
     val locked = BitchatPresentation.locksDismissal(state.phase) || submitting
     val currentLockChanged by rememberUpdatedState(onDismissLockChanged)
     LaunchedEffect(locked) { currentLockChanged(locked) }

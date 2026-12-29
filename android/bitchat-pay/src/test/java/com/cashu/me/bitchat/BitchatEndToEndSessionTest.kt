@@ -763,6 +763,7 @@ class BitchatEndToEndSessionTest {
     /** Two phones on one link, a receiver broadcasting one request, a payer scanning. */
     private class TwoPhones(
         val receiverId: BitchatIdentity,
+        val receiverTransport: FakeMeshTransport,
         val senderTransport: FakeMeshTransport,
         val receiveSession: BitchatReceiveSession,
         val sendSession: BitchatSendSession,
@@ -836,7 +837,7 @@ class BitchatEndToEndSessionTest {
         sendSession.startScanning("Bob")
         receiveSession.start(requestId, creq, unit = "sat", nickname = receiverName)
         waitUntil(3_000) { sendSession.state.value.nearbyRequests.any { it.requestId == requestId } }
-        return TwoPhones(receiverId, senderTransport, receiveSession, sendSession, store, receivedTokens, requestId)
+        return TwoPhones(receiverId, receiverTransport, senderTransport, receiveSession, sendSession, store, receivedTokens, requestId)
     }
 
     /** Selects [reqId] and, when the receiver is not remembered, confirms the emojis match. */
@@ -1257,6 +1258,10 @@ class BitchatEndToEndSessionTest {
             noisePublicKeyHex = phones.receiverId.noisePublicKeyHex,
             signingPublicKeyHex = phones.receiverId.signingPublicKeyHex,
         )
+        // The withdrawal itself is lost on the way: only asking the receiver finds out.
+        phones.receiverTransport.dropOutbound = { raw ->
+            BinaryProtocol.decode(raw)?.type == MessageType.CASHU_PAYMENT_CANCEL.value
+        }
         phones.receiveSession.start("req-replacement", replacement, unit = "sat", nickname = "Alice")
 
         clockOffset.addAndGet(12_000L)
@@ -1265,6 +1270,104 @@ class BitchatEndToEndSessionTest {
         assertEquals(BitchatSendPhase.Failure, phones.sendSession.state.value.phase)
         assertEquals(PaymentReceiptReason.REQUEST_INACTIVE, phones.sendSession.state.value.rejection)
         assertTrue(phones.receivedTokens.isEmpty())
+        phones.stop()
+    }
+
+    @Test
+    fun `a payer on the pay screen is told when the receiver closes its request`() = runBlocking {
+        val phones = twoPhones()
+        selectMatchAndSettle(phones)
+
+        phones.receiveSession.stop()
+
+        waitUntil(1_000) { phones.sendSession.state.value.phase == BitchatSendPhase.Failure }
+        assertEquals(PaymentReceiptReason.REQUEST_INACTIVE, phones.sendSession.state.value.rejection)
+        assertNull(phones.sendSession.state.value.stoppedBy)
+        assertTrue(phones.sendSession.state.value.nearbyRequests.isEmpty())
+        phones.stop()
+    }
+
+    @Test
+    fun `a request withdrawn while the token is prepared names the reason once the ecash is back`() = runBlocking {
+        val phones = twoPhones()
+        selectMatchAndSettle(phones)
+
+        phones.receiveSession.stop()
+        waitUntil(1_000) { phones.sendSession.state.value.phase == BitchatSendPhase.Failure }
+        val delivery = runCatching {
+            phones.sendSession.deliverToken("cashuBo2F0_late", 21L, "sat", mintUrl = null, deferRejection = true)
+        }
+        assertTrue(delivery.isFailure)
+        phones.sendSession.finalizeRejectedDelivery(DeliveryReclaimOutcome.Reclaimed)
+
+        assertEquals(PaymentReceiptReason.REQUEST_INACTIVE, phones.sendSession.state.value.rejection)
+        assertTrue(phones.sendSession.state.value.fundsReclaimed)
+        assertTrue(phones.receivedTokens.isEmpty())
+        phones.stop()
+    }
+
+    @Test
+    fun `a receiver that closes after the ecash went out does not turn it into a failure`() = runBlocking {
+        val phones = twoPhones()
+        selectMatchAndSettle(phones)
+        phones.receiverTransport.dropOutbound = { raw ->
+            BinaryProtocol.decode(raw)?.type == MessageType.NOISE_ENCRYPTED.value
+        }
+        val delivery = launch(Dispatchers.Default) {
+            phones.sendSession.deliverToken("cashuBo2F0_sent", 21L, "sat", mintUrl = null)
+        }
+        waitUntil(2_000) { phones.receivedTokens.isNotEmpty() }
+        phones.receiveSession.stop()
+        delay(200)
+
+        assertEquals(BitchatSendPhase.WaitingReceipt, phones.sendSession.state.value.phase)
+        delivery.cancel()
+        phones.stop()
+    }
+
+    @Test
+    fun `leaving the pay screen frees the receiver at once`() = runBlocking {
+        val phones = twoPhones()
+        selectMatchAndSettle(phones)
+        waitUntil(1_000) { phones.receiveSession.state.value.phase == BitchatReceivePhase.Connected }
+
+        phones.sendSession.returnToNearbyList()
+
+        waitUntil(1_000) { phones.receiveSession.state.value.phase == BitchatReceivePhase.Broadcasting }
+        assertNull(phones.receiveSession.state.value.senderPeerId)
+        phones.stop()
+    }
+
+    @Test
+    fun `closing the sheet on the pay screen frees the receiver at once`() = runBlocking {
+        val phones = twoPhones()
+        selectMatchAndSettle(phones)
+        waitUntil(1_000) { phones.receiveSession.state.value.phase == BitchatReceivePhase.Connected }
+
+        phones.sendSession.stop()
+
+        waitUntil(1_000) { phones.receiveSession.state.value.phase == BitchatReceivePhase.Broadcasting }
+        phones.stop()
+    }
+
+    @Test
+    fun `a payer that vanished is no longer shown as connected, one that waits still is`() = runBlocking {
+        val clockOffset = AtomicLong(0L)
+        val phones = twoPhones(clockMs = { System.currentTimeMillis() + clockOffset.get() })
+        selectMatchAndSettle(phones)
+        waitUntil(1_000) { phones.receiveSession.state.value.phase == BitchatReceivePhase.Connected }
+
+        delay(BitchatBleConstants.ANNOUNCE_INTERVAL_MS + BitchatBleConstants.REQUEST_REBROADCAST_INTERVAL_MS)
+        assertEquals(BitchatReceivePhase.Connected, phones.receiveSession.state.value.phase)
+
+        phones.senderTransport.dropOutbound = { true }
+        clockOffset.addAndGet(16_000L)
+        waitUntil(5_000) { phones.receiveSession.state.value.phase == BitchatReceivePhase.Broadcasting }
+
+        // It was only out of reach: its payment is still taken.
+        phones.senderTransport.dropOutbound = null
+        assertTrue(phones.sendSession.deliverToken("cashuBo2F0_back", amount = 21L, unit = "sat", mintUrl = null))
+        assertEquals(listOf("cashuBo2F0_back"), phones.receivedTokens.toList())
         phones.stop()
     }
 

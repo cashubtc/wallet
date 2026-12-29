@@ -140,7 +140,8 @@ internal object BitchatPresentation {
         BitchatSendPhase.Failure -> when {
             state.stoppedBy != null -> BitchatCopy.Stopped
             state.fundsAlreadyClaimed -> BitchatCopy.AlreadyClaimed
-            failedBeforeOffer(state) -> BitchatCopy.CouldNotConnect
+            // A receiver that said why it is not taking the payment was reached.
+            failedBeforeOffer(state) && state.rejection == null -> BitchatCopy.CouldNotConnect
             else -> BitchatCopy.PaymentFailed
         }
         else -> BitchatCopy.Processing

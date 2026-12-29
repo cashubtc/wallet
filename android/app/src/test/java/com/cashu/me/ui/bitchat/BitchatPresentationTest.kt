@@ -265,6 +265,11 @@ class BitchatPresentationTest {
         assertEquals("Couldn't connect", BitchatPresentation.statusTitle(beforeOffer))
         assertTrue(BitchatPresentation.failedBeforeOffer(beforeOffer))
 
+        // The receiver was reached and withdrew: nothing was sent, but this is no connection problem.
+        val withdrawn = beforeOffer.copy(rejection = PaymentReceiptReason.REQUEST_INACTIVE)
+        assertEquals("Payment failed", BitchatPresentation.statusTitle(withdrawn))
+        assertTrue(BitchatPresentation.failedBeforeOffer(withdrawn))
+
         val afterOffer = beforeOffer.copy(confirmedOffer = request("a"), error = "Rejected.")
         assertEquals("Payment failed", BitchatPresentation.statusTitle(afterOffer))
         assertEquals("Rejected.", BitchatPresentation.statusDetail(afterOffer))

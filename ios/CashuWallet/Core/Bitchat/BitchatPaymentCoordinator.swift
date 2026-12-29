@@ -373,11 +373,13 @@ final class BitchatPaymentCoordinator: ObservableObject {
 
             let amountReceived: UInt64
             let transactionId: String?
+            let settledMint: String
             if route == .direct {
                 onStage(.redeeming, "Securing ecash")
                 let settled = try await walletManager.receiveNearbyDirectToken(tokenString: tokenString)
                 amountReceived = settled.amountReceived
                 transactionId = settled.transactionId
+                settledMint = sourceMint
             } else {
                 onStage(.converting, "Moving payment to your default mint")
                 let settled = try await walletManager.settleForeignNearbyToken(
@@ -386,6 +388,7 @@ final class BitchatPaymentCoordinator: ObservableObject {
                 )
                 amountReceived = settled.amountReceived
                 transactionId = settled.transactionId
+                settledMint = settled.settlementMintURL
             }
 
             guard amountReceived > 0 else {
@@ -397,7 +400,7 @@ final class BitchatPaymentCoordinator: ObservableObject {
                     requestId: ctx.request.id,
                     transactionId: txId,
                     amount: amountReceived,
-                    mintUrl: route == .direct ? sourceMint : ctx.settlementMint
+                    mintUrl: settledMint
                 )
             }
 
@@ -405,7 +408,7 @@ final class BitchatPaymentCoordinator: ObservableObject {
                 amountReceived: Int64(amountReceived),
                 unit: unit,
                 sourceMint: sourceMint,
-                settlementMint: route == .direct ? sourceMint : ctx.settlementMint,
+                settlementMint: settledMint,
                 transactionId: transactionId
             )
         } catch {

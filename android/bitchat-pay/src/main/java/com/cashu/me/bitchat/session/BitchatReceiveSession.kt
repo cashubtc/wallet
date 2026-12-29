@@ -278,6 +278,7 @@ class BitchatReceiveSession(
                     pruneIdleSessions()
                     pruneStaleSelectedSessions()
                     if (armed && !processing) {
+                        releaseQuietSender()
                         router.broadcastAnnounce()
                         delay(60)
                         broadcastActiveRequest()
@@ -574,11 +575,13 @@ class BitchatReceiveSession(
                 }
             }
             PaymentVerifyStatus.STOPPED -> {
-                if (current.phase != BitchatReceivePhase.Verifying || !fromCheckingPeer) return
-                endVerifyTracking()
+                val fromConnectedSender = current.phase == BitchatReceivePhase.Connected &&
+                    current.senderPeerId.equals(peerId, ignoreCase = true)
+                val whileChecking = current.phase == BitchatReceivePhase.Verifying && fromCheckingPeer
                 selectedSessions.remove(peerId.lowercase())
                 router.resetNoiseSession(peerId)
-                backToBroadcasting(req)
+                if (whileChecking) endVerifyTracking()
+                if (whileChecking || fromConnectedSender) backToBroadcasting(req)
             }
         }
     }
@@ -651,6 +654,23 @@ class BitchatReceiveSession(
                 (processing && mutableState.value.senderPeerId?.equals(peerKey, ignoreCase = true) == true)
             !isActivePeer && (staleRequest || hashChanged || now - selected.lastSelectAtMs > SELECTED_SESSION_TTL_MS)
         }
+    }
+
+    /**
+     * A payer's phone announces itself every [BitchatBleConstants.ANNOUNCE_INTERVAL_MS] while its
+     * Nearby sheet is open. One that went silent (app closed, out of range) is no longer shown as
+     * connected. Its SELECT is kept, so a payment it still sends in time is accepted.
+     */
+    private fun releaseQuietSender() {
+        val req = activeRequest ?: return
+        val current = mutableState.value
+        if (current.phase != BitchatReceivePhase.Connected) return
+        val peerId = current.senderPeerId ?: return
+        val lastHeardMs = maxOf(
+            router.peerInfo(peerId)?.lastSeenMs ?: 0L,
+            selectedSessions[peerId.lowercase()]?.lastSelectAtMs ?: 0L,
+        )
+        if (clockMs() - lastHeardMs > QUIET_SENDER_LIMIT_MS) backToBroadcasting(req)
     }
 
     private fun backToBroadcasting(req: ActiveRequest) {
@@ -969,6 +989,8 @@ class BitchatReceiveSession(
         const val DEFAULT_MAX_VERIFY_SESSION_AGE_MS = 15_000L
         const val DEFAULT_IDLE_UNSELECTED_SESSION_MS = 15_000L
         const val SELECTED_SESSION_TTL_MS = 120_000L
+        /** Three announcements missed, with room for a slow one. */
+        const val QUIET_SENDER_LIMIT_MS = 15_000L
     }
 
     private fun updateConnectedCount() {

@@ -58,6 +58,12 @@ final class NearbyPresentationTests: XCTestCase {
         // Without a stop the old words still apply.
         let plain = BitchatSendState(phase: .failure)
         XCTAssertEqual(NearbyPresentation.statusTitle(for: plain), NearbyCopy.couldNotConnect)
+
+        // The receiver was reached and withdrew: nothing was sent, but this is no connection problem.
+        var withdrawn = BitchatSendState(phase: .failure)
+        withdrawn.rejection = .requestInactive
+        XCTAssertEqual(NearbyPresentation.statusTitle(for: withdrawn), NearbyCopy.paymentFailed)
+        XCTAssertTrue(NearbyPresentation.failureIsCaution(withdrawn))
     }
 
     func testEmojiCheckCopy() {

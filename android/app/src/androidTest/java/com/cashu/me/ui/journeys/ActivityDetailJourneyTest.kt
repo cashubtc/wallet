@@ -137,14 +137,15 @@ class ActivityDetailJourneyTest {
             labelLayout.getLineBottom(0) <= labelLayout.size.height + 1f)
         screenshot("activity-cashu")
         compose.onNodeWithText("New Request").assertIsDisplayed().performClick()
-        compose.waitUntil(5_000) {
-            fixture.container.cashuRequestStore.request(original.id)?.encoded != original.encoded
-        }
-        val updated = checkNotNull(fixture.container.cashuRequestStore.request(original.id))
-        assertTrue(updated.encoded.startsWith("creqA"))
-        assertEquals(original.memo, updated.memo)
-        assertEquals(original.mints, updated.mints)
-        assertEquals(1, fixture.container.cashuRequestStore.state.value.requests.size)
+        // The new request has the same terms; the old one stays in History untouched.
+        val store = fixture.container.cashuRequestStore
+        compose.waitUntil(5_000) { store.state.value.requests.size == 2 }
+        val fresh = store.state.value.requests.single { it.id != original.id }
+        assertTrue(fresh.encoded.startsWith("creqA"))
+        assertEquals(original.memo, fresh.memo)
+        assertEquals(original.mints, fresh.mints)
+        assertEquals(original.encoded, store.request(original.id)?.encoded)
+        assertEquals(fresh.id, store.state.value.currentRequestId)
         // The fixture takes any amount, so its Amount row reads as the action.
         compose.onNodeWithText("Set an amount").performScrollTo().performClick()
         robot.awaitText("Done").pressSystemBack().awaitText("New Request")

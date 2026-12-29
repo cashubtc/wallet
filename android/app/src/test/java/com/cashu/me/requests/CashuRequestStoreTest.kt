@@ -201,6 +201,26 @@ class CashuRequestStoreTest {
     }
 
     @Test
+    fun aNewRequestWithTheSameTermsStartsItsOwnIntent() {
+        val store = CashuRequestStore(MemoryCashuRequestPersistence())
+        val original = store.createNew(id = "first-request", amount = 500, unit = "sat",
+            mints = listOf("https://sat.example"), memo = "Coffee", encoded = "old-code")
+        store.attachPayment(original.id, "first", 500)
+        val prior = store.request(original.id)
+
+        val fresh = store.update(id = original.id, amount = 500, unit = "sat", mints = original.mints,
+            memo = original.memo, asNew = true) { id -> "code-$id" }!!
+
+        assertTrue(fresh.id != original.id)
+        assertEquals("code-${fresh.id}", fresh.encoded)
+        assertEquals(500L, fresh.amount)
+        assertEquals("Coffee", fresh.memo)
+        assertEquals(0L, fresh.totalReceived)
+        assertEquals(prior, store.request(original.id))
+        assertEquals(fresh.id, store.state.value.currentRequestId)
+    }
+
+    @Test
     fun currencyChangeKeepsOriginalAndLatePaymentsInTheirOwnIntent() {
         for (alreadyPaid in listOf(false, true)) {
             val persistence = MemoryCashuRequestPersistence()

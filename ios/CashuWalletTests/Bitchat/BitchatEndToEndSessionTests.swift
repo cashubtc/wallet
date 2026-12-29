@@ -13,6 +13,8 @@ private final class FakeMeshTransport: MeshTransport, @unchecked Sendable {
     var dropAllSends = false
     /// Frames leave but never arrive, as when the other phone walked out of range.
     var loseAllSends = false
+    /// Frames this says yes to leave but never arrive.
+    var loseFrame: ((Data) -> Bool)?
     let frameLimit: Int
     private var _maxObservedFrameBytes = 0
 
@@ -85,7 +87,7 @@ private final class FakeMeshTransport: MeshTransport, @unchecked Sendable {
         }
         guard !targets.isEmpty else { return false }
         for (peer, remoteLinkId, rssi) in targets {
-            if loseAllSends { continue }
+            if loseAllSends || loseFrame?(data) == true { continue }
             peer.deliverInbound(data: data, linkId: remoteLinkId, rssi: rssi)
         }
         return true
@@ -105,7 +107,7 @@ private final class FakeMeshTransport: MeshTransport, @unchecked Sendable {
             return links[linkId]
         }
         guard let (peer, remoteLinkId, rssi) = target else { return false }
-        if loseAllSends { return true }
+        if loseAllSends || loseFrame?(data) == true { return true }
         peer.deliverInbound(data: data, linkId: remoteLinkId, rssi: rssi)
         return true
     }
@@ -162,6 +164,10 @@ private final class StubSettlementHandler: BitchatTokenSettlementHandler, @unche
         return result
     }
 }
+
+/// How long a test waits before it fails. The sessions announce themselves from low-priority tasks,
+/// which a busy CI machine can hold back for several seconds.
+private let waitLimitSeconds: TimeInterval = 20
 
 final class BitchatEndToEndSessionTests: XCTestCase {
 
@@ -509,6 +515,49 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         XCTAssertEqual(sendSession.currentState.phase, .success)
         XCTAssertTrue(sendSession.currentState.receiptAcknowledged)
         XCTAssertEqual(settlement.settleCallCount, 1)
+    }
+
+    private struct ConversionFailure: Error {}
+
+    private let claimedPayment = NearbyClaimedPayment(
+        amount: 20,
+        transactionId: "claim-tx",
+        fee: 1,
+        sourceMintURL: "https://source.example"
+    )
+
+    func testClaimedPaymentThatWasMovedIsReportedAtTheSettlementMint() async {
+        let moved = NearbyForeignSettlement(
+            amountReceived: 19,
+            transactionId: "target-tx",
+            feePaid: 2,
+            sourceMintURL: "https://source.example",
+            settlementMintURL: "https://target.example"
+        )
+        let settled = await claimedPayment.settled(at: "https://target.example") { onSourcePaid in
+            onSourcePaid(19)
+            return moved
+        }
+        XCTAssertEqual(settled, moved)
+    }
+
+    func testClaimedPaymentThatCouldNotBeMovedWasStillReceivedAtItsOwnMint() async {
+        let settled = await claimedPayment.settled(at: "https://target.example") { _ in
+            throw ConversionFailure()
+        }
+        XCTAssertEqual(settled.amountReceived, 20)
+        XCTAssertEqual(settled.transactionId, "claim-tx")
+        XCTAssertEqual(settled.settlementMintURL, "https://source.example")
+    }
+
+    func testClaimedPaymentNotCreditedYetWasStillReceivedAndIsOnItsWay() async {
+        let settled = await claimedPayment.settled(at: "https://target.example") { onSourcePaid in
+            onSourcePaid(18)
+            throw ConversionFailure()
+        }
+        XCTAssertEqual(settled.amountReceived, 18)
+        XCTAssertEqual(settled.transactionId, "claim-tx")
+        XCTAssertEqual(settled.settlementMintURL, "https://target.example")
     }
 
     func testReceiveTermsValidation() throws {
@@ -1048,6 +1097,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
 
     private struct NearbyPair {
         let receiverId: BitchatIdentity
+        let receiverTransport: FakeMeshTransport
         let senderTransport: FakeMeshTransport
         let settlement: StubSettlementHandler
         let store: RememberedPeerStore
@@ -1065,7 +1115,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         var receivePhases: PhaseLog<BitchatReceivePhase> { receiveLog }
 
         func discoverAndSelect() async throws {
-            let deadline = Date().addingTimeInterval(5.0)
+            let deadline = Date().addingTimeInterval(waitLimitSeconds)
             while !send.currentState.nearbyRequests.contains(where: { $0.requestId == requestId }) {
                 guard Date() < deadline else {
                     XCTFail("receiver never appeared")
@@ -1138,6 +1188,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         )
         var pair = NearbyPair(
             receiverId: receiverId,
+            receiverTransport: receiverTransport,
             senderTransport: senderTransport,
             settlement: settlement,
             store: store,
@@ -1163,7 +1214,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
             receiverName: "Barista",
             payerName: "Alice",
             handshakeTimeoutMs: 12_000,
-            handshakeRetryIntervalMs: 8_000
+            handshakeRetryIntervalMs: 30_000
         )
         defer { pair.stop() }
         try await matchAndSettle(pair)
@@ -1171,7 +1222,7 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         pair.send.returnToNearbyList()
         pair.send.selectReceiver(requestId: pair.requestId)
 
-        // waitUntil allows 5 s, less than one retry interval.
+        // waitUntil allows 20 s, less than one retry interval.
         try await waitUntil(timeoutSeconds: 2.5) { pair.send.currentState.phase == .readyToConfirm }
         let ok = try await pair.send.deliverToken(token: "cashuBagain", amount: 21, unit: "sat", mintUrl: nil)
         XCTAssertTrue(ok)
@@ -1180,12 +1231,15 @@ final class BitchatEndToEndSessionTests: XCTestCase {
 
     // MARK: - Waiting before paying
 
-    /// The wall clock plus an offset a test can move.
+    /// The wall clock plus an offset a test can move, or stop.
     private final class OffsetClock: @unchecked Sendable {
         private let lock = NSLock()
         private var offsetMs: Int64 = 0
-        func now() -> Int64 { lock.withLock { Int64(Date().timeIntervalSince1970 * 1000) + offsetMs } }
+        private var stoppedAtMs: Int64?
+        private var wallMs: Int64 { Int64(Date().timeIntervalSince1970 * 1000) + offsetMs }
+        func now() -> Int64 { lock.withLock { stoppedAtMs ?? wallMs } }
         func advance(by deltaMs: Int64) { lock.withLock { offsetMs += deltaMs } }
+        func stop() { lock.withLock { stoppedAtMs = wallMs } }
     }
 
     private func matchAndSettle(_ pair: NearbyPair) async throws {
@@ -1268,6 +1322,8 @@ final class BitchatEndToEndSessionTests: XCTestCase {
             noisePublicKeyHex: pair.receiverId.noisePublicKeyHex,
             signingPublicKeyHex: pair.receiverId.signingPublicKeyHex
         )
+        // The withdrawal itself is lost on the way: only asking the receiver finds out.
+        pair.receiverTransport.loseFrame = { Self.type(of: $0) == .cashuPaymentCancel }
         XCTAssertTrue(pair.receive.start(requestId: "req-new", encodedRequest: replacement, unit: "sat", nickname: "Barista"))
 
         clock.advance(by: 12_000)
@@ -1279,8 +1335,113 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         XCTAssertEqual(pair.settlement.settleCallCount, 0)
     }
 
+    private static func type(of frame: Data) -> BitchatMessageType? {
+        BitchatBinaryProtocol.decode(frame).flatMap { BitchatMessageType(rawValue: $0.type) }
+    }
+
+    func testPayerOnThePayScreenIsToldWhenTheReceiverClosesItsRequest() async throws {
+        let pair = makePair(requestId: "req-closed", receiverName: "Barista", payerName: "Alice")
+        defer { pair.stop() }
+        try await matchAndSettle(pair)
+
+        pair.receive.stop()
+
+        try await waitUntil(timeoutSeconds: 1) { pair.send.currentState.phase == .failure }
+        XCTAssertEqual(pair.send.currentState.rejection, .requestInactive)
+        XCTAssertNil(pair.send.currentState.verificationStop)
+        XCTAssertTrue(pair.send.currentState.nearbyRequests.isEmpty)
+    }
+
+    func testRequestWithdrawnWhileTheTokenIsPreparedNamesTheReasonOnceTheEcashIsBack() async throws {
+        let pair = makePair(requestId: "req-late", receiverName: "Barista", payerName: "Alice")
+        defer { pair.stop() }
+        try await matchAndSettle(pair)
+
+        pair.receive.stop()
+        try await waitUntil(timeoutSeconds: 1) { pair.send.currentState.phase == .failure }
+        do {
+            _ = try await pair.send.deliverToken(
+                token: "cashuBlate", amount: 21, unit: "sat", mintUrl: nil, deferRejection: true
+            )
+            XCTFail("a withdrawn request must not be paid")
+        } catch {}
+        pair.send.finalizeRejectedDelivery(outcome: .reclaimed)
+
+        XCTAssertEqual(pair.send.currentState.rejection, .requestInactive)
+        XCTAssertTrue(pair.send.currentState.fundsReclaimed)
+        XCTAssertEqual(pair.settlement.settleCallCount, 0)
+    }
+
+    func testReceiverThatClosesAfterTheEcashWentOutDoesNotTurnItIntoAFailure() async throws {
+        let pair = makePair(requestId: "req-sent", receiverName: "Barista", payerName: "Alice")
+        defer { pair.stop() }
+        try await matchAndSettle(pair)
+        pair.receiverTransport.loseFrame = { Self.type(of: $0) == .noiseEncrypted }
+        let delivery = Task {
+            try await pair.send.deliverToken(token: "cashuBsent", amount: 21, unit: "sat", mintUrl: nil)
+        }
+        try await waitUntil(timeoutSeconds: 2) { pair.settlement.settleCallCount == 1 }
+        pair.receive.stop()
+        try await Task.sleep(nanoseconds: 200_000_000)
+
+        XCTAssertEqual(pair.send.currentState.phase, .waitingReceipt)
+        delivery.cancel()
+    }
+
+    func testLeavingThePayScreenFreesTheReceiverAtOnce() async throws {
+        let clock = OffsetClock()
+        let pair = makePair(requestId: "req-leave", receiverName: "Barista", payerName: "Alice", clockMs: { clock.now() })
+        defer { pair.stop() }
+        try await matchAndSettle(pair)
+        try await waitUntil(timeoutSeconds: 1) { pair.receive.currentState.phase == .connected }
+
+        // The release of a silent payer runs on this clock, so only being told can free the receiver.
+        clock.stop()
+        pair.send.returnToNearbyList()
+
+        try await waitUntil(timeoutSeconds: 1) { pair.receive.currentState.phase == .broadcasting }
+        XCTAssertNil(pair.receive.currentState.senderPeerId)
+    }
+
+    func testClosingTheSheetOnThePayScreenFreesTheReceiverAtOnce() async throws {
+        let clock = OffsetClock()
+        let pair = makePair(requestId: "req-shut", receiverName: "Barista", payerName: "Alice", clockMs: { clock.now() })
+        defer { pair.stop() }
+        try await matchAndSettle(pair)
+        try await waitUntil(timeoutSeconds: 1) { pair.receive.currentState.phase == .connected }
+
+        // The release of a silent payer runs on this clock, so only being told can free the receiver.
+        clock.stop()
+        pair.send.stop()
+
+        try await waitUntil(timeoutSeconds: 1) { pair.receive.currentState.phase == .broadcasting }
+    }
+
+    func testPayerThatVanishedIsNoLongerShownAsConnectedAndOneThatWaitsStillIs() async throws {
+        let clock = OffsetClock()
+        let pair = makePair(requestId: "req-vanish", receiverName: "Barista", payerName: "Alice", clockMs: { clock.now() })
+        defer { pair.stop() }
+        try await matchAndSettle(pair)
+        try await waitUntil(timeoutSeconds: 1) { pair.receive.currentState.phase == .connected }
+
+        try await Task.sleep(nanoseconds: UInt64(
+            BitchatBleConstants.announceIntervalMs + BitchatBleConstants.requestRebroadcastIntervalMs
+        ) * 1_000_000)
+        XCTAssertEqual(pair.receive.currentState.phase, .connected)
+
+        pair.senderTransport.loseAllSends = true
+        clock.advance(by: 16_000)
+        try await waitUntil(timeoutSeconds: 5) { pair.receive.currentState.phase == .broadcasting }
+
+        // It was only out of reach: its payment is still taken.
+        pair.senderTransport.loseAllSends = false
+        let ok = try await pair.send.deliverToken(token: "cashuBback", amount: 21, unit: "sat", mintUrl: nil)
+        XCTAssertTrue(ok)
+        XCTAssertEqual(pair.settlement.settleCallCount, 1)
+    }
+
     private func waitUntil(timeoutSeconds: TimeInterval, condition: @escaping () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(max(timeoutSeconds, 5.0))
+        let deadline = Date().addingTimeInterval(max(timeoutSeconds, waitLimitSeconds))
         while !condition() {
             if Date() >= deadline {
                 XCTFail("Timed out waiting for condition")

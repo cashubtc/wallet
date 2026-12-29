@@ -90,6 +90,11 @@ fun BitchatReceiveLifecycle(
     request: CashuRequest,
     settlementMintUrl: String?,
 ) {
+    NearbyRadioBackEffect {
+        if (coordinator.receiveState.value.phase == BitchatReceivePhase.BluetoothOff) {
+            coordinator.activateReceive(request, settlementMintUrl)
+        }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(
         lifecycle,
@@ -141,7 +146,8 @@ internal class NearbyReceiveActions(
 /**
  * Nearby's actions on a Cashu Request: Edit opens the name sheet (hosted
  * here while it is open), Allow asks for the Bluetooth permissions and calls
- * [onPermissionGranted] with the answer, and Bluetooth off opens its settings.
+ * [onPermissionGranted] with the answer (once Android no longer asks, it opens
+ * the app's settings), and Bluetooth off opens its settings.
  */
 @Composable
 internal fun rememberNearbyReceiveActions(
@@ -179,7 +185,7 @@ internal fun rememberNearbyReceiveActions(
                 nameOpen = true
             },
             onEnableBluetooth = {
-                if (permissionDenied && !BitchatPermissions.hasAllPermissions(context)) {
+                if (permissionDenied && !BitchatPermissions.canAskAgain(context)) {
                     runCatching {
                         context.startActivity(
                             Intent(

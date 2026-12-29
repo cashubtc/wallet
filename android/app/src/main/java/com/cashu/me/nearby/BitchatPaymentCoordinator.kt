@@ -379,27 +379,27 @@ class BitchatPaymentCoordinator(
             // Complete mint redemption + request attachment non-cancellably so a transient
             // lifecycle pause/dialog never strands redeemed proofs without a receipt.
             withContext(NonCancellable) {
-                val (amountReceived, transactionId) = if (route == NfcSettlementRoute.Direct) {
+                val (amountReceived, transactionId, settledMint) = if (route == NfcSettlementRoute.Direct) {
                     onStage(BitchatReceivePhase.Redeeming, "Securing ecash")
                     walletManager.receiveNfcCashuRequestPayment(
                         tokenString = tokenString,
                         processedId = fingerprint,
-                    ).let { it.amountReceived to it.transactionId }
+                    ).let { Triple(it.amountReceived, it.transactionId, sourceMint) }
                 } else {
                     onStage(BitchatReceivePhase.Converting, "Moving payment to your default mint")
                     walletManager.settleForeignNfcToken(
                         tokenString = tokenString,
                         settlementMintUrl = ctx.settlementMint,
                         processedId = fingerprint,
-                    ).let { it.amountReceived to it.transactionId }
+                    ).let { Triple(it.amountReceived, it.transactionId, it.settlementMintUrl) }
                 }
                 require(amountReceived > 0L) { "The payment was not credited." }
-                requestStore.attachPayment(ctx.request.id, transactionId, amountReceived)
+                requestStore.attachPayment(ctx.request.id, transactionId, amountReceived, settledMint)
                 TokenSettlementResult.Accepted(
                     amountReceived = amountReceived,
                     unit = unit,
                     sourceMint = sourceMint,
-                    settlementMint = ctx.settlementMint,
+                    settlementMint = settledMint,
                     transactionId = transactionId,
                 )
             }
