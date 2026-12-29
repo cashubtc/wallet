@@ -36,9 +36,11 @@ object TokenParser {
     fun tokenInfo(from: String): TokenInfo? {
         val token = extractToken(from) ?: return null
         val decoded = runCatching { CdkToken.decode(token) }.getOrNull() ?: return null
+        val amount = runCatching { decoded.value().value }.getOrNull() ?: return null
+        if (amount == 0uL || amount > Long.MAX_VALUE.toULong()) return null
         val proofs = runCatching { decoded.proofsSimple() }.getOrDefault(emptyList())
         return TokenInfo(
-            amount = runCatching { decoded.value().value.toLong() }.getOrDefault(0),
+            amount = amount.toLong(),
             mint = runCatching { decoded.mintUrl().url }.getOrDefault("Unknown mint"),
             unit = decoded.unit()?.toDomainUnit() ?: "sat",
             memo = decoded.memo(),
