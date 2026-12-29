@@ -218,12 +218,12 @@ class NfcReceiveCoordinator(
             grossAmount = grossAmount,
             settlementMint = session.settlementMint,
         )
-        val (amountReceived, transactionId) = if (route == NfcSettlementRoute.Direct) {
+        val (amountReceived, transactionId, settledMint) = if (route == NfcSettlementRoute.Direct) {
             mutableState.value = NfcReceiveState(NfcReceivePhase.Redeeming, "Securing ecash", sourceMint = sourceMint)
             walletManager.receiveNfcCashuRequestPayment(
                 tokenString = tokenString,
                 processedId = fingerprint,
-            ).let { it.amountReceived to it.transactionId }
+            ).let { Triple(it.amountReceived, it.transactionId, sourceMint) }
         } else {
             mutableState.value = NfcReceiveState(
                 NfcReceivePhase.Converting,
@@ -232,16 +232,16 @@ class NfcReceiveCoordinator(
                 settlementMint = session.settlementMint,
             )
             walletManager.settleForeignNfcToken(tokenString, session.settlementMint, fingerprint)
-                .let { it.amountReceived to it.transactionId }
+                .let { Triple(it.amountReceived, it.transactionId, it.settlementMintUrl) }
         }
         require(amountReceived > 0) { "The payment was not credited." }
-        requestStore.attachPayment(session.request.id, transactionId, amountReceived)
+        requestStore.attachPayment(session.request.id, transactionId, amountReceived, settledMint)
         mutableState.value = NfcReceiveState(
             phase = NfcReceivePhase.Success,
             message = "Payment received",
             amount = amountReceived,
             sourceMint = sourceMint,
-            settlementMint = session.settlementMint,
+            settlementMint = settledMint,
         )
     }
 
