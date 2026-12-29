@@ -186,11 +186,13 @@ fun CashuRequestDetailScreen(
     BackHandler(enabled = transferActive) {}
 
     // Edits share an identity within one currency. A unit change preserves the
-    // old intent and displays the new one, including after a mint changes unit.
+    // old intent and displays the new one, including after a mint changes unit,
+    // and so does New Request.
     fun regenerate(
         nextAmount: Long? = request?.amount,
         nextMints: List<String> = request?.mints.orEmpty(),
         nextUnit: String? = null,
+        asNew: Boolean = false,
     ) {
         if (nfcReceiveCoordinator.state.value.phase.isNfcTransferActive()) return
         if (bitchatPaymentCoordinator.receiveState.value.phase.isBitchatTransferActive()) return
@@ -213,6 +215,7 @@ fun CashuRequestDetailScreen(
                 unit = resolvedUnit,
                 mints = nextMints,
                 memo = req.memo,
+                asNew = asNew,
             ) { id ->
                 PaymentRequestBuilder.build(
                     id = id,
@@ -432,7 +435,7 @@ fun CashuRequestDetailScreen(
                                 onCopy = {
                                     copyAction.copy(request.encoded, "Copied Cashu request", label = "Cashu request")
                                 },
-                                onNewRequest = { regenerate() },
+                                onNewRequest = { regenerate(asNew = true) },
                             ),
                             animate = entranceSettled,
                             modifier = Modifier.padding(padding),

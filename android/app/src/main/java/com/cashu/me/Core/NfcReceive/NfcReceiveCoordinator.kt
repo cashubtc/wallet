@@ -1,6 +1,7 @@
 package com.cashu.me.Core.NfcReceive
 
 import com.cashu.me.Core.toDomainUnit
+import com.cashu.me.Core.Nut18PaymentPayload
 import com.cashu.me.Core.TokenParser
 
 import android.content.Context
@@ -187,7 +188,7 @@ class NfcReceiveCoordinator(
             var fingerprint: String? = null
             try {
                 val token = when (payload) {
-                    is NfcNdefPayload.Text -> extractToken(payload.value)
+                    is NfcNdefPayload.Text -> nfcPaymentToken(payload.value, snapshot.request.id)
                     is NfcNdefPayload.CashuBinary -> CdkToken.fromRawBytes(payload.bytes).encode()
                 } ?: error("No valid Cashu token was received.")
                 fingerprint = tokenFingerprint(token)
@@ -218,12 +219,12 @@ class NfcReceiveCoordinator(
             grossAmount = grossAmount,
             settlementMint = session.settlementMint,
         )
-        val (amountReceived, transactionId) = if (route == NfcSettlementRoute.Direct) {
+        val (amountReceived, transactionId, settledMint) = if (route == NfcSettlementRoute.Direct) {
             mutableState.value = NfcReceiveState(NfcReceivePhase.Redeeming, "Securing ecash", sourceMint = sourceMint)
             walletManager.receiveNfcCashuRequestPayment(
                 tokenString = tokenString,
                 processedId = fingerprint,
-            ).let { it.amountReceived to it.transactionId }
+            ).let { Triple(it.amountReceived, it.transactionId, sourceMint) }
         } else {
             mutableState.value = NfcReceiveState(
                 NfcReceivePhase.Converting,
@@ -232,27 +233,17 @@ class NfcReceiveCoordinator(
                 settlementMint = session.settlementMint,
             )
             walletManager.settleForeignNfcToken(tokenString, session.settlementMint, fingerprint)
-                .let { it.amountReceived to it.transactionId }
+                .let { Triple(it.amountReceived, it.transactionId, it.settlementMintUrl) }
         }
         require(amountReceived > 0) { "The payment was not credited." }
-        requestStore.attachPayment(session.request.id, transactionId, amountReceived)
+        requestStore.attachPayment(session.request.id, transactionId, amountReceived, settledMint)
         mutableState.value = NfcReceiveState(
             phase = NfcReceivePhase.Success,
             message = "Payment received",
             amount = amountReceived,
             sourceMint = sourceMint,
-            settlementMint = session.settlementMint,
+            settlementMint = settledMint,
         )
-    }
-
-    private fun extractToken(value: String): String? {
-        val start = listOf("cashuA", "cashuB", "crawB")
-            .map(value::indexOf)
-            .filter { it >= 0 }
-            .minOrNull() ?: return null
-        val candidate = value.substring(start).takeWhile { it.isLetterOrDigit() || it == '-' || it == '_' || it == '=' }
-        // Numo also carries raw crawB tokens, which ordinary wallet input does not accept.
-        return TokenParser.extractToken(candidate) ?: candidate.takeIf { it.startsWith("crawB") }
     }
 
     private fun tokenFingerprint(token: String): String = "nfc:" + MessageDigest.getInstance("SHA-256")
@@ -260,4 +251,18 @@ class NfcReceiveCoordinator(
         .take(16)
         .joinToString("") { "%02x".format(it) }
 
+}
+
+internal fun nfcPaymentToken(value: String, requestId: String): String? {
+    val text = value.trim()
+    if (text.startsWith("{")) {
+        val payload = runCatching { Nut18PaymentPayload.decode(text) }.getOrNull() ?: return null
+        return payload.token.takeIf { payload.requestId == null || payload.requestId == requestId }
+    }
+
+    // Deprecated NFC fallback. Remove once payers stop sending bare tokens and token links.
+    TokenParser.extractToken(text)?.let { return it }
+    if (text.startsWith("crawB")) return text
+    if (!text.startsWith("https://") && !text.startsWith("http://")) return null
+    return Regex("""[?#&]token=((?:cashu[AB]|crawB)[A-Za-z0-9_=-]+)""").find(text)?.groupValues?.get(1)
 }

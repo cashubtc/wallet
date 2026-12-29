@@ -77,7 +77,8 @@ class CashuRequestStore(
 
     /**
      * Keep amount/mint edits in place within one currency. A currency change
-     * starts a separate intent so payments to old codes retain their unit.
+     * starts a separate intent so payments to old codes retain their unit, and so
+     * does [asNew]: the old request stays in History with what it was paid.
      * Encoding must succeed before either intent is persisted.
      */
     fun update(
@@ -86,10 +87,11 @@ class CashuRequestStore(
         unit: String,
         mints: List<String>,
         memo: String?,
+        asNew: Boolean = false,
         encoded: (String) -> String,
     ): CashuRequest? {
         val existing = request(id) ?: return null
-        if (!existing.unit.equals(unit, ignoreCase = true)) {
+        if (asNew || !existing.unit.equals(unit, ignoreCase = true)) {
             val newId = CashuRequest.newId()
             val newEncoded = encoded(newId)
             return createNew(id = newId, amount = amount, unit = unit, mints = mints, memo = memo, encoded = newEncoded)

@@ -1,0 +1,29 @@
+name: NearbyDriver
+options:
+  bundleIdPrefix: com.cashu.me
+  deploymentTarget: { iOS: "17.0" }
+settings:
+  base:
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ${NEARBY_IOS_TEAM}
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    PRODUCT_NAME: "$(TARGET_NAME)"
+    SDKROOT: iphoneos
+    TARGETED_DEVICE_FAMILY: "1"
+    ONLY_ACTIVE_ARCH: YES
+    SWIFT_OPTIMIZATION_LEVEL: "-Onone"
+    CODE_SIGN_IDENTITY: "Apple Development"
+    LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @loader_path/Frameworks"
+targets:
+  NearbyDriver:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Driver.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.cashu.me.uitests
+schemes:
+  NearbyDriver:
+    build: { targets: { NearbyDriver: [test] } }
+    test: { targets: [NearbyDriver] }

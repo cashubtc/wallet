@@ -260,7 +260,10 @@ enum NearbyPresentation {
         case .failure:
             if state.verificationStop != nil { return NearbyCopy.stopped }
             if state.fundsAlreadyClaimed { return NearbyCopy.alreadyClaimed }
-            return failedBeforeOffer(state) ? NearbyCopy.couldNotConnect : NearbyCopy.paymentFailed
+            // A receiver that said why it is not taking the payment was reached.
+            return failedBeforeOffer(state) && state.rejection == nil
+                ? NearbyCopy.couldNotConnect
+                : NearbyCopy.paymentFailed
         default:
             return NearbyCopy.processing
         }

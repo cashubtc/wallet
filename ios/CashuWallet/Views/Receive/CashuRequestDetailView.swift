@@ -424,7 +424,7 @@ struct CashuRequestDetailView: View {
                 // "New Request" rotates a fresh NUT-18 request; it's meaningless
                 // for a quote-backed reusable offer (the offer is the artifact).
                 if request.rail == .ecash {
-                    Button(action: { regenerate() }) {
+                    Button(action: { regenerate(asNew: true) }) {
                         Text("New Request")
                     }
                     .flatSheetSecondaryButton()
@@ -474,8 +474,14 @@ struct CashuRequestDetailView: View {
     }
 
     /// Amount/mint edits reuse the intent within one currency. Changing unit
-    /// starts a new request while preserving the old code and its payments.
-    private func regenerate(amount: UInt64?? = nil, unit: String? = nil, mints: [String]? = nil) {
+    /// starts a new request while preserving the old code and its payments, and
+    /// so does `asNew` (New Request).
+    private func regenerate(
+        amount: UInt64?? = nil,
+        unit: String? = nil,
+        mints: [String]? = nil,
+        asNew: Bool = false
+    ) {
         guard !nearbyTransferActive else { return }
         HapticFeedback.selection()
         guard let existing = request else { return }
@@ -504,7 +510,7 @@ struct CashuRequestDetailView: View {
         }
         do {
             let updated = try store.update(
-                id: existing.id, amount: nextAmount, unit: nextUnit, mints: nextMints
+                id: existing.id, amount: nextAmount, unit: nextUnit, mints: nextMints, asNew: asNew
             ) { id in
                 try PaymentRequestBuilder.build(
                     id: id,

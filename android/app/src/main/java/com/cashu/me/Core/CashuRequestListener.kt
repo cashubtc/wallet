@@ -1,7 +1,6 @@
 package com.cashu.me.Core
 
 import org.cashudevkit.NostrInboxEvent
-import java.util.Base64
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -13,15 +12,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Models.PendingReceiveToken
 import com.cashu.me.Models.TokenInfo
@@ -206,7 +196,7 @@ class CashuRequestListener(
         eventId: String,
         generation: Long,
     ): ClaimOutcome {
-        val payload = runCatching { paymentPayloadToToken(rumorContent) }
+        val payload = runCatching { Nut18PaymentPayload.decode(rumorContent) }
             .onFailure { AppLogger.wallet.debug("CashuRequestListener: malformed PaymentRequestPayload") }
             .getOrNull() ?: return ClaimOutcome.Unclaimable
         val info = TokenInfo.parse(payload.token) ?: return ClaimOutcome.Unclaimable
@@ -250,7 +240,7 @@ class CashuRequestListener(
     }
 
     private suspend fun holdForApproval(
-        payload: PaymentPayloadToken,
+        payload: Nut18PaymentPayload,
         info: TokenInfo,
         eventId: String,
         generation: Long,
@@ -352,11 +342,6 @@ class CashuRequestListener(
         scope.launch { claimEligibleHeldPayments() }
     }
 
-    data class PaymentPayloadToken(
-        val token: String,
-        val requestId: String?,
-    )
-
     internal enum class ClaimOutcome {
         Claimed,
         Unclaimable,
@@ -367,7 +352,6 @@ class CashuRequestListener(
     companion object {
         internal const val MaxHeldPayments = 50
         internal const val LookbackWindowSeconds = 7 * 24 * 60 * 60L
-        private val payloadJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
         internal fun shouldAutoClaim(autoClaimEnabled: Boolean, mintKnown: Boolean): Boolean =
             autoClaimEnabled && mintKnown
@@ -383,42 +367,6 @@ class CashuRequestListener(
 
         internal fun lookbackSince(nowEpochSeconds: Long): Long =
             nowEpochSeconds - LookbackWindowSeconds
-
-        fun paymentPayloadToToken(content: String): PaymentPayloadToken {
-            val fields = payloadJson.parseToJsonElement(content).jsonObject
-            val mintUrl = fields["mint"]?.jsonPrimitive?.contentOrNull
-                ?: throw IllegalArgumentException("Payment payload mint missing.")
-            val proofs = fields["proofs"]?.jsonArray
-                ?: throw IllegalArgumentException("Payment payload proofs missing.")
-            val unit = fields["unit"]?.jsonPrimitive?.contentOrNull ?: "sat"
-            val memo = fields["memo"]?.jsonPrimitive?.contentOrNull
-            val token = JsonObject(
-                buildMap {
-                    put(
-                        "token",
-                        JsonArray(
-                            listOf(
-                                JsonObject(
-                                    mapOf(
-                                        "mint" to JsonPrimitive(mintUrl),
-                                        "proofs" to proofs,
-                                    ),
-                                ),
-                            ),
-                        ),
-                    )
-                    put("unit", JsonPrimitive(unit))
-                    if (!memo.isNullOrBlank()) put("memo", JsonPrimitive(memo))
-                },
-            )
-            val encoded = Base64.getUrlEncoder()
-                .withoutPadding()
-                .encodeToString(payloadJson.encodeToString(token).toByteArray(Charsets.UTF_8))
-            return PaymentPayloadToken(
-                token = "cashuA$encoded",
-                requestId = fields["id"]?.jsonPrimitive?.contentOrNull,
-            )
-        }
     }
 }
 

@@ -1647,15 +1647,16 @@ mint still wanted more, so the sheet now says "Pending" until the ecash lands.
 - **Editable inspector rows** (Mint, Amount): see `row-inspector-editable`
   in the YAML frontmatter. Tap opens the appropriate `.medium`-detent
   sub-sheet. Selecting a value calls back into the parent which regenerates
-  the request — the QR rotates, the new request gets a new id, and the
-  `CashuRequestStore` archives the prior one.
+  the request: the QR changes. Mint and Amount edits keep the request's id and
+  its payments; a new Unit starts a new request, and the prior one stays in
+  History.
 - **Read-only rows** (Unit): same row shape, no pencil glyph, no
   tap target.
 - **Row dividers**: the grouped box's own hairline between rows (The
   Grouped-Rows Rule, §5), not `CanvasDivider()`.
 - **Actions**: two siblings via `glassButton()` — "Copy" (stays visually stable
-  and raises the shared confirmation toast) and "New Request" (regenerates,
-  rotating the QR). Order matters: the existing request lives on the left
+  and raises the shared confirmation toast) and "New Request" (the same terms
+  under a new id, with nothing received yet; the prior one stays in History). Order matters: the existing request lives on the left
   because it is the thing you'd usually share; the destructive-ish rotate
   lives on the right.
 

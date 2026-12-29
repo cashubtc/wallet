@@ -143,18 +143,20 @@ class CashuRequestStore: ObservableObject {
 
     /// Amount and mint edits keep the NUT-18 identity within one currency.
     /// Changing currency creates a separate intent so old copies and their
-    /// payments keep their original denomination. Encode before mutating state.
+    /// payments keep their original denomination, and so does `asNew`: the old
+    /// request stays in History with what it was paid. Encode before mutating state.
     @discardableResult
     func update(
         id: String,
         amount: UInt64?,
         unit: String,
         mints: [String],
+        asNew: Bool = false,
         encoded encode: (String) throws -> String
     ) rethrows -> CashuRequest? {
         guard let index = requests.firstIndex(where: { $0.id == id }) else { return nil }
         let old = requests[index]
-        if old.unit.caseInsensitiveCompare(unit) != .orderedSame {
+        if asNew || old.unit.caseInsensitiveCompare(unit) != .orderedSame {
             let newId = CashuRequest.newId()
             let encoded = try encode(newId)
             return createNew(id: newId, amount: amount, unit: unit, mints: mints, memo: old.memo, encoded: encoded)

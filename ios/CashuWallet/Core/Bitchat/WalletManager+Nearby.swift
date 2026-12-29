@@ -7,12 +7,45 @@ struct NearbyDirectSettlement: Sendable {
     let mintURL: String?
 }
 
-struct NearbyForeignSettlement: Sendable {
+struct NearbyForeignSettlement: Sendable, Equatable {
     let amountReceived: UInt64
     let transactionId: String
     let feePaid: UInt64
     let sourceMintURL: String
     let settlementMintURL: String
+}
+
+/// A foreign-mint payment whose ecash this wallet has already claimed at its own mint.
+struct NearbyClaimedPayment: Sendable, Equatable {
+    let amount: UInt64
+    let transactionId: String
+    let fee: UInt64
+    let sourceMintURL: String
+
+    /// Moves a claimed payment to the settlement mint with `convert`, which calls its argument with
+    /// the amount on its way once the source mint has paid.
+    ///
+    /// Claiming is the payment: from then on the payer cannot take the ecash back, so a conversion
+    /// that fails changes where the money is, never whether it was received. Reporting it as failed
+    /// would ask the payer to pay twice.
+    func settled(
+        at settlementMintURL: String,
+        convert: (_ onSourcePaid: (UInt64) -> Void) async throws -> NearbyForeignSettlement
+    ) async -> NearbyForeignSettlement {
+        var amountOnItsWay: UInt64?
+        do {
+            return try await convert { amountOnItsWay = $0 }
+        } catch {
+            AppLogger.wallet.error("Claimed payment was not moved to the settlement mint: \(String(describing: error))")
+            return NearbyForeignSettlement(
+                amountReceived: amountOnItsWay ?? amount,
+                transactionId: transactionId,
+                feePaid: fee,
+                sourceMintURL: sourceMintURL,
+                settlementMintURL: amountOnItsWay == nil ? sourceMintURL : settlementMintURL
+            )
+        }
+    }
 }
 
 enum NearbyForeignSettlementError: Error, LocalizedError {
@@ -34,7 +67,7 @@ enum NearbyForeignSettlementError: Error, LocalizedError {
         case .tooSmallToConvert:
             return "Payment is too small after conversion fees."
         case .feeExceedsLimit:
-            return "Foreign mint fee exceeds the 5% safety limit. Received funds remain at the source mint."
+            return "Foreign mint fee exceeds the 5% safety limit."
         case .requiresMoreThanReceived:
             return "Foreign mint requires more ecash than was received."
         case .foreignDidNotSettle:
@@ -110,50 +143,98 @@ extension WalletManager {
                 preimages: [],
                 metadata: [:]
             )
+            let earlierClaims = Set(
+                try await sourceWallet.listTransactions(direction: .incoming).map { $0.id.hex }
+            )
             let received = try await sourceWallet.receive(token: token, options: receiveOptions).value
-            let receiveFee = gross >= received ? (gross - received) : 0
-
-            let existingTxIds = Set(
-                try await targetWallet.listTransactions(direction: .incoming).map { $0.id.hex }
+            let claimed = NearbyClaimedPayment(
+                amount: received,
+                transactionId: (try? await sourceWallet.listTransactions(direction: .incoming))?
+                    .first { !earlierClaims.contains($0.id.hex) }?.id.hex
+                    // Only the record is missing: the ecash is here all the same.
+                    ?? "claim-\(UUID().uuidString)",
+                fee: gross >= received ? (gross - received) : 0,
+                sourceMintURL: sourceMint
             )
-            let maximumFee = max(UInt64(ceil(Double(gross) * 0.05)), 1)
-            guard gross > maximumFee else {
-                throw NearbyForeignSettlementError.tooSmallToConvert
+            return await claimed.settled(at: targetMint) { onSourcePaid in
+                try await Self.convert(
+                    claimed,
+                    gross: gross,
+                    from: sourceWallet,
+                    to: targetWallet,
+                    targetMint: targetMint,
+                    database: database,
+                    onSourcePaid: onSourcePaid
+                )
             }
-            let estimateAmount = gross - maximumFee
+        }
 
-            let estimateQuote = try await targetWallet.mintQuote(
-                paymentMethod: .bolt11,
-                amount: Amount(value: estimateAmount),
-                description: nil,
-                extra: nil
-            )
-            let estimateMelt = try await sourceWallet.meltQuote(
+        await refreshBalance()
+        await loadTransactions(includeRemoteObservations: false)
+        SentryService.breadcrumb("Nearby foreign token settled", category: "wallet.token")
+        return result
+    }
+
+    private static func convert(
+        _ claimed: NearbyClaimedPayment,
+        gross: UInt64,
+        from sourceWallet: Wallet,
+        to targetWallet: Wallet,
+        targetMint: String,
+        database: WalletSqliteDatabase,
+        onSourcePaid: (UInt64) -> Void
+    ) async throws -> NearbyForeignSettlement {
+        let received = claimed.amount
+        let receiveFee = claimed.fee
+        let existingTxIds = Set(
+            try await targetWallet.listTransactions(direction: .incoming).map { $0.id.hex }
+        )
+        let maximumFee = max(UInt64(ceil(Double(gross) * 0.05)), 1)
+        guard gross > maximumFee else {
+            throw NearbyForeignSettlementError.tooSmallToConvert
+        }
+        let estimateAmount = gross - maximumFee
+
+        let estimateQuote = try await targetWallet.mintQuote(
+            paymentMethod: .bolt11,
+            amount: Amount(value: estimateAmount),
+            description: nil,
+            extra: nil
+        )
+        let estimateMelt: MeltQuote
+        do {
+            estimateMelt = try await sourceWallet.meltQuote(
                 method: .bolt11,
                 request: estimateQuote.request,
                 options: nil,
                 extra: nil
             )
-            let reserve = estimateMelt.feeReserve.value
+        } catch {
             try? await database.removeMintQuote(quoteId: estimateQuote.id)
-            let (totalEstimateFee, estimateOverflow) = receiveFee.addingReportingOverflow(reserve)
-            guard !estimateOverflow && totalEstimateFee <= maximumFee else {
-                throw NearbyForeignSettlementError.feeExceedsLimit
-            }
+            throw error
+        }
+        let reserve = estimateMelt.feeReserve.value
+        try? await database.removeMintQuote(quoteId: estimateQuote.id)
+        let (totalEstimateFee, estimateOverflow) = receiveFee.addingReportingOverflow(reserve)
+        guard !estimateOverflow && totalEstimateFee <= maximumFee else {
+            throw NearbyForeignSettlementError.feeExceedsLimit
+        }
 
-            let minimumOverhead = max(UInt64(ceil(Double(gross) * 0.005)), 1)
-            let (requiredHeadroom, headroomOverflow) = reserve.addingReportingOverflow(minimumOverhead)
-            guard !headroomOverflow && received > requiredHeadroom else {
-                throw NearbyForeignSettlementError.tooSmallToConvert
-            }
-            let targetAmount = received - requiredHeadroom
+        let minimumOverhead = max(UInt64(ceil(Double(gross) * 0.005)), 1)
+        let (requiredHeadroom, headroomOverflow) = reserve.addingReportingOverflow(minimumOverhead)
+        guard !headroomOverflow && received > requiredHeadroom else {
+            throw NearbyForeignSettlementError.tooSmallToConvert
+        }
+        let targetAmount = received - requiredHeadroom
 
-            let targetQuote = try await targetWallet.mintQuote(
-                paymentMethod: .bolt11,
-                amount: Amount(value: targetAmount),
-                description: nil,
-                extra: nil
-            )
+        let targetQuote = try await targetWallet.mintQuote(
+            paymentMethod: .bolt11,
+            amount: Amount(value: targetAmount),
+            description: nil,
+            extra: nil
+        )
+        let prepared: PreparedMelt
+        do {
             let meltQuote = try await sourceWallet.meltQuote(
                 method: .bolt11,
                 request: targetQuote.request,
@@ -165,7 +246,7 @@ extension WalletManager {
                 throw NearbyForeignSettlementError.requiresMoreThanReceived
             }
 
-            let prepared = try await sourceWallet.prepareMelt(quoteId: meltQuote.id)
+            prepared = try await sourceWallet.prepareMelt(quoteId: meltQuote.id)
             guard maximumFee >= receiveFee else {
                 try? await prepared.cancel()
                 throw NearbyForeignSettlementError.feeExceedsLimit
@@ -176,52 +257,52 @@ extension WalletManager {
                 try? await prepared.cancel()
                 throw NearbyForeignSettlementError.feeExceedsLimit
             }
-
-            let finalized = try await prepared.confirmWithOptions(options: MeltConfirmOptions(skipSwap: true))
-            guard finalized.state == .paid else {
-                throw NearbyForeignSettlementError.foreignDidNotSettle
-            }
-
-            var checked = try await targetWallet.checkMintQuote(quoteId: targetQuote.id)
-            for _ in 0..<20 {
-                if checked.state == .paid || checked.state == .issued { break }
-                try await Task.sleep(nanoseconds: 500_000_000)
-                checked = try await targetWallet.checkMintQuote(quoteId: targetQuote.id)
-            }
-
-            let credited: UInt64
-            switch checked.state {
-            case .paid:
-                let mintedProofs = try await targetWallet.mintUnified(
-                    quoteId: targetQuote.id,
-                    amountSplitTarget: SplitTarget.none,
-                    spendingConditions: nil
-                )
-                credited = try proofsTotalAmount(proofs: mintedProofs).value
-            case .issued:
-                credited = targetAmount
-            default:
-                throw NearbyForeignSettlementError.quoteNotCreditedYet
-            }
-
-            let txs = try await targetWallet.listTransactions(direction: .incoming)
-            guard let transactionId = txs.first(where: { !existingTxIds.contains($0.id.hex) && $0.quoteId == targetQuote.id })?.id.hex else {
-                throw NearbyForeignSettlementError.missingTransactionRecord
-            }
-
-            let (totalFeePaid, feePaidOverflow) = receiveFee.addingReportingOverflow(finalized.feePaid.value)
-            return NearbyForeignSettlement(
-                amountReceived: credited,
-                transactionId: transactionId,
-                feePaid: feePaidOverflow ? UInt64.max : totalFeePaid,
-                sourceMintURL: sourceMint,
-                settlementMintURL: targetMint
-            )
+        } catch {
+            // Nobody will pay this invoice: don't leave it behind as a pending receive.
+            try? await database.removeMintQuote(quoteId: targetQuote.id)
+            throw error
         }
 
-        await refreshBalance()
-        await loadTransactions(includeRemoteObservations: false)
-        SentryService.breadcrumb("Nearby foreign token settled", category: "wallet.token")
-        return result
+        let finalized = try await prepared.confirmWithOptions(options: MeltConfirmOptions(skipSwap: true))
+        guard finalized.state == .paid else {
+            throw NearbyForeignSettlementError.foreignDidNotSettle
+        }
+        onSourcePaid(targetAmount)
+
+        var checked = try await targetWallet.checkMintQuote(quoteId: targetQuote.id)
+        for _ in 0..<20 {
+            if checked.state == .paid || checked.state == .issued { break }
+            try await Task.sleep(nanoseconds: 500_000_000)
+            checked = try await targetWallet.checkMintQuote(quoteId: targetQuote.id)
+        }
+
+        let credited: UInt64
+        switch checked.state {
+        case .paid:
+            let mintedProofs = try await targetWallet.mintUnified(
+                quoteId: targetQuote.id,
+                amountSplitTarget: SplitTarget.none,
+                spendingConditions: nil
+            )
+            credited = try proofsTotalAmount(proofs: mintedProofs).value
+        case .issued:
+            credited = targetAmount
+        default:
+            throw NearbyForeignSettlementError.quoteNotCreditedYet
+        }
+
+        let txs = try await targetWallet.listTransactions(direction: .incoming)
+        guard let transactionId = txs.first(where: { !existingTxIds.contains($0.id.hex) && $0.quoteId == targetQuote.id })?.id.hex else {
+            throw NearbyForeignSettlementError.missingTransactionRecord
+        }
+
+        let (totalFeePaid, feePaidOverflow) = receiveFee.addingReportingOverflow(finalized.feePaid.value)
+        return NearbyForeignSettlement(
+            amountReceived: credited,
+            transactionId: transactionId,
+            feePaid: feePaidOverflow ? UInt64.max : totalFeePaid,
+            sourceMintURL: claimed.sourceMintURL,
+            settlementMintURL: targetMint
+        )
     }
 }
