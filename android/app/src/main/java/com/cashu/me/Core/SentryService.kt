@@ -24,7 +24,7 @@ class SentryService internal constructor(
 ) {
     constructor(context: Context, settingsStore: SettingsStore) : this(
         gateway = AndroidSentryGateway(context.applicationContext),
-        isEnabled = { settingsStore.sentryEnabled },
+        isEnabled = { settingsStore.settings.sentryEnabled },
     )
 
     @Volatile

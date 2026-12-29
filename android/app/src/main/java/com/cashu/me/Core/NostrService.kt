@@ -67,10 +67,11 @@ class NostrService(
         seedPrivateKeyBytes = seedKey.takeIf { publicKeyOrNull(it) != null }?.copyOf()
         val customKey = secureStorage.loadString(StorageKeys.secureNostrPrivateKey)
         return if (NostrSignerType.fromRaw(settingsStore.nostrSignerType) == NostrSignerType.PrivateKey && customKey != null) {
-            setPrivateKey(hexToBytes(customKey), NostrSignerType.PrivateKey)
+            val key = hexToBytes(customKey)
+            adopt(key, stateFor(key, NostrSignerType.PrivateKey))
         } else {
             settingsStore.nostrSignerType = NostrSignerType.Seed.rawValue
-            setPrivateKey(seedKey, NostrSignerType.Seed)
+            adopt(seedKey, stateFor(seedKey, NostrSignerType.Seed))
         }
     }
 
@@ -121,23 +122,35 @@ class NostrService(
 
     private enum class CustomKeyMutation { Keep, Save, Delete }
 
-    private fun setPrivateKey(
-        key: ByteArray,
-        signerType: NostrSignerType,
-        customKeyMutation: CustomKeyMutation = CustomKeyMutation.Keep,
-    ): NostrState {
-        // Prepare the complete replacement before changing persistence or the
-        // observable identity. A malformed key can therefore never partially
-        // apply a signer change or reset.
+    private fun stateFor(key: ByteArray, signerType: NostrSignerType): NostrState {
         require(key.size == 32) { "Invalid Nostr private key." }
         val publicKey = hexToBytes(keys.publicKeyHex(key.toHex()))
-        val nextState = NostrState(
+        return NostrState(
             publicKeyHex = publicKey.toHex(),
             npub = Bech32.encode("npub", publicKey),
             nsec = Bech32.encode("nsec", key),
             isInitialized = true,
             signerType = signerType,
         )
+    }
+
+    /** Uses an identity that is stored already. */
+    private fun adopt(key: ByteArray, nextState: NostrState): NostrState {
+        privateKeyBytes = key.copyOf()
+        mutableState.value = nextState
+        return nextState
+    }
+
+    /** Replaces the stored identity, and uses the new one once it is on disk. */
+    private fun setPrivateKey(
+        key: ByteArray,
+        signerType: NostrSignerType,
+        customKeyMutation: CustomKeyMutation,
+    ): NostrState {
+        // Prepare the complete replacement before changing persistence or the
+        // observable identity. A malformed key can therefore never partially
+        // apply a signer change or reset.
+        val nextState = stateFor(key, signerType)
 
         val previousCustomKey = secureStorage.loadString(StorageKeys.secureNostrPrivateKey)
         val previousSignerType = settingsStore.nostrSignerType
@@ -147,7 +160,7 @@ class NostrService(
                 CustomKeyMutation.Save -> secureStorage.saveString(StorageKeys.secureNostrPrivateKey, key.toHex())
                 CustomKeyMutation.Delete -> secureStorage.delete(StorageKeys.secureNostrPrivateKey)
             }
-            settingsStore.nostrSignerType = signerType.rawValue
+            settingsStore.commitNostrSignerType(signerType.rawValue)
         } catch (error: Exception) {
             // Secure-storage implementations can throw after performing their
             // write. Restore both persisted values best-effort, while retaining
@@ -164,9 +177,7 @@ class NostrService(
             throw error
         }
 
-        privateKeyBytes = key.copyOf()
-        mutableState.value = nextState
-        return nextState
+        return adopt(key, nextState)
     }
 
     private fun publicKeyOrNull(secret: ByteArray): ByteArray? =

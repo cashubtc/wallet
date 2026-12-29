@@ -200,6 +200,7 @@ internal class WalletLifecycle(
     suspend fun completeOnboarding() {
         settingsManager.onboardingCompleted = true
         settingsManager.walletRestoreIncomplete = false
+        settingsManager.awaitSaved()
         ledger.loadCachedState(needsOnboarding = false)
         ledger.ledgerChanged()
     }
@@ -249,6 +250,7 @@ internal class WalletLifecycle(
                 withContext(Dispatchers.IO) { replacement.finishRestore() }
                 recoverWalletReplacement()
                 walletScoped.delete()
+                awaitSaved()
                 ledger.dropReadsInFlight()
                 forgetCheckedMints()
                 operations.gate.admitNextWallet()
@@ -300,6 +302,7 @@ internal class WalletLifecycle(
                 secureStorage.saveString(StorageKeys.secureWalletMnemonic, mnemonic)
                 walletScoped.clearAfterInstall()
                 settingsManager.onboardingCompleted = !needsOnboarding
+                awaitSaved()
                 withContext(Dispatchers.IO) {
                     if (restoring) replacement.stageRestore() else replacement.commit()
                 }
@@ -341,9 +344,18 @@ internal class WalletLifecycle(
     private suspend fun recoverWalletReplacement() = withContext(Dispatchers.IO) {
         val walletScoped = walletScopedRegistry()
         replacement.recover(
-            restoreState = { encoded -> walletScoped.restore(decodeReplacementSnapshot(encoded)) },
+            restoreState = { encoded ->
+                walletScoped.restore(decodeReplacementSnapshot(encoded))
+                awaitSaved()
+            },
             cleanupCommittedState = { encoded -> walletScoped.discard(decodeReplacementSnapshot(encoded)) },
         )
+    }
+
+    /** The journal of a replacement moves on only when both preference files are on disk. */
+    private suspend fun awaitSaved() {
+        walletStore.awaitSaved()
+        settingsManager.awaitSaved()
     }
 
     private fun decodeReplacementSnapshot(encoded: String): WalletReplacementSnapshot = try {

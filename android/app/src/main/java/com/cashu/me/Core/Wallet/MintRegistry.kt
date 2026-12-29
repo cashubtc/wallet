@@ -228,7 +228,7 @@ internal class MintRegistry(
         }
     }
 
-    /** Publish the durable mint before any online reconciliation can fail. */
+    /** Publish the mint, and wait for it to be saved, before any online reconciliation can fail. */
     fun trackReceivedMintLocally(url: String, unit: String) = lane.change {
         val normalized = MintUrlIdentity.withDefaultScheme(url)
         if (walletStore.isMintRemoved(normalized)) return@change
@@ -245,7 +245,10 @@ internal class MintRegistry(
         lane.update { copy(mints = updated, activeMint = lane.activeMintFrom(updated)) }
     }
 
-    suspend fun ensureMintTracked(url: String): String {
+    /** Money may follow at once, so the mint is on disk when this returns. */
+    suspend fun ensureMintTracked(url: String): String = trackMint(url).also { walletStore.awaitSaved() }
+
+    private suspend fun trackMint(url: String): String {
         val normalized = MintUrlIdentity.withDefaultScheme(url)
         walletStore.setMintRemoved(normalized, removed = false)
         runCatching { gateway.ensureWallet(normalized) }

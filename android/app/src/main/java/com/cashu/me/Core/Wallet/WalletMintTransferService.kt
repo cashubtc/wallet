@@ -51,6 +51,8 @@ internal class WalletMintTransferService(
     private val meltEndedUnpaid: suspend (meltQuoteId: String?) -> Boolean,
     private val loadRecords: () -> List<MintTransferRecord>,
     private val saveRecords: (List<MintTransferRecord>) -> Unit,
+    // Returns once the saved records are on disk; saving them does not wait.
+    private val awaitSaved: suspend () -> Unit,
     private val nowEpochMillis: () -> Long = System::currentTimeMillis,
     private val makeId: () -> String = { UUID.randomUUID().toString() },
     private val pause: suspend (Long) -> Unit = { delay(it) },
@@ -80,6 +82,7 @@ internal class WalletMintTransferService(
         meltEndedUnpaid = melts::meltEndedUnpaid,
         loadRecords = walletStore::loadMintTransfers,
         saveRecords = walletStore::saveMintTransfers,
+        awaitSaved = walletStore::awaitSaved,
     )
 
     // MARK: - Preparing
@@ -228,6 +231,13 @@ internal class WalletMintTransferService(
         if (!setState(MintTransferRecord.State.Committed, plan.id, from = MintTransferRecord.State.Draft)) {
             throw MintTransferException.PlanStale()
         }
+        try {
+            awaitSaved()
+        } catch (error: Throwable) {
+            // Nothing may be paid without a record on disk, so the plan is a draft again.
+            setState(MintTransferRecord.State.Draft, plan.id, from = MintTransferRecord.State.Committed)
+            throw error
+        }
 
         onStage(MintTransferStage.Paying)
         val payment = try {
@@ -322,8 +332,9 @@ internal class WalletMintTransferService(
 
     // MARK: - Internals
 
-    private fun save(record: MintTransferRecord) {
+    private suspend fun save(record: MintTransferRecord) {
         synchronized(recordMonitor) { saveRecords(loadRecords().upserting(record)) }
+        awaitSaved()
     }
 
     private fun remove(id: String) {

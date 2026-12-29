@@ -1,6 +1,7 @@
 package com.cashu.me.Core
 
 import android.content.Context
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -20,6 +21,17 @@ class WalletStore(
 ) : CashuRequestPersistence {
     private val store = DataStorePreferenceStore(context.applicationContext, storeName)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    /** What the stored text of a key was last read as. */
+    private class Decoded(val raw: String, val value: Any)
+    private val decoded = ConcurrentHashMap<String, Decoded>()
+
+    /**
+     * Returns once everything written until now is on disk, and throws when
+     * that fails. Call it before anything that relies on a write: a write
+     * itself does not wait.
+     */
+    internal suspend fun awaitSaved() = store.awaitSaved()
 
     var activeMintURL: String?
         get() = store.string(StorageKeys.walletActiveMintUrl)
@@ -134,19 +146,25 @@ class WalletStore(
         store.removeKeys(StorageKeys.retiredWalletKeys)
     }
 
-    private fun <T> loadList(key: String, serializer: KSerializer<T>): List<T> {
-        val raw = store.string(key) ?: return emptyList()
-        return runCatching { json.decodeFromString(ListSerializer(serializer), raw) }.getOrDefault(emptyList())
-    }
+    private fun <T> loadList(key: String, serializer: KSerializer<T>): List<T> =
+        load(key, ListSerializer(serializer), emptyList())
 
     private fun <T> saveList(key: String, serializer: KSerializer<T>, values: List<T>) {
         store.putString(key, json.encodeToString(ListSerializer(serializer), values))
     }
 
-    private fun <T> loadMap(key: String, serializer: KSerializer<T>): Map<String, T> {
-        val raw = store.string(key) ?: return emptyMap()
-        return runCatching { json.decodeFromString(MapSerializer(String.serializer(), serializer), raw) }
-            .getOrDefault(emptyMap())
+    private fun <T> loadMap(key: String, serializer: KSerializer<T>): Map<String, T> =
+        load(key, MapSerializer(String.serializer(), serializer), emptyMap())
+
+    /** Decodes the text of a key once. Another text, whoever wrote it, is decoded again. */
+    private fun <T : Any> load(key: String, serializer: KSerializer<T>, absent: T): T {
+        val raw = store.string(key) ?: return absent
+        decoded[key]?.takeIf { it.raw === raw }?.let {
+            @Suppress("UNCHECKED_CAST") // A key is always read with the same serializer.
+            return it.value as T
+        }
+        return runCatching { json.decodeFromString(serializer, raw) }.getOrDefault(absent)
+            .also { decoded[key] = Decoded(raw, it) }
     }
 
     private fun <T> saveMap(key: String, serializer: KSerializer<T>, values: Map<String, T>) {

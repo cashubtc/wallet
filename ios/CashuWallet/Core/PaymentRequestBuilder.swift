@@ -253,7 +253,7 @@ enum LockedReceiveRequest {
     @MainActor
     static func build(amount: UInt64? = nil) -> String? {
         guard case let .ready(configuration) = CashuRequestNostrReadiness.current(),
-              let pubkey = SettingsManager.shared.primaryP2PKPublicKey else { return nil }
+              let pubkey = P2PKKeyStore.shared.primaryP2PKPublicKey else { return nil }
         return try? PaymentRequestBuilder.build(
             id: CashuRequest.newId(),
             amount: amount,

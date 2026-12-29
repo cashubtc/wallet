@@ -103,14 +103,27 @@ class WalletScopedStoresTest {
                         fun local(id: String) { val key = StorageKeys.perId(id); store.putLong(key, 1) }
                         fun helped() = save(StorageKeys.helped, "")
                         fun edited() = store.edit { putString(StorageKeys.edited, "") }
+                        fun changed(to: State) = store.putChanges(State.serializer(), State(), to)
                         private fun save(key: String, value: String) = store.putString(key, value)
                     }
+                """,
+                "State.kt" to """
+                    @Serializable
+                    data class State(
+                        @SerialName(StorageKeys.property)
+                        val property: Boolean = false,
+                        @SerialName(StorageKeys.list)
+                        @Serializable(with = Stored::class)
+                        val list: List<String> = defaults(1, 2),
+                    )
                 """,
                 "StorageKeys.kt" to """
                     object StorageKeys {
                         const val direct = "settings.direct"
                         const val helped = "settings.helped"
                         const val edited = "settings.edited"
+                        const val property = "settings.property"
+                        const val list = "settings.list"
                         fun perId(id: String) = "${'$'}direct.${'$'}{id.lowercase()}"
                     }
                 """,
@@ -129,6 +142,8 @@ class WalletScopedStoresTest {
                 PersistentStore.key("settings_store", "settings.direct"),
                 PersistentStore.key("settings_store", "settings.helped"),
                 PersistentStore.key("settings_store", "settings.edited"),
+                PersistentStore.key("settings_store", "settings.property"),
+                PersistentStore.key("settings_store", "settings.list"),
                 PersistentStore.keyPrefix("settings_store", "settings.direct."),
                 PersistentStore.secret("new_secret"),
             ),
@@ -149,6 +164,8 @@ class WalletScopedStoresTest {
             "class New(prefs: SharedPreferences) { init { prefs.edit().putString(\"new\", \"\").apply() } }",
             "class New(prefs: SharedPreferences) { init { prefs.edit { putString(\"new\", \"\") } } }",
             "class New(store: DataStorePreferenceStore) { init { store.putString(\"new\", \"\") } }",
+            "class New(context: Context) { val new = DataStorePreferenceStore(context, \"settings_store\") " +
+                "fun save(to: State) = new.putChanges(State.serializer(), State(), to) } class State(val unnamed: Boolean)",
         ).forEach { code ->
             assertTrue(code, PersistentStoreScanner(mapOf("New.kt" to code)).problems.isNotEmpty())
         }

@@ -31,6 +31,20 @@ class WalletOperationsTest {
     }
 
     @Test
+    fun `what an operation stored is on disk when it ends`() = withArea {
+        operations.walletOperation { walletStore.saveProcessedNPCQuotes(listOf("quote")) }
+        assertEquals(listOf("quote"), walletStoreAfterKill.loadProcessedNPCQuotes())
+
+        runCatching {
+            operations.walletOperation {
+                walletStore.saveProcessedNPCQuotes(listOf("quote", "next"))
+                error("offline")
+            }
+        }
+        assertEquals(listOf("quote", "next"), walletStoreAfterKill.loadProcessedNPCQuotes())
+    }
+
+    @Test
     fun `a second payment is refused while one runs and allowed once it has failed`() = withArea {
         val held = HeldCall()
         val first = scope.async {

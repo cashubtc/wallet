@@ -170,7 +170,7 @@ internal class WalletMintQuoteSyncService private constructor(
      * a background sweep cannot claim a just-recovered quote ahead of its UI. */
     suspend fun recoverDeposit(
         importQuote: suspend () -> DepositRecoveryLookup,
-        adopt: (MintQuoteInfo) -> Unit,
+        adopt: suspend (MintQuoteInfo) -> Unit,
     ): DepositRecoveryResult = reconciliationMutex.withLock {
         val lookup = importQuote()
         val quote = lookup.quote

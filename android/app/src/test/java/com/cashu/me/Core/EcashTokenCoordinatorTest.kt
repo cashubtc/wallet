@@ -4,9 +4,14 @@ import com.cashu.me.Core.CDK.ReceiveRecoveryCandidate
 import com.cashu.me.Core.WalletAreaFixture.Companion.MintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.OtherMintUrl
 import com.cashu.me.Core.WalletAreaFixture.Companion.withArea
+import com.cashu.me.Models.PendingReceiveToken
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -80,13 +85,78 @@ class EcashTokenCoordinatorTest {
         assertEquals(478L, state.balance)
     }
 
+    @Test
+    fun `a token is redeemed only when everything stored before is on disk`() = withArea {
+        val disk = busyWalletDisk()
+        walletStore.setMintRemoved(OtherMintUrl, removed = true)
+        var onDisk: Boolean? = null
+        gateway.beforeReceive = { onDisk = walletStoreAfterKill.isMintRemoved(OtherMintUrl) }
+
+        val receive = scope.async { coordinator().receiveTokens("token") }
+        delay(50)
+        assertNull("The token was redeemed before the disk was ready", onDisk)
+        disk.release()
+
+        assertEquals(25L, receive.await())
+        assertEquals(true, onDisk)
+    }
+
+    @Test
+    fun `a token kept for later is on disk when the page closes`() = withArea {
+        val disk = busyWalletDisk()
+        val save = scope.launch { coordinator().savePendingReceiveToken(pending) }
+        yield()
+        save.cancel()
+        assertFalse("The page closed before the token was on disk", save.isCompleted)
+
+        disk.release()
+        save.join()
+
+        assertEquals(listOf(pending), walletStoreAfterKill.loadPendingReceiveTokens())
+        assertEquals(listOf(pending), state.pendingReceiveTokens)
+    }
+
+    @Test
+    fun `a token that cannot be kept for later is not in the list`() = withArea {
+        val held = pending.copy(tokenId = PendingReceiveToken.idFor("held"), token = "held")
+        coordinator().savePendingReceiveToken(held)
+        breakWalletDisk()
+
+        assertTrue(runCatching { coordinator().savePendingReceiveToken(pending) }.isFailure)
+        assertTrue(runCatching { coordinator().savePendingReceiveToken(held.copy(memo = "new")) }.isFailure)
+        assertEquals(listOf(held), state.pendingReceiveTokens)
+
+        repairWalletDisk()
+        coordinator().savePendingReceiveToken(pending)
+        assertEquals(listOf(held, pending), walletStoreAfterKill.loadPendingReceiveTokens())
+    }
+
+    @Test
+    fun `a sent token and a received payment survive a kill right after`() = withArea {
+        gateway.sentTransactionId = "transaction"
+
+        val sent = coordinator().sendTokens(21, memo = null, p2pkPubkey = null, mintUrl = null)
+        assertEquals(mapOf("transaction" to sent.token), walletStoreAfterKill.loadSavedTokens())
+
+        coordinator().receiveCashuRequestPayment("token", requestId = "request")
+        assertEquals(listOf("request"), walletStoreAfterKill.loadProcessedCashuRequests())
+    }
+
+    private val pending = PendingReceiveToken(
+        tokenId = PendingReceiveToken.idFor("token"),
+        token = "token",
+        amount = 25,
+        dateEpochMillis = 1,
+        mintUrl = MintUrl,
+    )
+
     private fun WalletAreaFixture.coordinator() = EcashTokenCoordinator(
         lane = lane,
         ledger = ledger,
         operations = operations,
         walletStore = walletStore,
         cashuRequestStore = cashuRequestStore,
-        settingsManager = settingsManager,
+        p2pkKeyStore = p2pkKeyStore,
         receivedPayments = receivedPayments,
         gateway = gateway,
         mints = mints,

@@ -76,7 +76,7 @@ class WalletMaintenanceTest {
             melt = melts::meltForMintTransfer, issueMintQuote = { false },
         )
         val ecash = EcashTokenCoordinator(
-            lane, ledger, operations, walletStore, cashuRequestStore, settingsManager, receivedPayments, gateway, mints,
+            lane, ledger, operations, walletStore, cashuRequestStore, p2pkKeyStore, receivedPayments, gateway, mints,
         )
         val quotes = MintQuoteCoordinator(
             lane, ledger, operations, walletStore, cashuRequestStore, receivedPayments, gateway,

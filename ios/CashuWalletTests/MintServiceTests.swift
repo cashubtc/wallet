@@ -1145,13 +1145,13 @@ final class MultiUnitSupportTests: XCTestCase {
     func testHomeBalancePrimaryDefaultsToSatsAndPersistsIndependently() {
         let store = SettingsStore(storage: InMemoryStorage())
 
-        XCTAssertEqual(store.homeBalancePrimary, "sats")
-        XCTAssertEqual(store.amountDisplayPrimary, "fiat")
+        XCTAssertEqual(store.homeBalancePrimary, .sats)
+        XCTAssertEqual(store.amountDisplayPrimary, .fiat)
 
-        store.homeBalancePrimary = "fiat"
+        store.homeBalancePrimary = .fiat
 
-        XCTAssertEqual(store.homeBalancePrimary, "fiat")
-        XCTAssertEqual(store.amountDisplayPrimary, "fiat")
+        XCTAssertEqual(store.homeBalancePrimary, .fiat)
+        XCTAssertEqual(store.amountDisplayPrimary, .fiat)
     }
 
     // MARK: - Private balance cycle
@@ -1217,7 +1217,7 @@ final class MultiUnitSupportTests: XCTestCase {
 
         XCTAssertTrue(SettingsStore(storage: storage).hideBalances)
         XCTAssertFalse(StorageKeys.walletBoundaryKeys.contains(StorageKeys.hideBalances))
-        XCTAssertEqual(store.homeBalancePrimary, "sats")
-        XCTAssertEqual(store.amountDisplayPrimary, "fiat")
+        XCTAssertEqual(store.homeBalancePrimary, .sats)
+        XCTAssertEqual(store.amountDisplayPrimary, .fiat)
     }
 }

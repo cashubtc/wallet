@@ -40,6 +40,7 @@ private struct PrivateKeyReveal: Identifiable {
 /// a pushed Advanced screen. Self-contained — owns its own sheets.
 struct P2PKSettingsSection: View {
     @ObservedObject private var settings = SettingsManager.shared
+    @ObservedObject private var keyStore = P2PKKeyStore.shared
     @ObservedObject private var nostr = NostrService.shared
 
     @State private var showExplainer = false
@@ -127,7 +128,7 @@ struct P2PKSettingsSection: View {
     }
 
     private var advancedSubtitle: String {
-        let count = settings.p2pkKeys.count
+        let count = keyStore.p2pkKeys.count
         if count == 0 { return "Add a key that lives only on this device" }
         return count == 1 ? "1 device key" : "\(count) device keys"
     }
@@ -136,11 +137,11 @@ struct P2PKSettingsSection: View {
 
     @ViewBuilder
     private var primaryKeyCard: some View {
-        if let pubkey = settings.primaryP2PKPublicKey {
+        if let pubkey = keyStore.primaryP2PKPublicKey {
             KeyCard(
                 title: "Your key",
                 pubkey: pubkey,
-                status: settings.primaryP2PKIsSeedBacked
+                status: keyStore.primaryP2PKIsSeedBacked
                     ? .seedBacked
                     : .custom,
                 onCopy: { copy(P2PKKeyDisplay.canonical(forPubkey: pubkey), label: "key") },
@@ -178,7 +179,7 @@ struct P2PKSettingsSection: View {
     }
 
     private func revealPrimaryPrivateKey() {
-        guard let hex = settings.primaryP2PKPrivateKeyHex,
+        guard let hex = keyStore.primaryP2PKPrivateKeyHex,
               let nsec = P2PKKeyDisplay.nsec(forPrivateKeyHex: hex) else { return }
         privateKeyReveal = PrivateKeyReveal(id: "primary", title: "Your Key", nsec: nsec)
     }
@@ -324,7 +325,7 @@ struct KeyCard: View {
 /// browse. Each key opens its own detail screen. Pushed from the Locked Ecash hub
 /// so the main screen stays calm.
 private struct AdvancedKeysView: View {
-    @ObservedObject private var settings = SettingsManager.shared
+    @ObservedObject private var keyStore = P2PKKeyStore.shared
 
     @State private var showImport = false
     @State private var actionError: String?
@@ -351,13 +352,13 @@ private struct AdvancedKeysView: View {
                         .transition(.opacity)
                 }
 
-                if settings.p2pkKeys.isEmpty {
+                if keyStore.p2pkKeys.isEmpty {
                     SettingsSectionFooter {
                         Text("Device-only keys are stored on this device, not in your seed backup. If you lose this device, ecash locked to them is gone — keep amounts small.")
                     }
                 } else {
                     SettingsSectionGroup("Device keys") {
-                        ForEach(Array(settings.p2pkKeys.enumerated()), id: \.element.id) { index, key in
+                        ForEach(Array(keyStore.p2pkKeys.enumerated()), id: \.element.id) { index, key in
                             keyRow(key)
                         }
                     }
@@ -372,11 +373,11 @@ private struct AdvancedKeysView: View {
         .navigationTitle("Advanced Keys")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .animation(CashuMotion.crossFade, value: settings.p2pkKeys)
+        .animation(CashuMotion.crossFade, value: keyStore.p2pkKeys)
         .animation(CashuMotion.crossFade, value: actionError)
         .backdropSheet(isPresented: $showImport) {
             ImportP2PKSheet { nsec in
-                try settings.importP2PKNsec(nsec)
+                try keyStore.importP2PKNsec(nsec)
             }
         }
         .bottomSheetBackdropHost()
@@ -396,7 +397,7 @@ private struct AdvancedKeysView: View {
     }
 
     private func keyRow(_ key: P2PKKey) -> some View {
-        let isUsable = settings.isP2PKKeyUsable(key.id)
+        let isUsable = keyStore.isP2PKKeyUsable(key.id)
         return NavigationLink {
             DeviceKeyDetailView(keyId: key.id)
         } label: {
@@ -433,7 +434,7 @@ private struct AdvancedKeysView: View {
         actionError = nil
         HapticFeedback.selection()
         do {
-            try settings.generateP2PKKey()
+            try keyStore.generateP2PKKey()
         } catch {
             actionError = ActionErrorMessages.message(for: error, context: .keyGenerate)
         }
@@ -445,11 +446,11 @@ private struct AdvancedKeysView: View {
 
 /// One device-only key, with everything you can do to it laid out as plain rows
 /// — copy, show QR, back up, rename, remove — instead of a floating menu. Resolves
-/// the key live from settings so a rename updates in place; pops if it's removed.
+/// the key live from the key store so a rename updates in place; pops if it's removed.
 private struct DeviceKeyDetailView: View {
     let keyId: UUID
 
-    @ObservedObject private var settings = SettingsManager.shared
+    @ObservedObject private var keyStore = P2PKKeyStore.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var activeQR: QRPayload?
@@ -459,8 +460,8 @@ private struct DeviceKeyDetailView: View {
     @State private var showRepair = false
     @State private var actionError: String?
 
-    private var key: P2PKKey? { settings.p2pkKeys.first { $0.id == keyId } }
-    private var isUsable: Bool { settings.isP2PKKeyUsable(keyId) }
+    private var key: P2PKKey? { keyStore.p2pkKeys.first { $0.id == keyId } }
+    private var isUsable: Bool { keyStore.isP2PKKeyUsable(keyId) }
 
     var body: some View {
         ScrollView {
@@ -554,7 +555,7 @@ private struct DeviceKeyDetailView: View {
         }
         .backdropSheet(isPresented: $showRepair) {
             ImportP2PKSheet { nsec in
-                try settings.importP2PKNsec(nsec)
+                try keyStore.importP2PKNsec(nsec)
             }
         }
         .backdropSheet(isPresented: $showRemoveConfirm) {
@@ -567,7 +568,7 @@ private struct DeviceKeyDetailView: View {
                 guard let key else { return }
                 actionError = nil
                 do {
-                    try settings.removeP2PKKey(key)
+                    try keyStore.removeP2PKKey(key)
                 } catch {
                     actionError = ActionErrorMessages.message(for: error, context: .keyRemove)
                 }
@@ -584,7 +585,7 @@ private struct DeviceKeyDetailView: View {
     private func saveName() {
         let trimmed = nameText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != (key?.nickname ?? "") else { return }
-        settings.setP2PKKeyNickname(nameText, for: keyId)
+        keyStore.setP2PKKeyNickname(nameText, for: keyId)
     }
 
     private func copy(_ value: String, label: String) {

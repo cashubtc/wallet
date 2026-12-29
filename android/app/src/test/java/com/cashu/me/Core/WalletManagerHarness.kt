@@ -52,7 +52,8 @@ internal class WalletManagerHarness private constructor(private val root: File) 
     val walletStore = WalletStore(context)
     val cashuRequestStore = CashuRequestStore(walletStore)
     private val settingsStore = SettingsStore(context)
-    val settingsManager = SettingsManager(settingsStore, secureStorage)
+    val settingsManager = SettingsManager(settingsStore)
+    private val p2pkKeyStore = P2PKKeyStore(settingsStore, secureStorage)
     private val npcScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     val nwcManager = NwcManager(
         settingsStore = settingsStore,
@@ -77,6 +78,7 @@ internal class WalletManagerHarness private constructor(private val root: File) 
         walletStore = walletStore,
         cashuRequestStore = cashuRequestStore,
         settingsManager = settingsManager,
+        p2pkKeyStore = p2pkKeyStore,
         nostrService = NostrService(secureStorage, settingsStore),
         npcService = npcService,
         nwcManager = nwcManager,
@@ -101,8 +103,11 @@ internal class WalletManagerHarness private constructor(private val root: File) 
     suspend fun awaitState(condition: WalletState.() -> Boolean): WalletState =
         withTimeout(TimeoutMs) { manager.state.first { it.condition() } }
 
-    /** Lets everything already queued on the main thread run, and what that queues in turn. */
-    suspend fun settle() = repeat(20) { screen.launch { }.join() }
+    /** Lets everything already queued on the main thread run, and what that queues in turn or after a save. */
+    suspend fun settle() = repeat(20) {
+        walletStore.awaitSaved()
+        screen.launch { }.join()
+    }
 
     /** For what the wallet state does not show, such as an operation having ended. */
     suspend fun eventually(condition: suspend () -> Boolean) =
@@ -129,9 +134,11 @@ internal class WalletManagerHarness private constructor(private val root: File) 
     /** Every error logged since the wallet was set up. */
     val loggedErrors: List<String> get() = android.util.Log.ERRORS
 
-    private fun close() {
+    private suspend fun close() {
         screen.cancel()
         npcScope.cancel()
+        walletStore.awaitSaved()
+        settingsStore.awaitSaved()
         Dispatchers.resetMain()
         mainExecutor.shutdown()
         root.deleteRecursively()
@@ -192,4 +199,21 @@ internal class TestContext(private val root: File) : ContextWrapper(null) {
     override fun getFilesDir(): File = root
     override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
         preferences.getOrPut(name) { InMemorySharedPreferences() }
+
+    // DataStore writes to this file and then renames it.
+    private fun scratch(store: String) = File(root, "datastore/$store.preferences_pb.tmp")
+
+    /** Nothing can be saved in [store] until [repairDisk]. */
+    fun breakDisk(store: String) = check(File(scratch(store), "in the way").mkdirs())
+    fun repairDisk(store: String) = check(scratch(store).deleteRecursively())
+
+    /** What the next launch finds if the app is killed now. */
+    fun killed(): TestContext {
+        val nextRoot = File(root, "killed-${System.nanoTime()}")
+        val files = File(nextRoot, "datastore").apply { mkdirs() }
+        // DataStore replaces a file as a whole, so what is read here is one of its versions.
+        File(root, "datastore").listFiles { file -> file.extension == "preferences_pb" }.orEmpty()
+            .forEach { File(files, it.name).writeBytes(it.readBytes()) }
+        return TestContext(nextRoot)
+    }
 }

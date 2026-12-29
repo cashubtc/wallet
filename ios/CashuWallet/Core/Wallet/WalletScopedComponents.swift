@@ -22,6 +22,7 @@ func walletScopedRegistry(
         SeedComponent(keychainService: keychainService),
         WalletDatabaseComponent(fileNames: databaseFileNames, remove: removeDatabaseFiles),
         WalletStoreComponent(walletStore: walletStore),
+        P2PKKeysComponent(),
         SettingsComponent(),
         RestoreMarkerComponent(setIncomplete: setRestoreIncomplete),
         NostrIdentityComponent(),
@@ -134,8 +135,22 @@ private struct WalletStoreComponent: WalletScopedComponent {
     }
 }
 
+/// Before the next wallet is installed only what is said about the keys goes;
+/// their secrets stay until its own keys are in place.
+private struct P2PKKeysComponent: WalletScopedComponent {
+    let stores = StorageKeys.p2pkDataKeys.map(PersistentStore.defaultsKey) + [.secretPrefix("settings.p2pk.")]
+
+    func delete(holding lease: borrowing WalletLease) throws { P2PKKeyStore.shared.resetForWalletBoundary() }
+    var secretsToJournal: [String] { P2PKKeyStore.shared.walletReplacementSecretKeys }
+    func clearBeforeInstall(restoring: Bool, holding lease: borrowing WalletLease) {
+        SettingsStore.shared.clearP2PKData()
+    }
+    func clearAfterInstall(holding lease: borrowing WalletLease) { P2PKKeyStore.shared.resetForWalletBoundary() }
+    func reload() { P2PKKeyStore.shared.reloadWalletScopedData() }
+}
+
 /// `SettingsManager.resetWalletScopedData` resets the Nostr identity, npub.cash
-/// and the Nostr mint backup too, between its own secrets and its preferences.
+/// and the Nostr mint backup too, before it clears its preferences.
 /// While replacing, the first two belong to the next wallet by then.
 private struct SettingsComponent: WalletScopedComponent {
     let stores = (StorageKeys.walletScopedSettingsKeys + StorageKeys.walletScopedSettingsLegacyKeys)
@@ -143,11 +158,9 @@ private struct SettingsComponent: WalletScopedComponent {
         + [
             .defaultsPrefix(StorageKeys.npcDataPrefix),
             .defaultsPrefix(StorageKeys.nwcDataPrefix),
-            .secretPrefix("settings.p2pk."),
         ]
 
     func delete(holding lease: borrowing WalletLease) throws { SettingsManager.shared.resetWalletScopedData() }
-    var secretsToJournal: [String] { SettingsManager.shared.walletReplacementSecretKeys }
     func clearBeforeInstall(restoring: Bool, holding lease: borrowing WalletLease) {
         SettingsStore.shared.clearWalletScopedData()
     }
@@ -173,6 +186,7 @@ private struct RestoreMarkerComponent: WalletScopedComponent {
 /// On delete, the imported signer key goes together with the seed.
 private struct NostrIdentityComponent: WalletScopedComponent {
     let stores: [PersistentStore] = [.secret(StorageKeys.Secure.nostrPrivateKey)]
+    let secretsToJournal = [StorageKeys.Secure.nostrPrivateKey]
 
     func clearBeforeInstall(restoring: Bool, holding lease: borrowing WalletLease) {
         NostrService.shared.resetForWalletBoundary(deleteStoredKey: false)

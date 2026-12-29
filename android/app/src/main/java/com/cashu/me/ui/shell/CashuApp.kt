@@ -443,6 +443,7 @@ private fun AuthenticatedShell(container: AppContainer) {
             val p2pkQuickActions = if (scanningP2pkKey) {
                 rememberP2pkScannerQuickActions(
                     settingsManager = container.settingsManager,
+                    p2pkKeyStore = container.p2pkKeyStore,
                     onSelectKey = presenter::onP2pkKey,
                 )
             } else {
@@ -481,6 +482,7 @@ private fun AuthenticatedShell(container: AppContainer) {
                 ReceiveEcashDetailScreen(
                     walletManager = container.walletManager,
                     settingsManager = container.settingsManager,
+                    p2pkKeyStore = container.p2pkKeyStore,
                     priceService = container.priceService,
                     payload = shownReceiveToken,
                     onDone = presenter::closeReceiveDetail,

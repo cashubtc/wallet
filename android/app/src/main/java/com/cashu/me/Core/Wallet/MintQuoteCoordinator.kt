@@ -123,12 +123,14 @@ internal class MintQuoteCoordinator(
         // the owning screen is disposed.
         operations.walletOperation {
             walletStore.setMintRemoved(input.mintUrl, removed = false)
+            walletStore.awaitSaved()
             try {
                 mintQuoteSyncService.recoverDeposit(
                     importQuote = { gateway.recoverDepositKey(input) },
                     adopt = { quote ->
                         trackReceivedMint(input.mintUrl, quote.unit)
                         mintQuoteSyncService.rememberMintQuoteTimestamp(quote.id)
+                        walletStore.awaitSaved()
                     },
                 )
             } finally {

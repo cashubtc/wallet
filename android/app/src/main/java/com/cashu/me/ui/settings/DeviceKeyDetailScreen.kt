@@ -29,9 +29,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.NavRow
@@ -45,22 +46,24 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 
 /**
  * One device-only key, with everything you can do to it laid out as plain rows —
  * copy, show QR, back up, rename, remove (iOS DeviceKeyDetailView). Resolves the
- * key live from settings so a rename updates in place; pops if it's removed.
+ * key live from the key store so a rename updates in place; pops if it's removed.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DeviceKeyDetailScreen(
-    settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
     appLockManager: AppLockManager,
     keyId: String,
     onClose: () -> Unit,
 ) {
-    val settings by settingsManager.state.collectAsState()
-    val key = settings.p2pkKeys.firstOrNull { it.id == keyId }
+    val keyState by p2pkKeyStore.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    val key = keyState.p2pkKeys.firstOrNull { it.id == keyId }
 
     var nameText by remember { mutableStateOf(key?.label.orEmpty()) }
     var activeQr by remember { mutableStateOf<String?>(null) }
@@ -76,7 +79,7 @@ fun DeviceKeyDetailScreen(
     if (key == null) return
 
     val displayName = key.label.ifBlank { "Device key" }
-    val isUsable = key.id !in settings.p2pkUnavailableKeyIds
+    val isUsable = key.id !in keyState.p2pkUnavailableKeyIds
 
     Scaffold(
         topBar = {
@@ -159,10 +162,12 @@ fun DeviceKeyDetailScreen(
                 value = nameText,
                 onValueChange = {
                     nameText = it
-                    runCatching { settingsManager.setP2PKKeyNickname(key.id, it) }
-                        .onFailure { error ->
+                    val renamed = p2pkKeyStore.change { setP2PKKeyNickname(key.id, it) }
+                    scope.launch {
+                        renamed.await().onFailure { error ->
                             actionError = ActionErrorMessages.message(error, ActionErrorMessages.Context.KeyRename)
                         }
+                    }
                 },
                 label = "Add a name",
                 modifier = Modifier
@@ -198,7 +203,7 @@ fun DeviceKeyDetailScreen(
         PrivateKeyRevealSheet(
             title = "Back up key",
             loadNsec = {
-                settingsManager.p2pkPrivateKeyHex(key.id)
+                p2pkKeyStore.p2pkPrivateKeyHex(key.id)
                     ?.let(P2PKKeyDisplay::nsec)
             },
             appLockManager = appLockManager,
@@ -207,7 +212,7 @@ fun DeviceKeyDetailScreen(
     }
     if (showRepair) {
         ImportP2PKSheet(
-            onImport = { nsec -> runCatching { settingsManager.importP2PKNsec(nsec) } },
+            onImport = { nsec -> p2pkKeyStore.change { importP2PKNsec(nsec) }.await() },
             onDismiss = { showRepair = false },
         )
     }
@@ -220,10 +225,12 @@ fun DeviceKeyDetailScreen(
             onConfirm = {
                 showRemoveConfirm = false
                 actionError = null
-                runCatching { settingsManager.removeP2PKKey(key.id) }
-                    .onFailure { error ->
+                val removed = p2pkKeyStore.change { removeP2PKKey(key.id) }
+                scope.launch {
+                    removed.await().onFailure { error ->
                         actionError = ActionErrorMessages.message(error, ActionErrorMessages.Context.KeyRemove)
                     }
+                }
             },
             onDismiss = { showRemoveConfirm = false },
         )

@@ -209,7 +209,7 @@ final class MintDiscoveryManager: ObservableObject {
             let lower = relay.lowercased()
             return lower.hasPrefix("wss://") || lower.hasPrefix("ws://")
         }
-        return relays.isEmpty ? SettingsManager.defaultNostrRelays : relays
+        return relays.isEmpty ? SettingsStore.defaultNostrRelays : relays
     }
 
     func clearDiscoveredMints() {

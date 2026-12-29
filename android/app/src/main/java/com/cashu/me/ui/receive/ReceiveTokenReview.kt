@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import com.cashu.me.Core.AmountDisplayContext
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.mintDisplayName
+import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.TokenParser
 import com.cashu.me.Core.Wallet.ReceiveFeeFailure
@@ -151,14 +152,14 @@ internal suspend fun tokenReviewDetails(
     token: String,
     info: TokenInfo,
     walletManager: WalletManager,
-    settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
 ): TokenReview {
     val p2pkLock = p2pkLockState(token) { targets ->
         // p2pkSigningKeysFor deliberately throws when no usable matching key is
         // held. Convert that expected guard into stable review state so an
         // unclaimable token can still identify its recipient before action.
         runCatching {
-            settingsManager.p2pkSigningKeysFor(targets).isNotEmpty()
+            p2pkKeyStore.p2pkSigningKeysFor(targets).isNotEmpty()
         }.getOrDefault(false)
     }
     return loadTokenReview(token, info, p2pkLock) { walletManager.previewReceiveToken(token) }

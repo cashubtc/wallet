@@ -83,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.Core.AmountFormatter
 import com.cashu.me.Core.AmountDisplayPrimary
+import com.cashu.me.Core.P2PKKeyStore
 import com.cashu.me.Core.PendingTokenClaimCheckResult
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.Wallet.isInsufficientBalance
@@ -216,6 +217,7 @@ internal fun validateP2PKRecipientKey(raw: String): P2PKRecipientKeyValidation {
 fun SendEcashScreen(
     walletManager: WalletManager,
     settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
     priceService: com.cashu.me.Core.PriceService,
     onClose: () -> Unit,
     onScanP2pk: (SendEcashDraft) -> Unit = {},
@@ -285,7 +287,7 @@ fun SendEcashScreen(
     // normalization and error copy cannot diverge by source.
     val p2pkValidation = remember(p2pkInput) { validateP2PKRecipientKey(p2pkInput) }
     val validatedP2pkPubkey = p2pkValidation.normalizedKey.takeIf { p2pkOn }
-    val primaryP2pkPublicKey = settingsManager.primaryP2PKKeyInfo()?.publicKey
+    val primaryP2pkPublicKey = p2pkKeyStore.primaryP2PKKeyInfo()?.publicKey
     val p2pkRecipientIsPrimaryKey = validatedP2pkPubkey?.let { recipient ->
         isPrimaryP2pkRecipient(
             recipient = recipient,
@@ -766,6 +768,7 @@ internal fun p2pkScannerQuickActionSpecs(
 @Composable
 internal fun rememberP2pkScannerQuickActions(
     settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
     onSelectKey: (String) -> Unit,
 ): List<ScannerQuickAction> {
     val settings by settingsManager.state.collectAsState()
@@ -776,7 +779,7 @@ internal fun rememberP2pkScannerQuickActions(
         context.getSystemService(ClipboardManager::class.java)
     }
     val haptics = rememberWalletHaptics()
-    val primaryPublicKey = settingsManager.primaryP2PKKeyInfo()?.publicKey
+    val primaryPublicKey = p2pkKeyStore.primaryP2PKKeyInfo()?.publicKey
     var clipboardHasText by remember(systemClipboard) {
         mutableStateOf(hasClipboardTextWithoutReading(systemClipboard))
     }

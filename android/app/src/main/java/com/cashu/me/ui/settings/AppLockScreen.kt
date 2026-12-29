@@ -87,14 +87,14 @@ fun AppLockScreen(
                 onCheckedChange = { enabled ->
                     showEnableFailure = false
                     if (!enabled) {
-                        settingsManager.setAppLockEnabled(false)
+                        settingsManager.update { copy(appLockEnabled = false) }
                     } else {
                         scope.launch {
                             isEnablingAppLock = true
                             try {
                                 val authenticated = enableAppLockAfterAuthentication(
                                     authenticate = { appLockManager.authenticateForAppLockEnablement(activity) },
-                                    setEnabled = settingsManager::setAppLockEnabled,
+                                    setEnabled = { value -> settingsManager.update { copy(appLockEnabled = value) } },
                                 )
                                 if (!authenticated) showEnableFailure = true
                             } finally {

@@ -64,7 +64,7 @@ class TokenService {
         
         // Sign with the full set: the seed-derived primary key plus any stored
         // device/imported keys. Lets a locked send be re-claimed by the sender.
-        let localP2PKSigningKeys = SettingsManager.shared.allP2PKSigningKeyHexes().map { SecretKey(hex: $0) }
+        let localP2PKSigningKeys = P2PKKeyStore.shared.allP2PKSigningKeyHexes().map { SecretKey(hex: $0) }
 
         // Create SendOptions
         // includeFee: false — the token carries exactly `amount`; the redeem
@@ -129,10 +129,10 @@ class TokenService {
         let transactionId = SagaTransactionId.transactionIdHex(operationId: operationId)
 
         if let normalizedP2PKPubkey,
-           SettingsManager.shared.p2pkKeys.contains(where: {
+           P2PKKeyStore.shared.p2pkKeys.contains(where: {
                normalizedP2PKForComparison($0.publicKey) == normalizedP2PKForComparison(normalizedP2PKPubkey)
            }) {
-            SettingsManager.shared.markP2PKKeyUsed(publicKey: normalizedP2PKPubkey)
+            P2PKKeyStore.shared.markP2PKKeyUsed(publicKey: normalizedP2PKPubkey)
         }
 
         return SendTokenResult(token: tokenString, fee: fee, transactionId: transactionId)
@@ -160,17 +160,17 @@ class TokenService {
 
         // Offer the full signing set (primary seed-derived key + stored keys) so a
         // token locked to the user's own identity is redeemable.
-        let localP2PKSigningKeys = SettingsManager.shared.allP2PKSigningKeyHexes().map { SecretKey(hex: $0) }
+        let localP2PKSigningKeys = P2PKKeyStore.shared.allP2PKSigningKeyHexes().map { SecretKey(hex: $0) }
         let tokenP2PKPubkeys = token.p2pkPubkeys()
 
         if !tokenP2PKPubkeys.isEmpty,
-           !tokenP2PKPubkeys.contains(where: { SettingsManager.shared.isKnownP2PKPublicKey($0) }) {
+           !tokenP2PKPubkeys.contains(where: { P2PKKeyStore.shared.isKnownP2PKPublicKey($0) }) {
             throw TokenServiceError.missingP2PKSigningKey
         }
 
         // A stored-key match is only needed to bump that key's "used" counter;
         // the primary key has no counter to advance.
-        let matchingLocalP2PKKey = SettingsManager.shared.p2pkKeys.first {
+        let matchingLocalP2PKKey = P2PKKeyStore.shared.p2pkKeys.first {
             let localKey = normalizedP2PKForComparison($0.publicKey)
             return tokenP2PKPubkeys.contains { normalizedP2PKForComparison($0) == localKey }
         }
@@ -205,7 +205,7 @@ class TokenService {
                 )
                 let amount = try await wallet.receive(token: token, options: receiveOptions)
                 if let matchingLocalP2PKKey {
-                    SettingsManager.shared.markP2PKKeyUsed(publicKey: matchingLocalP2PKKey.publicKey)
+                    P2PKKeyStore.shared.markP2PKKeyUsed(publicKey: matchingLocalP2PKKey.publicKey)
                 }
                 return amount.value
             } catch {
