@@ -875,6 +875,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             // Handed off from Send's can't-pay face; Pay invoice hands back
             // to Send's payment sheet the same way.
             MintTransferView(
+                walletManager: walletManager,
                 openedFromMintURL: openedFromMintURL,
                 pendingPayment: pendingPayment,
                 onPayPending: { payment in
@@ -897,7 +898,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
         case .sendEcash:
             // Swapped into the sheet from Send's method row, so there is no
             // stack to pop: X and swipe-down both abandon to the wallet.
-            SendView()
+            SendView(walletManager: walletManager)
                 .wallet(walletManager)
                 .presentationDetents([.large])
         case .nearbyPay:
@@ -907,7 +908,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             .wallet(walletManager)
         case .receiveLightning:
             // The request owns its compact detent; amount entry remains large.
-            ReceiveLightningView()
+            ReceiveLightningView(walletManager: walletManager)
                 .wallet(walletManager)
         case .connectMint:
             // Same surface the Send sheet shows when there are no mints — the
@@ -935,6 +936,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
         onTransferToMint: ((String, SendAmountDestination) -> Void)? = nil
     ) -> some View {
         UnifiedSendView(
+            walletManager: walletManager,
             initialDestination: initialDestination,
             initialAmountDestination: initialAmountDestination,
             autoAdvanceInitialDestination: autoAdvanceInitialDestination,

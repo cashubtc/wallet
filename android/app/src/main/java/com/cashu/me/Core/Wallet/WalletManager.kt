@@ -11,6 +11,7 @@ import com.cashu.me.Models.MeltPaymentResult
 import com.cashu.me.Models.MeltQuoteInfo
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.MintQuoteInfo
+import com.cashu.me.Models.MintQuoteRetryStatus
 import com.cashu.me.Models.MintTransferOutcome
 import com.cashu.me.Models.MintTransferPlan
 import com.cashu.me.Models.MintTransferStage
@@ -47,7 +48,7 @@ class WalletManager(
     pollQuotesInForeground: Boolean = true,
     private val externalServicesEnabled: Boolean = true,
     allowCleartextLocalTestMints: Boolean = false,
-) : NPCQuoteClaimHandler {
+) : NPCQuoteClaimHandler, MintTransferFlowWallet, ReceiveRequestFlowWallet, SendEcashFlowWallet, SendFlowWallet {
     @Serializable
     internal data class WalletReplacementSnapshot(
         val mnemonic: String?,
@@ -238,25 +239,25 @@ class WalletManager(
 
     suspend fun refreshMintInfo(force: Boolean = false) = mintRegistry.refreshMintInfo(force)
 
-    fun refreshOnchainConfirmations(mintUrl: String) = mintRegistry.refreshOnchainConfirmations(mintUrl)
+    override fun refreshOnchainConfirmations(mintUrl: String) = mintRegistry.refreshOnchainConfirmations(mintUrl)
 
     suspend fun storedAccountUnits(mintUrl: String): List<String> = mintRegistry.storedAccountUnits(mintUrl)
 
-    suspend fun unitBalance(mintUrl: String, unit: String): Long? = mintRegistry.unitBalance(mintUrl, unit)
+    override suspend fun unitBalance(mintUrl: String, unit: String): Long? = mintRegistry.unitBalance(mintUrl, unit)
 
-    suspend fun fetchLiveMintInfo(mintUrl: String): MintInfo? = mintRegistry.fetchLiveMintInfo(mintUrl)
+    override suspend fun fetchLiveMintInfo(mintUrl: String): MintInfo? = mintRegistry.fetchLiveMintInfo(mintUrl)
 
     fun isMintKnown(url: String): Boolean = mintRegistry.isMintKnown(url)
 
     // MARK: - Mint quotes
 
-    suspend fun createMintQuote(amount: Long?, method: PaymentMethodKind, unit: String = "sat", description: String? = null, targetMintUrl: String? = null): MintQuoteInfo =
+    override suspend fun createMintQuote(amount: Long?, method: PaymentMethodKind, unit: String, description: String?, targetMintUrl: String?): MintQuoteInfo =
         mintQuotes.createMintQuote(amount, method, unit, description, targetMintUrl)
 
-    suspend fun existingAmountlessBolt12Offer(unit: String, description: String? = null, targetMintUrl: String? = null): MintQuoteInfo? =
+    override suspend fun existingAmountlessBolt12Offer(unit: String, description: String?, targetMintUrl: String?): MintQuoteInfo? =
         mintQuotes.existingAmountlessBolt12Offer(unit, description, targetMintUrl)
 
-    suspend fun existingOnchainMintQuote(targetMintUrl: String? = null): MintQuoteInfo? =
+    override suspend fun existingOnchainMintQuote(targetMintUrl: String?): MintQuoteInfo? =
         mintQuotes.existingOnchainMintQuote(targetMintUrl)
 
     suspend fun recoverDeposit(request: DepositRecoveryRequest): DepositRecoveryResult = mintQuotes.recoverDeposit(request)
@@ -268,18 +269,18 @@ class WalletManager(
     suspend fun mintTokens(quoteId: String, unit: String, confirmationOwner: ReceiveConfirmationOwner): Long =
         mintQuotes.mintTokens(quoteId, unit, confirmationOwner)
 
-    internal suspend fun refreshPendingMintQuote(
+    override suspend fun refreshPendingMintQuote(
         quoteId: String,
         confirmationOwner: ReceiveConfirmationOwner?,
-        force: Boolean = false,
+        force: Boolean,
     ): MintQuoteSyncResult = mintQuotes.refreshPendingMintQuote(quoteId, confirmationOwner, force)
 
-    internal fun watchMintQuote(
+    override fun watchMintQuote(
         quoteId: String,
         confirmationOwner: ReceiveConfirmationOwner?,
     ): Flow<WatchedMintQuote> = mintQuotes.watchMintQuote(quoteId, confirmationOwner)
 
-    internal fun mintQuoteRetryStatus(quoteId: String) = mintQuotes.mintQuoteRetryStatus(quoteId)
+    override fun mintQuoteRetryStatus(quoteId: String): MintQuoteRetryStatus = mintQuotes.mintQuoteRetryStatus(quoteId)
 
     suspend fun syncPendingMintQuotesIfStale() = mintQuotes.syncPendingMintQuotesIfStale()
 
@@ -292,12 +293,12 @@ class WalletManager(
 
     // MARK: - Melts
 
-    suspend fun createMeltQuote(request: String, amountSats: Long? = null, preferredMintURL: String? = null): MeltQuoteInfo =
+    override suspend fun createMeltQuote(request: String, amountSats: Long?, preferredMintURL: String?): MeltQuoteInfo =
         melts.createMeltQuote(request, amountSats, preferredMintURL)
 
-    suspend fun meltTokens(quoteId: String, mintUrl: String? = null): MeltPaymentResult = melts.meltTokens(quoteId, mintUrl)
+    override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltPaymentResult = melts.meltTokens(quoteId, mintUrl)
 
-    suspend fun syncPendingMeltQuotes() = melts.syncPendingMeltQuotes()
+    override suspend fun syncPendingMeltQuotes() = melts.syncPendingMeltQuotes()
 
     // MARK: - Foreground quote polling
 
@@ -320,7 +321,7 @@ class WalletManager(
 
     // MARK: - Ecash tokens
 
-    suspend fun sendTokens(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String?, unit: String = "sat"): SendTokenResult =
+    override suspend fun sendTokens(amount: Long, memo: String?, p2pkPubkey: String?, mintUrl: String?, unit: String): SendTokenResult =
         ecash.sendTokens(amount, memo, p2pkPubkey, mintUrl, unit)
 
     /** The one payment that stays with its caller: see [EcashTokenCoordinator.sendContactlessToken]. */
@@ -329,7 +330,7 @@ class WalletManager(
 
     suspend fun checkPendingTokenStatus(transaction: WalletTransaction): Boolean = ecash.checkPendingTokenStatus(transaction)
 
-    suspend fun checkSentTokenClaim(token: String, mintUrl: String, unit: String = "sat"): Boolean =
+    override suspend fun checkSentTokenClaim(token: String, mintUrl: String, unit: String): Boolean =
         ecash.checkSentTokenClaim(token, mintUrl, unit)
 
     suspend fun checkAllPendingTokens(): Int = ecash.checkAllPendingTokens()
@@ -366,19 +367,19 @@ class WalletManager(
 
     // MARK: - Cashu Request payments
 
-    suspend fun estimateCashuPaymentRequestFee(amountSats: Long, mintUrl: String): Long =
+    override suspend fun estimateCashuPaymentRequestFee(amountSats: Long, mintUrl: String): Long =
         cashuRequestPayments.estimateCashuPaymentRequestFee(amountSats, mintUrl)
 
-    suspend fun payCashuPaymentRequest(encoded: String, customAmountSats: Long?, preferredMintURL: String?) =
+    override suspend fun payCashuPaymentRequest(encoded: String, customAmountSats: Long?, preferredMintURL: String?) =
         cashuRequestPayments.payCashuPaymentRequest(encoded, customAmountSats, preferredMintURL)
 
-    internal suspend fun acquireAndPayCashuPaymentRequest(
+    override suspend fun acquireAndPayCashuPaymentRequest(
         encoded: String,
         amountSats: Long,
         targetMintUrl: String,
     ): CashuRequestAcquireResult = cashuRequestPayments.acquireAndPayCashuPaymentRequest(encoded, amountSats, targetMintUrl)
 
-    internal suspend fun finishCashuRequestTopUpAndPay(
+    override suspend fun finishCashuRequestTopUpAndPay(
         encoded: String,
         amountSats: Long,
         targetMintUrl: String,
@@ -389,22 +390,22 @@ class WalletManager(
 
     fun hasUnfinishedMintTransfer(mintUrl: String): Boolean = mintTransfers.hasUnfinishedMintTransfer(mintUrl)
 
-    suspend fun prepareMintTransfer(sourceMintUrl: String, destinationMintUrl: String, amount: Long): MintTransferPlan =
+    override suspend fun prepareMintTransfer(sourceMintUrl: String, destinationMintUrl: String, amount: Long): MintTransferPlan =
         mintTransfers.prepareMintTransfer(sourceMintUrl, destinationMintUrl, amount)
 
-    suspend fun prepareMaxMintTransfer(sourceMintUrl: String, destinationMintUrl: String): MintTransferPlan =
+    override suspend fun prepareMaxMintTransfer(sourceMintUrl: String, destinationMintUrl: String): MintTransferPlan =
         mintTransfers.prepareMaxMintTransfer(sourceMintUrl, destinationMintUrl)
 
-    suspend fun executeMintTransfer(plan: MintTransferPlan, onStage: (MintTransferStage) -> Unit = {}): MintTransferOutcome =
+    override suspend fun executeMintTransfer(plan: MintTransferPlan, onStage: (MintTransferStage) -> Unit): MintTransferOutcome =
         mintTransfers.executeMintTransfer(plan, onStage)
 
-    fun discardMintTransferPlan(plan: MintTransferPlan) = mintTransfers.discardMintTransferPlan(plan)
+    override fun discardMintTransferPlan(plan: MintTransferPlan) = mintTransfers.discardMintTransferPlan(plan)
 
     // MARK: - Balances and history
 
     suspend fun refreshBalance() = ledger.refreshBalance()
 
-    suspend fun loadTransactions(includeRemoteObservations: Boolean = true) =
+    override suspend fun loadTransactions(includeRemoteObservations: Boolean) =
         ledger.loadTransactions(includeRemoteObservations)
 
     suspend fun refreshOnchainDepositObservations() = ledger.refreshOnchainDepositObservations()

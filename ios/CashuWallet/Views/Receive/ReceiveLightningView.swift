@@ -1,27 +1,6 @@
 import SwiftUI
 import Cdk
 
-private struct ReceiveRequestFailure {
-    enum Retry {
-        case setReusableAmount(amount: UInt64, mintURL: String?, unit: String)
-        case amountlessOffer(forceNew: Bool, mintURL: String?, unit: String)
-        case create(method: PaymentMethodKind, amountless: Bool, forceNew: Bool)
-
-        var method: PaymentMethodKind {
-            switch self {
-            case .setReusableAmount, .amountlessOffer:
-                return .bolt12
-            case .create(let method, _, _):
-                return method
-            }
-        }
-    }
-
-    let title: String
-    let message: String
-    let retry: Retry
-}
-
 /// The mint a Receive Bitcoin request uses. Picking a mint on that screen
 /// applies to this receive only, so the pick lives on the screen and the
 /// wallet's default mint is never changed by it. With no pick, or once the
@@ -64,70 +43,26 @@ struct ReceiveLightningView: View {
     @ObservedObject private var requestStore = CashuRequestStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var typedAmount = AmountEntry()
-    @State private var selectedMethod: PaymentMethodKind = .bolt11
-    /// BOLT12 only: when true the offer is amountless (sender chooses).
-    @State private var isAmountless = false
+    @State private var flow: ReceiveRequestFlow
     @State private var showMethodPicker = false
     @State private var showLightningAddress = false
-    @State private var mintQuote: MintQuoteInfo?
-    @State private var isCreatingRequest = false
-    @State private var isMinting = false
-    @State private var mintRetryStatus = MintQuoteRetryStatus()
-    @State private var isPaid = false
-    @State private var receivedAmount: UInt64?
-    @State private var reusablePaymentObservation = ReusableMintPaymentObservation()
-    @State private var requestFailure: ReceiveRequestFailure?
     @State private var showMintPicker = false
-    /// The mint picked on this screen, for this receive only. Nil until the
-    /// person picks one, so the screen opens on the default mint.
-    @State private var pickedMintURL: String?
     /// Reusable BOLT12 offer: drives the Amount-row pencil → amount picker sheet.
     @State private var showReusableAmountPicker = false
     /// Reusable BOLT12 offer: drives the Description-row pencil → editor sheet.
     @State private var showReusableDescriptionEditor = false
-    /// Description the next reusable BOLT12 offer is minted with. Initialized
-    /// once from the last presented amountless offer for this mint and unit, so
-    /// reopening reloads the described offer instead of minting a duplicate (CDK
-    /// never returns offer descriptions — the local memo is the only record).
-    @State private var offerDescription: String?
-    @State private var offerDescriptionLoaded = false
     /// VoiceOver Share action for the QR cards: ShareLink can't be invoked
     /// imperatively, so the accessibility action presents the share sheet.
     @State private var showShareSheet = false
     @State private var qrShareText = ""
-    /// Reads the wallet's watch of the quote on screen.
-    @State private var watchTask: Task<Void, Never>?
-    @State private var requestCreationTask: Task<Void, Never>?
-    @State private var expiryTimeRemaining: TimeInterval = 0
-    @State private var expiryTimer: Timer?
-    @State private var isExpired = false
-    /// The latest block explorer sighting. The mint says nothing until it
-    /// credits a deposit, so this is the only source of "in mempool" and
-    /// confirmations (DESIGN.md → On-chain receive status).
-    @State private var onchainObservation: OnchainPaymentObservation?
     /// The person asked for the address's QR back while a deposit is shown.
     @State private var showsDepositQR = false
-    /// Watches of the on-chain quotes abandoned via "Use new address", by quote:
-    /// a payment may already be racing toward the old address, so they go on for
-    /// the life of the sheet (Android parity).
-    @State private var abandonedQuoteTasks: [String: Task<Void, Never>] = [:]
-
-    // Multi-unit mint: the user's explicit unit pick for this receive (nil = the
-    // mint's default mintable unit), plus the picker flag.
-    @State private var selectedReceiveUnit: String?
     @State private var showUnitPicker = false
 
-    init(quote: MintQuoteInfo? = nil, pushed: Bool = false) {
+    init(walletManager: WalletManager, quote: MintQuoteInfo? = nil, pushed: Bool = false) {
         opensOnRequest = quote != nil
         isPushedPage = pushed && quote != nil
-        _mintQuote = State(initialValue: quote)
-        _selectedMethod = State(initialValue: quote?.paymentMethod ?? .bolt11)
-        _isAmountless = State(initialValue: quote?.isAmountless ?? false)
-        _offerDescription = State(initialValue: quote.flatMap {
-            CashuRequestStore.shared.intent(forQuoteId: $0.id)?.memo ?? $0.description
-        })
-        _offerDescriptionLoaded = State(initialValue: quote != nil)
+        _flow = State(initialValue: ReceiveRequestFlow(wallet: walletManager, quote: quote))
     }
 
     @State private var showTechnicalDetails = false
@@ -145,7 +80,7 @@ struct ReceiveLightningView: View {
     }
 
     private var showsCompactRequest: Bool {
-        mintQuote != nil && !isPaid && requestFailure == nil
+        flow.step == .request
     }
 
     var body: some View {
@@ -180,15 +115,15 @@ struct ReceiveLightningView: View {
             Group {
                 // Every face stops taking touches as it leaves: Copy and Share
                 // on the request sit where Done lands when the payment arrives.
-                if let failure = requestFailure {
+                if let failure = flow.failure {
                     requestFailureView(failure)
                         .transition(AnyTransition.opacity.combined(with: .leavesInert))
-                } else if isPaid, let quote = mintQuote {
+                } else if let receipt = flow.receipt {
                     // Payment received → the same full-screen success the pay/send
                     // flows use, replacing the (now-useless) QR entirely.
-                    receiveSuccessView(quote: quote)
+                    receiveSuccessView(receipt)
                         .transition(AnyTransition.opacity.combined(with: .leavesInert))
-                } else if let quote = mintQuote {
+                } else if let quote = flow.quote {
                     requestDisplayView(quote: quote)
                         .transition(reduceMotion ? AnyTransition.opacity.combined(with: .leavesInert) : .asymmetric(
                             insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -198,7 +133,7 @@ struct ReceiveLightningView: View {
                             removal: AnyTransition.opacity.animation(CashuMotion.crossFade)
                                 .combined(with: .leavesInert)
                         ))
-                } else if isCreatingRequest && (isAmountlessOffer || selectedMethod == .onchain) {
+                } else if flow.isCreating && (flow.isAmountlessOffer || flow.method == .onchain) {
                     // Auto-creating requests (amountless BOLT12 or onchain) have no
                     // keypad to host the spinner — show a dedicated overlay.
                     creatingOverlay
@@ -213,9 +148,9 @@ struct ReceiveLightningView: View {
                         ))
                 }
             }
-            .animation(CashuMotion.reflow, value: mintQuote != nil)
-            .animation(CashuMotion.reflow, value: isPaid)
-            .animation(CashuMotion.reflow, value: requestFailure != nil)
+            .animation(CashuMotion.reflow, value: flow.quote != nil)
+            .animation(CashuMotion.reflow, value: flow.receipt != nil)
+            .animation(CashuMotion.reflow, value: flow.failure != nil)
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle(screenTitle)
             // No nav bar chrome — the title floats over the black canvas. This
@@ -230,7 +165,7 @@ struct ReceiveLightningView: View {
                     }
                 }
 
-                if requestFailure == nil, let quote = mintQuote, !isPaid {
+                if flow.step == .request, let quote = flow.quote {
                     ToolbarItem(placement: .topBarTrailing) {
                         if quote.paymentMethod == .bolt12 || quote.paymentMethod == .onchain {
                             // Overflow menu keeps Share + New quieter than a
@@ -241,19 +176,19 @@ struct ReceiveLightningView: View {
                                 ShareLink(item: quote.request) {
                                     Label("Share", systemImage: "square.and.arrow.up")
                                 }
-                                .disabled(isCreatingRequest)
+                                .disabled(flow.isCreating)
                                 if quote.paymentMethod == .bolt12 {
                                     Button {
-                                        createNewAmountlessOffer(for: quote)
+                                        flow.newReusableOffer()
                                     } label: {
                                         Label(
-                                            isCreatingRequest ? "Creating…" : "New reusable invoice",
+                                            flow.isCreating ? "Creating…" : "New reusable invoice",
                                             systemImage: "arrow.2.squarepath"
                                         )
                                     }
-                                    .disabled(isCreatingRequest)
+                                    .disabled(flow.isCreating)
                                 } else {
-                                    if depositStatus(for: quote).isSeen {
+                                    if flow.depositStatus?.isSeen == true {
                                         Button {
                                             showsDepositQR.toggle()
                                         } label: {
@@ -264,15 +199,14 @@ struct ReceiveLightningView: View {
                                         }
                                     }
                                     Button {
-                                        trackAbandonedOnchainQuote()
-                                        createRequest(method: .onchain, amountless: false, forceNew: true)
+                                        flow.newAddress()
                                     } label: {
                                         Label(
-                                            isCreatingRequest ? "Creating…" : "New address",
+                                            flow.isCreating ? "Creating…" : "New address",
                                             systemImage: "arrow.clockwise"
                                         )
                                     }
-                                    .disabled(isCreatingRequest)
+                                    .disabled(flow.isCreating)
                                 }
                             } label: {
                                 Image(systemName: "ellipsis")
@@ -284,11 +218,11 @@ struct ReceiveLightningView: View {
                                 Image(systemName: "square.and.arrow.up")
                                     .toolbarIconTapTarget()
                             }
-                            .disabled(isCreatingRequest)
+                            .disabled(flow.isCreating)
                             .accessibilityLabel("Share request")
                         }
                     }
-                } else if requestFailure == nil && shouldShowMethodPicker && !isPaid {
+                } else if flow.step == .input && availableMethodOptions.count > 1 {
                     // Liquid Glass method switcher. On iOS 26 the toolbar renders
                     // bar buttons as glass, so this reads as a sibling of the
                     // close button by construction. Replaces the old inline
@@ -304,7 +238,7 @@ struct ReceiveLightningView: View {
                                 .contentTransition(.symbolEffect(.replace))
                                 .toolbarIconTapTarget()
                         }
-                        .disabled(isCreatingRequest)
+                        .disabled(flow.isCreating)
                         // Both reusable options share title + glyph, so the
                         // descriptor is what tells "fixed" from "any amount".
                         .accessibilityLabel("Receive method: \(selectedOption.friendlyTitle), \(selectedOption.friendlyDescriptor)")
@@ -315,18 +249,18 @@ struct ReceiveLightningView: View {
                 // Unit selector — only in the amount-entry state, for a mint that
                 // can mint more than one unit (on-chain is amountless, no unit).
                 // Declared after the method button so it sits to its right.
-                if requestFailure == nil, mintQuote == nil, selectedMethod != .onchain,
-                   let mint = receiveMint, mint.supportsMultipleMintUnits {
+                if flow.step == .input, flow.method != .onchain,
+                   let mint = flow.mint, mint.supportsMultipleMintUnits {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             HapticFeedback.selection()
                             showUnitPicker = true
                         } label: {
-                            Text(effectiveUnit.uppercased())
+                            Text(flow.unit.uppercased())
                                 .font(.subheadline.weight(.semibold))
                         }
-                        .disabled(isCreatingRequest)
-                        .accessibilityLabel("Unit: \(effectiveUnit.uppercased())")
+                        .disabled(flow.isCreating)
+                        .accessibilityLabel("Unit: \(flow.unit.uppercased())")
                         .accessibilityHint("Choose the unit to mint")
                     }
                 }
@@ -334,13 +268,7 @@ struct ReceiveLightningView: View {
             .sheet(isPresented: $showMintPicker) {
                 // onSelect keeps the pick on this screen. Without it the shared
                 // picker also saves the tapped mint as the wallet's default.
-                MintSelectorSheet(
-                    selectedMint: Binding(
-                        get: { receiveMint },
-                        set: { pickedMintURL = $0?.url }
-                    ),
-                    onSelect: { pickedMintURL = $0.url }
-                )
+                MintSelectorSheet(selectedMint: .constant(flow.mint), onSelect: { flow.selectMint($0) })
                     .wallet(walletManager)
             }
             .fullScreenCover(isPresented: $showLightningAddress) {
@@ -351,117 +279,47 @@ struct ReceiveLightningView: View {
                 MethodPickerSheet(
                     selectedOption: selectedOption,
                     options: availableMethodOptions,
-                    onSelect: { applyMethodOption($0) }
+                    onSelect: { flow.selectMethod($0) }
                 )
             }
             .sheet(isPresented: $showUnitPicker) {
                 UnitSelectorSheet(
-                    units: receiveMint?.mintUnits ?? ["sat"],
-                    selectedUnit: effectiveUnit,
-                    onSelect: selectReceiveUnit
+                    units: flow.mint?.mintUnits ?? ["sat"],
+                    selectedUnit: flow.unit,
+                    onSelect: { flow.selectUnit($0) }
                 )
             }
-            .onAppear {
-                syncSelectedMethodWithActiveMint()
-                loadStoredOfferDescriptionIfNeeded()
-            }
-            .onChange(of: receiveMint?.id) {
-                syncSelectedMethodWithActiveMint()
-                // Drop the previous mint's description and re-restore.
-                offerDescription = nil
-                offerDescriptionLoaded = false
-                loadStoredOfferDescriptionIfNeeded()
-            }
-            .onChange(of: mintSupportsBolt12Description) {
-                offerDescription = nil
-                offerDescriptionLoaded = false
-                loadStoredOfferDescriptionIfNeeded()
-            }
-            .onChange(of: effectiveUnit) {
-                offerDescriptionLoaded = false
-                loadStoredOfferDescriptionIfNeeded()
-            }
-            .onChange(of: selectedMethod) {
-                requestFailure = nil
-                onchainObservation = nil
-                // `isAmountless` is owned by the picked `ReceiveMethodOption` now
-                // (set in `applyMethodOption`); don't recompute it from the empty
-                // field here — that would fight the user's explicit picker choice.
-            }
-            .onChange(of: mintQuote?.id) { _, quoteID in
-                mintRetryStatus = quoteID.map(walletManager.mintQuoteRetryStatus)
-                    ?? MintQuoteRetryStatus()
-                showsDepositQR = false
-            }
-            .onChange(of: mintRetryStatus.state) { oldState, newState in
+            .onAppear { flow.start() }
+            .onChange(of: flow.mint?.id) { flow.mintChanged() }
+            .onChange(of: flow.supportsOfferDescription) { flow.offerContextChanged() }
+            .onChange(of: flow.unit) { flow.offerContextChanged() }
+            .onChange(of: flow.quote?.id) { showsDepositQR = false }
+            .onChange(of: flow.retryStatus.state) { oldState, newState in
                 // On-chain announces through its Status row; the attention
                 // notice announces itself.
-                guard oldState != newState, mintQuote?.paymentMethod != .onchain,
+                guard oldState != newState, flow.quote?.paymentMethod != .onchain,
                       newState == .retryScheduled else { return }
                 AccessibilityNotification.Announcement("Payment received. Retrying automatically.").post()
             }
-            .keepsAmountEntry($typedAmount, as: amount)
-            .onDisappear {
-                requestCreationTask?.cancel()
-                requestCreationTask = nil
-                isCreatingRequest = false
-                expiryTimer?.invalidate()
-                expiryTimer = nil
-                stopWatching()
-                stopWatchingAbandonedQuotes()
-            }
+            .keepsAmountEntry($flow.typedAmount, as: flow.amount)
+            .onDisappear { flow.close() }
     }
 
     // MARK: - Computed Properties
 
-    /// The mint this receive uses: the screen's own pick, else the default
-    /// mint. A request on screen always speaks for its own quote's mint.
-    private var receiveMint: MintInfo? {
-        ReceiveMintSelection.mint(
-            in: walletMints.all,
-            pickedURL: pickedMintURL,
-            defaultMint: walletMints.active
-        )
-    }
-
-    private var availableMintMethods: [PaymentMethodKind] {
-        let methods = receiveMint?.supportedMintMethods ?? [.bolt11]
-        let orderedMethods = PaymentMethodKind.allCases.filter { methods.contains($0) }
-        return orderedMethods.isEmpty ? [.bolt11] : orderedMethods
-    }
-
-    /// Fail closed: only mints that advertised NUT-04 bolt12 description=true
-    /// get a Description row / description minting.
-    private var mintSupportsBolt12Description: Bool {
-        if let mintQuote {
-            return walletMints.all.first { $0.url == mintQuote.mintURL }?.supportsBolt12MintDescription == true
-        }
-        return receiveMint?.supportsBolt12MintDescription == true
-    }
-
-    /// Description threaded into mintQuote only when the mint advertises it.
-    private var advertisedOfferDescription: String? {
-        mintSupportsBolt12Description ? offerDescription : nil
-    }
-
     /// Picker rows are derived from the mint's supported payment methods.
     private var availableMethodOptions: [ReceiveMethodOption] {
-        ReceiveMethodOption.options(for: availableMintMethods)
+        ReceiveMethodOption.options(for: flow.methods)
     }
 
-    /// The option mirroring the current (selectedMethod, isAmountless) state —
+    /// The option mirroring the flow's (method, isAmountless) state —
     /// drives the picker highlight and the nav-bar switcher.
     private var selectedOption: ReceiveMethodOption {
-        ReceiveMethodOption.current(method: selectedMethod, isAmountless: isAmountless)
-    }
-
-    private var shouldShowMethodPicker: Bool {
-        // Count user-facing options rather than raw mint capabilities.
-        availableMethodOptions.count > 1
+        ReceiveMethodOption.current(method: flow.method, isAmountless: flow.isAmountless)
     }
 
     private var screenTitle: String {
-        let method = requestFailure?.retry.method ?? mintQuote?.paymentMethod
+        let method = flow.failure?.retry.method ?? flow.quote?.paymentMethod
         guard let method else { return "Receive" }
 
         switch method {
@@ -471,15 +329,11 @@ struct ReceiveLightningView: View {
             return "Reusable Invoice"
         case .onchain:
             // Seen is not received: the title waits for the ecash.
-            if requestFailure == nil, let mintQuote, depositStatus(for: mintQuote).isSeen {
+            if flow.failure == nil, flow.depositStatus?.isSeen == true {
                 return "Receiving Bitcoin"
             }
             return "Bitcoin Address"
         }
-    }
-
-    private func requestFailureTitle(for method: PaymentMethodKind) -> String {
-        method == .onchain ? "Couldn't Create Address" : "Couldn't Create Invoice"
     }
 
     private func requestFailureView(_ failure: ReceiveRequestFailure) -> some View {
@@ -487,64 +341,15 @@ struct ReceiveLightningView: View {
             details: [],
             phase: .failure(message: failure.message),
             failureTitle: failure.title,
-            onDone: { requestFailure = nil },
-            onRetry: { retryRequest(failure.retry) }
+            onDone: { flow.dismissFailure() },
+            onRetry: { flow.tryAgain() }
         )
-    }
-
-    private func retryRequest(_ retry: ReceiveRequestFailure.Retry) {
-        requestFailure = nil
-        switch retry {
-        case .setReusableAmount(let amount, let mintURL, let unit):
-            setReusableOfferAmount(amount, mintURL: mintURL, unit: unit)
-        case .amountlessOffer(let forceNew, let mintURL, let unit):
-            loadOrCreateAmountlessOffer(forceNew: forceNew, mintURL: mintURL, unit: unit)
-        case .create(let method, let amountless, let forceNew):
-            createRequest(method: method, amountless: amountless, forceNew: forceNew)
-        }
-    }
-
-    /// The typed amount in the active unit, at the current price.
-    private var amount: AmountEntry {
-        typedAmount.reexpressed(
-            unit: effectiveUnit,
-            display: AmountDisplayContext(settings: settings, price: priceService)
-        )
-    }
-
-    // MARK: - Active mint unit
-
-    /// The unit this receive will mint into — the user's pick when the mint can
-    /// mint it, otherwise the mint's default mintable unit. Auto-resets when the
-    /// active mint changes to one that can't mint the selection.
-    private var effectiveUnit: String {
-        mintQuote?.unit ?? receiveMint?.resolvedMintUnit(selectedReceiveUnit) ?? "sat"
-    }
-
-    private func selectReceiveUnit(_ unit: String) {
-        selectedReceiveUnit = unit
-        typedAmount.raw = ""
-        requestFailure = nil
-        HapticFeedback.selection()
     }
 
     /// Format a mint-quote amount in its own unit: sats keep the existing style,
     /// other units render via their `Currency` (e.g. "€5.00").
     private func formatQuoteAmount(_ amount: UInt64, unit: String) -> String {
         AmountFormatter.mintUnitText(amount, unit: unit, useBitcoinSymbol: settings.useBitcoinSymbol)
-    }
-
-    /// The one path that submits no amount: a BOLT12 offer with "Any amount" lit.
-    /// Everything else (BOLT11, on-chain, a BOLT12 offer with a typed amount)
-    /// requires a positive value.
-    private var isAmountlessOffer: Bool {
-        selectedMethod == .bolt12 && isAmountless
-    }
-
-    private var canCreateRequest: Bool {
-        guard !isCreatingRequest else { return false }
-        if isAmountlessOffer { return true }
-        return !amount.isZero
     }
 
     // MARK: - Amount Input View
@@ -576,34 +381,30 @@ struct ReceiveLightningView: View {
             // re-centred the hero amount 28pt lower in a single frame. Disabled
             // rather than stripped of its chevron, which would re-centre the
             // mint's name.
-            if let mint = receiveMint {
+            if let mint = flow.mint {
                 mintSelector(mint: mint)
-                    .disabled(isCreatingRequest)
+                    .disabled(flow.isCreating)
                     // Aligned to the number pad below, not the CTA.
                     .padding(.horizontal, NumberPadMetrics.gutter)
                     .padding(.bottom, 8)
             }
 
-            NumberPadAmountInput(entry: Binding(get: { amount }, set: { typedAmount = $0 }))
+            NumberPadAmountInput(entry: Binding(get: { flow.amount }, set: { flow.type($0) }))
                 .padding(.horizontal, NumberPadMetrics.gutter)
-                .onChange(of: typedAmount.raw) { _, newValue in
-                    // Typing a digit takes over from the amountless offer.
-                    if isAmountless && !newValue.isEmpty { isAmountless = false }
-                }
 
-            Button(action: createRequest) {
+            Button(action: { flow.createRequest() }) {
                 LoadingButtonLabel(
-                    title: selectedMethod.createActionTitle,
-                    isLoading: isCreatingRequest
+                    title: flow.method.createActionTitle,
+                    isLoading: flow.isCreating
                 )
             }
             // Quiet tonal fill, matching Android's gray keypad CTA — the white
             // ink stays reserved for the pay-confirm commit.
             .flatSheetSecondaryButton()
             .accessibilityIdentifier("receive-lightning-create-request")
-            .accessibilityLabel(selectedMethod.createActionTitle)
-            .accessibilityValue(isCreatingRequest ? "In progress" : "")
-            .disabled(!canCreateRequest)
+            .accessibilityLabel(flow.method.createActionTitle)
+            .accessibilityValue(flow.isCreating ? "In progress" : "")
+            .disabled(!flow.canCreate)
             .padding(.horizontal)
             .padding(.top, 16)
             .padding(.bottom, 16)
@@ -612,37 +413,37 @@ struct ReceiveLightningView: View {
 
     private var amountHero: some View {
         VStack(spacing: 12) {
-            if selectedMethod == .onchain {
+            if flow.method == .onchain {
                 methodBadge
                     .transition(.opacity)
             }
 
             CurrencyAmountDisplay(
-                entry: amount,
+                entry: flow.amount,
                 primary: $settings.amountDisplayPrimary,
                 accessibilityPrefix: "Request amount"
             )
         }
-        .animation(CashuMotion.settle, value: selectedMethod)
+        .animation(CashuMotion.settle, value: flow.method)
     }
 
     /// All-caps "ON-CHAIN" label sitting above the amount. On-chain receive is
     /// unusual enough to warrant the callout; Lightning and reusable invoices
     /// rely on the nav-bar glyph alone, so this only renders for on-chain.
     private var methodBadge: some View {
-        Text(selectedMethod.displayName.uppercased())
+        Text(flow.method.displayName.uppercased())
             .font(.caption.weight(.medium))
             .foregroundStyle(.secondary)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(.quaternary, in: Capsule())
-            .accessibilityLabel("Method: \(selectedMethod.friendlyTitle)")
+            .accessibilityLabel("Method: \(flow.method.friendlyTitle)")
     }
 
     /// Shown while auto-creating a request (amountless BOLT12 or onchain address),
     /// between the picker dismissing and the QR sliding in.
     private var creatingOverlay: some View {
-        let label = selectedMethod == .onchain ? "Generating address" : "Creating reusable invoice"
+        let label = flow.method == .onchain ? "Generating address" : "Creating reusable invoice"
         return VStack(spacing: 16) {
             ProgressView()
                 .controlSize(.large)
@@ -672,23 +473,31 @@ struct ReceiveLightningView: View {
     /// Receive and History share the QR, amount, status, details, and actions.
     @ViewBuilder
     private func requestDisplayView(quote: MintQuoteInfo) -> some View {
+        // Read here and not in the closures below, which run on while this face
+        // leaves: it goes out as it was, not with what its successor shows.
+        let isCreating = flow.isCreating
+        let deposit = flow.depositStatus
+        let showsDeposit = showsDepositFace
+        let badge = statusBadge
+        let countdown = flow.isExpired ? 0 : flow.expiryTimeRemaining
+        let explorerURL = blockExplorerURL(for: quote)
+        let explorerLabel = blockExplorerLabel(for: quote)
         VStack(spacing: 0) {
             PaymentDetailContent(fitsContent: true) { qrSize in
                 // Once a deposit is seen its amount takes the QR's place, in
                 // the same square, so the sheet keeps its height.
-                let showsDeposit = showsDepositFace(for: quote)
                 ZStack {
                     PaymentCodeCard(
                         content: quote.request, size: qrSize,
-                        isLoading: isCreatingRequest,
+                        isLoading: isCreating,
                         onCopy: { copyRequest(quote.request) },
                         onShare: { shareQuoteRequest(quote.request) }
                     )
                     .opacity(showsDeposit ? 0 : 1)
                     .allowsHitTesting(!showsDeposit)
                     .accessibilityHidden(showsDeposit)
-                    if quote.paymentMethod == .onchain {
-                        depositFace(for: quote)
+                    if let deposit {
+                        depositFace(deposit, for: quote)
                             .frame(width: qrSize + 32, height: qrSize + 32)
                             .opacity(showsDeposit ? 1 : 0)
                             .accessibilityHidden(!showsDeposit)
@@ -703,19 +512,18 @@ struct ReceiveLightningView: View {
                     // On-chain keeps nothing above its rows: a deposit shows in
                     // the QR's square, so no line appears or disappears here.
                     if quote.paymentMethod != .onchain, !quote.isAmountless { amountSummary(for: quote) }
-                    if quote.paymentMethod != .onchain { statusBadge }
+                    if quote.paymentMethod != .onchain { badge }
 
-                    if quote.paymentMethod == .bolt11, quote.amountPaid == 0,
-                       !isPaid && !isExpired && expiryTimeRemaining > 0 {
+                    if quote.paymentMethod == .bolt11, quote.amountPaid == 0, countdown > 0 {
                         HStack(spacing: 5) {
                             Image(systemName: "timer").font(.caption2)
                             // Ticks every second on a centred line: tabular
                             // digits keep the line from shuffling sideways.
-                            Text("Expires in \(formatTimeRemaining(expiryTimeRemaining))")
+                            Text("Expires in \(formatTimeRemaining(countdown))")
                                 .font(.footnote)
                                 .monospacedDigit()
                         }
-                        .foregroundStyle(expiryTimeRemaining < 60
+                        .foregroundStyle(countdown < 60
                             ? ErrorSeverity.error.foreground : Color.primary.opacity(0.5))
                     }
 
@@ -723,7 +531,7 @@ struct ReceiveLightningView: View {
                         if quote.paymentMethod == .onchain {
                             // An address that expired with nothing paid has no
                             // amount to show, so it says so in a Status row.
-                            if case .expired = depositStatus(for: quote) {
+                            if deposit == .expired {
                                 OnchainDepositStatusRow(
                                     status: .expired,
                                     useBitcoinSymbol: settings.useBitcoinSymbol
@@ -733,11 +541,11 @@ struct ReceiveLightningView: View {
                                                symbol: "doc.on.doc", hint: "Copies the Bitcoin address") {
                                 copyRequest(quote.request)
                             }
-                            .disabled(isCreatingRequest)
-                            .opacity(isCreatingRequest ? 0.5 : 1)
+                            .disabled(isCreating)
+                            .opacity(isCreating ? 0.5 : 1)
                         }
-                        PaymentMetadataRow(label: "Mint", value: mintDisplayValue(for: quote) ?? "Unknown mint")
-                        if quote.paymentMethod == .bolt12 && mintSupportsBolt12Description {
+                        PaymentMetadataRow(label: "Mint", value: flow.mintName(of: quote) ?? "Unknown mint")
+                        if quote.paymentMethod == .bolt12 && flow.supportsOfferDescription {
                             // With nothing written yet the row is the action itself.
                             let written = requestStore.intent(forQuoteId: quote.id)?.memo ?? quote.description
                             let description = written?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
@@ -748,8 +556,8 @@ struct ReceiveLightningView: View {
                                 actionLabel: description == nil ? "Add a description" : nil,
                                 action: { showReusableDescriptionEditor = true }
                             )
-                            .disabled(isCreatingRequest)
-                            .opacity(isCreatingRequest ? 0.5 : 1)
+                            .disabled(isCreating)
+                            .opacity(isCreating ? 0.5 : 1)
                         } else if let description = requestStore.intent(forQuoteId: quote.id)?.displayDescription
                             ?? MintQuoteDomain.normalizedOfferDescription(quote.description) {
                             DescriptionDetailRow(description: description)
@@ -763,15 +571,15 @@ struct ReceiveLightningView: View {
                                 actionLabel: fixedAmount == nil ? "Set an amount" : nil,
                                 action: { showReusableAmountPicker = true }
                             )
-                            .disabled(isCreatingRequest)
-                            .opacity(isCreatingRequest ? 0.5 : 1)
+                            .disabled(isCreating)
+                            .opacity(isCreating ? 0.5 : 1)
                             if quote.amountIssued > 0 {
                                 PaymentMetadataRow(label: "Total received",
                                           value: formatQuoteAmount(quote.amountIssued, unit: quote.unit))
                             }
                         }
-                        if let explorerURL = blockExplorerURL(for: quote) {
-                            PaymentExplorerLink(label: blockExplorerLabel(for: quote), url: explorerURL)
+                        if let explorerURL {
+                            PaymentExplorerLink(label: explorerLabel, url: explorerURL)
                         }
                         if requestStore.intent(forQuoteId: quote.id) != nil || detailTransaction(for: quote) != nil {
                             PaymentDetailsButton { showTechnicalDetails = true }
@@ -785,7 +593,7 @@ struct ReceiveLightningView: View {
                 Text(primaryActionTitle(for: quote))
             }
             .flatSheetSecondaryButton()
-            .disabled(isCreatingRequest)
+            .disabled(isCreating)
             // Arrives where the amount's Create button was, so it waits out
             // the swap before taking a tap.
             .settlesBeforeTaps()
@@ -802,49 +610,34 @@ struct ReceiveLightningView: View {
             }
         }
         .task(id: quote.id) {
-            await walletManager.loadTransactions(includeRemoteObservations: false)
+            await flow.loadHistory()
         }
-        .onAppear { startDisplayingQuote(quote) }
-        .onChange(of: mintQuote?.id) {
-            if let quote = mintQuote { startDisplayingQuote(quote) }
-        }
+        .onAppear { flow.present() }
+        .onChange(of: flow.quote?.id) { flow.present() }
         .sheet(isPresented: $showReusableAmountPicker) {
             CashuRequestAmountPickerSheet(
                 currentAmount: quote.isAmountless ? nil : quote.amount,
                 unit: quote.unit,
-                onSelect: { setReusableOfferAmount($0, mintURL: quote.mintURL, unit: quote.unit) }
+                onSelect: { flow.setOfferAmount($0) }
             )
         }
         .sheet(isPresented: $showReusableDescriptionEditor) {
-            if mintSupportsBolt12Description {
+            if flow.supportsOfferDescription {
                 ReusableOfferDescriptionSheet(
                     currentDescription: requestStore.intent(forQuoteId: quote.id)?.memo
                         ?? quote.description,
-                    onDone: { setReusableOfferDescription($0) }
+                    onDone: { flow.setOfferDescription($0) }
                 )
             }
         }
     }
 
-    private func startDisplayingQuote(_ quote: MintQuoteInfo) {
-        reusablePaymentObservation.startObserving(quoteID: quote.id, amountIssued: quote.amountIssued)
-        if quote.paymentMethod == .bolt12 { persistReceiveIntent(for: quote) }
-        mintRetryStatus = walletManager.mintQuoteRetryStatus(quoteID: quote.id)
-        // The last sighting, so a reopened sheet is current at once.
-        if quote.paymentMethod == .onchain {
-            onchainObservation = walletManager.storedOnchainObservation(quoteId: quote.id)
-        }
-        startWatching(quote)
-        if quote.paymentMethod != .bolt12 { startExpiryCountdown(quote: quote) }
-    }
-
-    private func showsDepositFace(for quote: MintQuoteInfo) -> Bool {
-        quote.paymentMethod == .onchain && !showsDepositQR && depositStatus(for: quote).isSeen
+    private var showsDepositFace: Bool {
+        !showsDepositQR && flow.depositStatus?.isSeen == true
     }
 
     /// The deposit's amount, with what is happening and how far along it is.
-    private func depositFace(for quote: MintQuoteInfo) -> some View {
-        let status = depositStatus(for: quote)
+    private func depositFace(_ status: OnchainDepositStatus, for quote: MintQuoteInfo) -> some View {
         let amount = status.depositAmount ?? 0
         return VStack(spacing: 4) {
             AmountLockup(
@@ -861,8 +654,7 @@ struct ReceiveLightningView: View {
         .accessibilityIdentifier("cashu.receive.onchain-deposit")
         // Ask the mint what it waits for once there is a deposit to measure.
         .task(id: status.isSeen) {
-            guard status.isSeen, let mintURL = quote.mintURL else { return }
-            await walletManager.refreshOnchainConfirmations(mintURL: mintURL)
+            if status.isSeen { await flow.depositSeen() }
         }
     }
 
@@ -876,39 +668,17 @@ struct ReceiveLightningView: View {
     /// Copy while the QR is up. Once a deposit shows, Done, or Retry Now when
     /// adding it has failed repeatedly.
     private func primaryActionTitle(for quote: MintQuoteInfo) -> String {
-        guard showsDepositFace(for: quote) else { return copyButtonTitle(for: quote) }
-        return depositStatus(for: quote).needsAttention ? "Retry Now" : "Done"
+        guard showsDepositFace else { return copyButtonTitle(for: quote) }
+        return flow.depositStatus?.needsAttention == true ? "Retry Now" : "Done"
     }
 
     private func primaryAction(for quote: MintQuoteInfo) {
-        guard showsDepositFace(for: quote) else { return copyRequest(quote.request) }
-        if depositStatus(for: quote).needsAttention {
-            retryPendingMintQuote()
+        guard showsDepositFace else { return copyRequest(quote.request) }
+        if flow.depositStatus?.needsAttention == true {
+            flow.retryIssuing()
         } else {
             dismiss()
         }
-    }
-
-    /// Where the deposit stands. The mint's counters outrank a sighting,
-    /// and a sighting outranks the quote's expiry.
-    private func depositStatus(for quote: MintQuoteInfo) -> OnchainDepositStatus {
-        OnchainDepositStatus.resolve(
-            amountPaid: quote.amountPaid,
-            amountIssued: quote.amountIssued,
-            observation: onchainObservation,
-            retryState: isMinting ? .none : mintRetryStatus.state,
-            isPastExpiry: isExpired
-        )
-    }
-
-    /// Friendly name of the quote's issuing mint. A quote remains bound to this
-    /// mint even if the user changes the wallet's active mint later.
-    private func mintDisplayValue(for quote: MintQuoteInfo) -> String? {
-        guard let mintURL = quote.mintURL else { return nil }
-        guard let mint = walletMints.all.first(where: { $0.url == mintURL }) else {
-            return extractMintHost(mintURL)
-        }
-        return mint.name.isEmpty ? extractMintHost(mintURL) : mint.name
     }
 
     /// Full-screen success shown once ecash is issued — the exact same
@@ -916,14 +686,14 @@ struct ReceiveLightningView: View {
     /// identically to a sent one (checkmark → title → detail block → Done).
     /// Stays until the user taps Done. This view is reached only after the
     /// reconciliation path has verified that ecash was issued.
-    private func receiveSuccessView(quote: MintQuoteInfo) -> some View {
+    private func receiveSuccessView(_ receipt: ReceiveReceipt) -> some View {
         PaymentStatusView(
-            details: receiveSuccessRows(quote: quote),
+            details: receiveSuccessRows(receipt),
             phase: .success,
             successTitle: "Payment Received",
             onDone: {
-                if quote.paymentMethod == .bolt12 {
-                    isPaid = false
+                if receipt.method == .bolt12 {
+                    flow.returnToRequest()
                 } else {
                     dismiss()
                 }
@@ -932,16 +702,13 @@ struct ReceiveLightningView: View {
         )
     }
 
-    private func receiveSuccessRows(quote: MintQuoteInfo) -> [PaymentStatusView.DetailRow] {
-        var rows: [PaymentStatusView.DetailRow] = []
-        if let amount = receivedAmount ?? quote.amount {
-            rows.append(.init(
-                label: "Amount",
-                isAmount: true,
-                value: formatQuoteAmount(amount, unit: quote.unit)
-            ))
-        }
-        if quote.paymentMethod != .bolt11, let mint = mintDisplayValue(for: quote) {
+    private func receiveSuccessRows(_ receipt: ReceiveReceipt) -> [PaymentStatusView.DetailRow] {
+        var rows: [PaymentStatusView.DetailRow] = [.init(
+            label: "Amount",
+            isAmount: true,
+            value: formatQuoteAmount(receipt.amount, unit: receipt.unit)
+        )]
+        if receipt.method != .bolt11, let mint = receipt.mintName {
             rows.append(.init(
                 label: "Mint",
                 value: mint
@@ -973,7 +740,7 @@ struct ReceiveLightningView: View {
         Group {
             // Lightning settles in seconds: nothing while waiting, and status
             // only once money has actually arrived (DESIGN.md §6.7).
-            if isMinting {
+            if flow.isIssuing {
                 HStack(spacing: 6) {
                     ProgressView()
                         .tint(.accentColor)
@@ -983,7 +750,7 @@ struct ReceiveLightningView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .transition(.opacity)
-            } else if isExpired, (mintQuote?.mintableAmount ?? 0) == 0 {
+            } else if flow.isExpired, (flow.quote?.mintableAmount ?? 0) == 0 {
                 HStack(spacing: 6) {
                     Image(systemName: "xmark.circle.fill")
                         .accessibilityHidden(true)
@@ -994,11 +761,11 @@ struct ReceiveLightningView: View {
                 // moved off Color.red — the two states of one clock.
                 .foregroundStyle(ErrorSeverity.error.foreground)
                 .transition(.opacity)
-            } else if (mintQuote?.mintableAmount ?? 0) > 0,
-                      mintRetryStatus.state == .needsAttention {
+            } else if (flow.quote?.mintableAmount ?? 0) > 0,
+                      flow.retryStatus.state == .needsAttention {
                 // Repeated failures: the status line itself retries, with the
                 // same trailing glyph the on-chain Status row uses.
-                Button(action: retryPendingMintQuote) {
+                Button(action: { flow.retryIssuing() }) {
                     // The glyph is inline so a wrapped line still ends with it.
                     (Text("Payment received, not added yet ")
                         + Text(Image(systemName: "arrow.clockwise")).font(.footnote).foregroundStyle(.tertiary))
@@ -1014,18 +781,18 @@ struct ReceiveLightningView: View {
                 .accessibilityLabel("Payment received, not added to your wallet yet. It's safe and we'll keep trying.")
                 .accessibilityHint("Tries to add the payment to your wallet again")
                 .transition(AnyTransition.opacity.combined(with: .leavesInert))
-            } else if (mintQuote?.mintableAmount ?? 0) > 0,
-                      mintRetryStatus.state == .retryScheduled {
+            } else if (flow.quote?.mintableAmount ?? 0) > 0,
+                      flow.retryStatus.state == .retryScheduled {
                 Text("Payment received, retrying")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .transition(.opacity)
-            } else if (mintQuote?.mintableAmount ?? 0) > 0 {
+            } else if (flow.quote?.mintableAmount ?? 0) > 0 {
                 Text("Adding to wallet…")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .transition(.opacity)
-            } else if let quote = mintQuote,
+            } else if let quote = flow.quote,
                       quote.paymentMethod == .bolt12,
                       quote.amountIssued > 0,
                       quote.mintableAmount == 0 {
@@ -1040,7 +807,7 @@ struct ReceiveLightningView: View {
                 // The one line here that celebrates: a reusable offer has been
                 // paid and is ready again, so it scales in and its seal bounces.
                 .transition(reduceMotion ? .opacity : .asymmetric(insertion: .scale(scale: 0.9).combined(with: .opacity), removal: .opacity))
-            } else if mintQuote?.state == .paid || mintQuote?.state == .issued {
+            } else if flow.quote?.state == .paid || flow.quote?.state == .issued {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.seal.fill")
                         .accessibilityHidden(true)
@@ -1056,17 +823,13 @@ struct ReceiveLightningView: View {
                 .transition(.opacity)
             }
         }
-        .animation(CashuMotion.crossFade, value: isPaid)
-        .animation(CashuMotion.crossFade, value: isMinting)
-        .animation(CashuMotion.crossFade, value: isExpired)
-        .animation(CashuMotion.crossFade, value: mintRetryStatus.state)
+        .animation(CashuMotion.crossFade, value: flow.receipt != nil)
+        .animation(CashuMotion.crossFade, value: flow.isIssuing)
+        .animation(CashuMotion.crossFade, value: flow.isExpired)
+        .animation(CashuMotion.crossFade, value: flow.retryStatus.state)
     }
 
     // MARK: - Helpers
-
-    private func extractMintHost(_ url: String) -> String {
-        URL(string: url)?.host ?? url
-    }
 
     private func formatTimeRemaining(_ seconds: TimeInterval) -> String {
         guard seconds > 0 else { return "Expired" }
@@ -1100,7 +863,7 @@ struct ReceiveLightningView: View {
     private func blockExplorerURL(for quote: MintQuoteInfo) -> URL? {
         guard quote.paymentMethod == .onchain else { return nil }
 
-        if let txid = onchainObservation?.txid {
+        if let txid = flow.deposit?.txid {
             return OnchainExplorer.transactionWebURL(
                 for: txid,
                 address: quote.request,
@@ -1116,335 +879,13 @@ struct ReceiveLightningView: View {
             return "View in block explorer"
         }
 
-        return onchainObservation == nil
+        return flow.deposit == nil
             ? "View address in block explorer"
             : "View transaction in block explorer"
     }
 
-    private func syncSelectedMethodWithActiveMint() {
-        guard mintQuote == nil else { return }
-        let previousUnit = effectiveUnit
-        // A different mint may not mint the previously-picked unit — clear the
-        // explicit choice so `effectiveUnit` falls back to the new mint's default.
-        selectedReceiveUnit = nil
-        if effectiveUnit != previousUnit {
-            typedAmount.raw = ""
-        }
-        guard availableMintMethods.contains(selectedMethod) else {
-            let fallback = availableMintMethods.first ?? .bolt11
-            selectedMethod = fallback
-            // BOLT12 is now exclusively amountless (the fixed-amount row was
-            // retired), so a fallback onto bolt12 — e.g. a mint that supports
-            // only bolt12 — must land on the amountless path, not a keypad.
-            // Every other rail enters its amount on the keypad.
-            isAmountless = (fallback == .bolt12)
-            return
-        }
-    }
-
-    // MARK: - Actions
-
-    /// Translate a picked `ReceiveMethodOption` into state + side effects. The
-    /// single place that owns the (method, isAmountless) transition, so there's
-    /// no split between a sheet binding-write and an `onChange` reaction.
-    private func applyMethodOption(_ option: ReceiveMethodOption) {
-        if option.method == .onchain {
-            // Onchain: no amount needed — generate an address immediately.
-            selectedMethod = .onchain
-            isAmountless = false
-            typedAmount.raw = ""
-            createRequest(method: .onchain, amountless: false)
-        } else if option.autoCreates {
-            // Any-amount reusable offer: skip the keypad and create now. Set
-            // state so the overlay/title/switcher reflect the reusable method,
-            // then create with EXPLICIT params (don't rely on the @State writes
-            // above having propagated by the time `createRequest` reads them).
-            selectedMethod = option.method   // .bolt12
-            isAmountless = true
-            typedAmount.raw = ""
-            loadOrCreateAmountlessOffer()
-        } else {
-            // Amount-requiring rails: land on the amount screen.
-            selectedMethod = option.method
-            isAmountless = false
-        }
-    }
-
-    private func createRequest() {
-        createRequest(method: selectedMethod, amountless: isAmountlessOffer)
-    }
-
-    /// Persist a receive-intent for the quote so it appears in History as a
-    /// first-class, re-openable row — exactly like a Cashu Request. Reusable
-    /// BOLT12 offers aggregate their payments and keep collecting; the one-shot
-    /// BOLT11 / on-chain rails are wired in a later step. Deduped by `quoteId`,
-    /// so re-opening the single reusable offer never spawns a second row.
-    private func persistReceiveIntent(for quote: MintQuoteInfo) {
-        let rail: CashuRequest.Rail
-        let reusable: Bool
-        switch quote.paymentMethod {
-        case .bolt12:
-            rail = .bolt12
-            reusable = true
-        case .bolt11, .onchain:
-            return
-        }
-
-        let expiry = quote.expiry.flatMap { $0 > 0 ? Date(timeIntervalSince1970: Double($0)) : nil }
-        let mintURLs = quote.mintURL.map { [$0] } ?? []
-        CashuRequestStore.shared.upsertQuoteIntent(
-            rail: rail,
-            quoteId: quote.id,
-            encoded: quote.request,
-            // A paid amountless offer reports a cumulative amount, but its QR
-            // is still amountless. Preserve the original offer shape.
-            amount: quote.isAmountless ? nil : quote.amount,
-            unit: quote.unit,
-            mints: mintURLs,
-            memo: quote.description,
-            reusable: reusable,
-            expiry: expiry
-        )
-        CashuRequestStore.shared.markQuotePresented(quote.id)
-    }
-
-    /// Re-mints the reusable BOLT12 offer at a new amount, driven by the Amount-row
-    /// pencil. nil / 0 → amountless (reuses the existing offer); a positive value →
-    /// a fresh fixed-amount offer. Setting an amount is how the user turns an "Any"
-    /// reusable invoice into a fixed-amount one. The old QR stays on screen until
-    /// the new offer is ready, so the keypad never flashes back in.
-    private func setReusableOfferAmount(
-        _ amount: UInt64?,
-        mintURL: String? = nil,
-        unit: String? = nil
-    ) {
-        let requestedMintURL = mintURL ?? mintQuote?.mintURL ?? receiveMint?.url
-        let requestedUnit = unit ?? mintQuote?.unit ?? effectiveUnit
-        let target: UInt64? = (amount ?? 0) > 0 ? amount : nil
-        isAmountless = (target == nil)
-
-        guard let target else {
-            loadOrCreateAmountlessOffer(mintURL: requestedMintURL, unit: requestedUnit)
-            return
-        }
-
-        requestCreationTask?.cancel()
-        isCreatingRequest = true
-        requestFailure = nil
-        isPaid = false
-        isExpired = false
-        onchainObservation = nil
-        stopWatching()
-
-        requestCreationTask = Task { @MainActor in
-            defer { if !Task.isCancelled { isCreatingRequest = false } }
-            do {
-                guard let requestedMintURL else { throw WalletError.notInitialized }
-                let quote = try await walletManager.createMintQuote(
-                    amount: target,
-                    method: .bolt12,
-                    targetMintURL: requestedMintURL,
-                    unit: requestedUnit,
-                    description: advertisedOfferDescription
-                )
-                guard !Task.isCancelled else { return }
-                // The face swap carries `.transition(.opacity)`; it only plays
-                // when every body-read change of the landing is inside one
-                // animation, including the flag the Task's `defer` would
-                // otherwise clear outside it a moment later.
-                withAnimation(CashuMotion.reflow) {
-                    mintQuote = quote
-                    isCreatingRequest = false
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                requestFailure = ReceiveRequestFailure(
-                    title: requestFailureTitle(for: .bolt12),
-                    message: error.userFacingWalletMessage,
-                    retry: .setReusableAmount(
-                        amount: target,
-                        mintURL: requestedMintURL,
-                        unit: requestedUnit
-                    )
-                )
-            }
-        }
-    }
-
-    /// Re-mints the reusable BOLT12 offer with a new payer-facing description
-    /// (Android `setReusableOfferDescription` parity). Blank → nil (plain
-    /// offer, reuse allowed); non-blank → a fresh offer, since offers are
-    /// immutable. The current fixed amount, if any, is preserved.
-    private func setReusableOfferDescription(_ next: String?) {
-        offerDescription = MintQuoteDomain.normalizedOfferDescription(next)
-        offerDescriptionLoaded = true
-        // Use the amountless flag, not `quote.amount`: CDK may fill amount
-        // after a payment on an amountless offer, and reminting that as a
-        // fixed offer would drop reuse (Android `!quote.isAmountless` parity).
-        if let quote = mintQuote, quote.paymentMethod == .bolt12,
-           !quote.isAmountless, let amount = quote.amount, amount > 0 {
-            setReusableOfferAmount(amount)
-        } else {
-            typedAmount.raw = ""
-            loadOrCreateAmountlessOffer(mintURL: mintQuote?.mintURL, unit: mintQuote?.unit)
-        }
-    }
-
-    /// One-time restore of the mint's last-used offer description, so a
-    /// re-open reloads the described offer (memo match) instead of silently
-    /// reverting to the plain one.
-    private func loadStoredOfferDescriptionIfNeeded() {
-        guard !offerDescriptionLoaded else { return }
-        guard let mintUrl = mintQuote?.mintURL ?? receiveMint?.url else { return }
-        guard mintSupportsBolt12Description else {
-            offerDescription = nil
-            offerDescriptionLoaded = true
-            return
-        }
-        if let mintQuote {
-            offerDescription = CashuRequestStore.shared.intent(forQuoteId: mintQuote.id)?.memo ?? mintQuote.description
-        } else {
-            offerDescription = CashuRequestStore.shared.lastPresentedAmountlessOffer(mintURL: mintUrl, unit: effectiveUnit)?.memo
-        }
-        offerDescriptionLoaded = true
-    }
-
     /// Defensive cap for the payer-facing BOLT12 offer description.
     static let maxOfferDescriptionLength = 640
-
-    /// Reopen the mint's existing amountless offer by default. The explicit new
-    /// action deliberately bypasses that lookup and leaves the prior offer valid.
-    private func loadOrCreateAmountlessOffer(
-        forceNew: Bool = false,
-        mintURL: String? = nil,
-        unit: String? = nil
-    ) {
-        let requestedMintURL = mintURL ?? mintQuote?.mintURL ?? receiveMint?.url
-        let requestedUnit = unit ?? effectiveUnit
-        requestCreationTask?.cancel()
-        isCreatingRequest = true
-        requestFailure = nil
-        isAmountless = true
-        isPaid = false
-        isExpired = false
-        onchainObservation = nil
-        expiryTimeRemaining = 0
-        stopWatching()
-        expiryTimer?.invalidate()
-
-        requestCreationTask = Task { @MainActor in
-            defer { if !Task.isCancelled { isCreatingRequest = false } }
-            do {
-                let quote: MintQuoteInfo
-                guard let requestedMintURL else { throw WalletError.notInitialized }
-                if !forceNew,
-                   let existing = try await walletManager.existingAmountlessOffer(
-                       mintURL: requestedMintURL,
-                       unit: requestedUnit,
-                       description: advertisedOfferDescription
-                   ) {
-                    quote = existing
-                } else {
-                    quote = try await walletManager.createMintQuote(
-                        amount: nil,
-                        method: .bolt12,
-                        targetMintURL: requestedMintURL,
-                        unit: requestedUnit,
-                        description: advertisedOfferDescription
-                    )
-                }
-                guard !Task.isCancelled else { return }
-                withAnimation(CashuMotion.reflow) {
-                    mintQuote = quote
-                    isCreatingRequest = false
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                requestFailure = ReceiveRequestFailure(
-                    title: requestFailureTitle(for: .bolt12),
-                    message: error.userFacingWalletMessage,
-                    retry: .amountlessOffer(
-                        forceNew: forceNew,
-                        mintURL: requestedMintURL,
-                        unit: requestedUnit
-                    )
-                )
-            }
-        }
-    }
-
-    private func createNewAmountlessOffer(for quote: MintQuoteInfo) {
-        typedAmount.raw = ""
-        loadOrCreateAmountlessOffer(
-            forceNew: true,
-            mintURL: quote.mintURL,
-            unit: quote.unit
-        )
-    }
-
-    private func createRequest(method requestMethod: PaymentMethodKind, amountless: Bool, forceNew: Bool = false) {
-        let requestedUnit = effectiveUnit
-        let requestedMintURL = mintQuote?.mintURL ?? receiveMint?.url
-        // Onchain is always amountless (sender decides). Lightning/BOLT12 require a value.
-        // Amount is in the active unit's base units (sats, or eur/usd cents, …).
-        let requestAmount: UInt64? = (amountless || requestMethod == .onchain) ? nil : (amount.isZero ? nil : amount.baseUnits)
-
-        if !amountless, requestMethod != .onchain, (requestAmount ?? 0) == 0 {
-            return
-        }
-
-        requestCreationTask?.cancel()
-        isCreatingRequest = true
-        requestFailure = nil
-        isPaid = false
-        isExpired = false
-        onchainObservation = nil
-        expiryTimeRemaining = 0
-        stopWatching()
-        expiryTimer?.invalidate()
-
-        requestCreationTask = Task { @MainActor in
-            defer { if !Task.isCancelled { isCreatingRequest = false } }
-            do {
-                let quote: MintQuoteInfo
-                if !forceNew,
-                   requestMethod == .onchain,
-                   let existing = try await walletManager.existingOnchainMintQuote(mintURL: requestedMintURL) {
-                    quote = existing
-                } else {
-                    quote = try await walletManager.createMintQuote(
-                        amount: requestAmount,
-                        method: requestMethod,
-                        targetMintURL: requestedMintURL,
-                        unit: requestedUnit,
-                        description: requestMethod == .bolt12 ? advertisedOfferDescription : nil
-                    )
-                }
-                guard !Task.isCancelled else { return }
-                // A request that is already on screen looks its payment up in
-                // the history, which `createMintQuote` reloads right before it
-                // returns. That redraws unanimated and would cut this swap in
-                // the same run-loop pass, so the landing takes one of its own.
-                try? await Task.sleep(for: .milliseconds(1))
-                guard !Task.isCancelled else { return }
-                withAnimation(CashuMotion.reflow) {
-                    mintQuote = quote
-                    isCreatingRequest = false
-                }
-            } catch {
-                guard !Task.isCancelled else { return }
-                requestFailure = ReceiveRequestFailure(
-                    title: requestFailureTitle(for: requestMethod),
-                    message: error.userFacingWalletMessage,
-                    retry: .create(
-                        method: requestMethod,
-                        amountless: amountless,
-                        forceNew: forceNew
-                    )
-                )
-            }
-        }
-    }
 
     private func shareQuoteRequest(_ request: String) {
         qrShareText = request
@@ -1452,137 +893,12 @@ struct ReceiveLightningView: View {
     }
 
     private func copyRequest(_ request: String) {
-        let copiedItem = mintQuote?.paymentMethod == .onchain
+        let copiedItem = flow.quote?.paymentMethod == .onchain
             ? "Bitcoin address"
             : "payment request"
         Clipboard.copy(request, confirmation: "Copied \(copiedItem)")
     }
 
-    private func startExpiryCountdown(quote: MintQuoteInfo) {
-        expiryTimer?.invalidate()
-        expiryTimer = nil
-
-        guard let expiry = quote.expiry, expiry > 0 else {
-            expiryTimeRemaining = 0
-            isExpired = false
-            return
-        }
-
-        let expiryDate = Date(timeIntervalSince1970: Double(expiry))
-        expiryTimeRemaining = expiryDate.timeIntervalSince(Date())
-
-        if expiryTimeRemaining <= 0 {
-            isExpired = true
-            return
-        }
-
-        expiryTimer?.invalidate()
-        expiryTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            expiryTimeRemaining -= 1
-            if expiryTimeRemaining <= 0 {
-                isExpired = true
-                expiryTimer?.invalidate()
-            }
-        }
-    }
-
-    // MARK: - Watching for the payment
-
-    private func startWatching(_ quote: MintQuoteInfo) {
-        watchTask?.cancel()
-        watchTask = Task { @MainActor in
-            for await update in walletManager.watchMintQuote(quoteID: quote.id, confirmationOwner: .inFlow) {
-                await show(update)
-            }
-        }
-    }
-
-    private func stopWatching() {
-        watchTask?.cancel()
-        watchTask = nil
-        isMinting = false
-    }
-
-    /// "Use new address" puts the replacement on screen; a payment already in
-    /// flight to the old address still lands with the full success screen.
-    /// Multiple presses accrue.
-    private func trackAbandonedOnchainQuote() {
-        guard let quote = mintQuote,
-              quote.paymentMethod == .onchain,
-              quote.state != .issued,
-              abandonedQuoteTasks[quote.id] == nil else { return }
-        abandonedQuoteTasks[quote.id] = Task { @MainActor in
-            for await update in walletManager.watchMintQuote(quoteID: quote.id, confirmationOwner: .inFlow)
-            where !update.isIssuing && update.quote.hasSettledPayment {
-                await showReceipt(for: update.quote, amount: update.quote.amountIssued)
-            }
-        }
-    }
-
-    private func stopWatchingAbandonedQuotes() {
-        abandonedQuoteTasks.values.forEach { $0.cancel() }
-        abandonedQuoteTasks = [:]
-    }
-
-    @MainActor
-    private func show(_ update: WatchedMintQuote) async {
-        guard !Task.isCancelled, !isPaid, mintQuote?.id == update.quote.id else { return }
-        if !update.isIssuing, let amount = receivedAmount(in: update.quote) {
-            await showReceipt(for: update.quote, amount: amount)
-            return
-        }
-        mintQuote = update.quote
-        isMinting = update.isIssuing
-        if !update.isIssuing { mintRetryStatus = update.retryStatus }
-        if let deposit = update.deposit { onchainObservation = deposit }
-    }
-
-    /// What a quote's ecash adds to the wallet, once it is issued. A payment
-    /// that still waits for its ecash is not received yet. A reusable offer
-    /// counts only what was issued since its last receipt.
-    private func receivedAmount(in quote: MintQuoteInfo) -> UInt64? {
-        if quote.paymentMethod == .bolt12 {
-            return reusablePaymentObservation.newlyIssuedAmount(quote.amountIssued)
-        }
-        return quote.hasSettledPayment ? quote.amountIssued : nil
-    }
-
-    private func retryPendingMintQuote() {
-        guard let quote = mintQuote, quote.mintableAmount > 0, !isMinting else { return }
-        // Shows at once, before the mint has answered the check that comes first.
-        isMinting = true
-        Task { @MainActor in
-            let result = await walletManager.refreshPendingMintQuote(
-                quoteId: quote.id, confirmationOwner: .inFlow, force: true
-            )
-            // Issued ecash is about to swap the request for its receipt, and
-            // nothing may change before that does.
-            if result?.hasSettledPayment != true { isMinting = false }
-        }
-    }
-
-    /// Swap the request for its receipt, for ecash that has been issued.
-    @MainActor
-    private func showReceipt(for quote: MintQuoteInfo, amount: UInt64) async {
-        // The wallet may have attached this payment to its stored request right
-        // before this, which redraws this screen unanimated. Every observed
-        // change of the swap must sit inside one animation, or the QR face's
-        // fast exit renders as a single-frame cut, so the swap first takes a
-        // run-loop pass of its own.
-        try? await Task.sleep(for: .milliseconds(1))
-        guard !Task.isCancelled, !isPaid else { return }
-        expiryTimer?.invalidate()
-        withAnimation(CashuMotion.reflow) {
-            mintQuote = quote
-            mintRetryStatus = MintQuoteRetryStatus()
-            receivedAmount = amount
-            isPaid = true
-            // Returning to a reusable QR starts a new watch with the same
-            // issuance baseline, so the previous payment cannot replay success.
-            stopWatching()
-        }
-        stopWatchingAbandonedQuotes()
-    }
 }
 
 /// The on-chain sheet's Status row: always mounted, one line, and only its
@@ -1728,6 +1044,7 @@ struct ReusableMintPaymentObservation {
 }
 
 #Preview {
-    ReceiveLightningView()
-        .wallet(WalletManager())
+    let walletManager = WalletManager()
+    ReceiveLightningView(walletManager: walletManager)
+        .wallet(walletManager)
 }

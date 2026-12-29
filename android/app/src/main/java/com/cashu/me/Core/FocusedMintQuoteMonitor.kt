@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 
 /** What the wallet knows about a watched quote. Facts only: the screen decides what to show for them. */
-internal data class WatchedMintQuote(
+data class WatchedMintQuote(
     val quote: MintQuoteInfo,
     val retryStatus: MintQuoteRetryStatus = MintQuoteRetryStatus(),
     /** A payment has arrived and its ecash is being issued right now. */

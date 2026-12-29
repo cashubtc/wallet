@@ -6,7 +6,7 @@ import Cdk
 /// A resolved, user-facing wallet message paired with the severity tier the UI
 /// should render it at. The text follows the contract **{what broke}. {what to
 /// try next}** in the app's quiet, native voice.
-struct WalletMessage {
+struct WalletMessage: Equatable {
     /// Whether re-attempting the identical action could plausibly succeed. `.terminal`
     /// marks a permanent outcome (already paid, already issued) where a retry is futile,
     /// so the UI can offer "Done" instead of "Try Again".

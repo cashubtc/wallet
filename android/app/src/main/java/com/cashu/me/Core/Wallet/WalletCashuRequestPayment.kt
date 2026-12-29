@@ -7,7 +7,7 @@ import com.cashu.me.Models.PaymentMethodKind
 
 internal const val CASHU_REQUEST_MAX_INPUT_PROOFS = 32L
 
-internal sealed interface CashuRequestAcquireResult {
+sealed interface CashuRequestAcquireResult {
     data class Paid(val fundingResult: MeltPaymentResult?) : CashuRequestAcquireResult
 
     data class NeedsExternalTopUp(

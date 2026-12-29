@@ -5,11 +5,11 @@ import SwiftUI
 /// pays it plus the network fee.
 struct MintTransferView: View {
     /// The mint whose row this was opened from, when it was.
-    var openedFromMintURL: String? = nil
+    let openedFromMintURL: String?
     /// A payment waiting on this transfer: Send's can't-pay face opened it to
     /// fund the mint that can pay. A completed transfer offers to go back.
-    var pendingPayment: SendAmountDestination? = nil
-    var onPayPending: ((SendAmountDestination) -> Void)? = nil
+    let pendingPayment: SendAmountDestination?
+    let onPayPending: ((SendAmountDestination) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -19,57 +19,20 @@ struct MintTransferView: View {
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
 
-    private enum Step: Equatable {
-        case entry
-        case review
-        case status
-    }
-
-    private struct ReviewFailure: Equatable {
-        let message: String
-        let detail: String?
-        /// A shortfall is fixed by a smaller amount, never by asking again.
-        let isShortfall: Bool
-    }
-
-    @State private var step: Step = .entry
-    @State private var route: MintTransferRoute?
-    @State private var typedAmount = AmountEntry()
+    @State private var flow: MintTransferFlow
     @State private var picking: MintSelectorDirection?
 
-    /// The quote pair a Max tap produced. While it is held the amount field
-    /// shows its amount, and review reuses it rather than quoting again.
-    @State private var maxPlan: MintTransferPlan?
-    @State private var isFindingMax = false
-    @State private var maxTask: Task<Void, Never>?
-    /// Identifies the latest Max request, so a superseded one that returns late
-    /// cannot clear the spinner of the one that replaced it.
-    @State private var maxRequest = 0
-    @State private var entryNotice: AmountNote?
-    /// A source Max found too small to pay any fee, at the balance it held
-    /// then. It stays said on that mint's line until its balance changes.
-    @State private var feeShortfall: FeeShortfall?
-
-    private struct FeeShortfall: Equatable {
-        let mintURL: String
-        let balance: UInt64
+    init(
+        walletManager: WalletManager,
+        openedFromMintURL: String? = nil,
+        pendingPayment: SendAmountDestination? = nil,
+        onPayPending: ((SendAmountDestination) -> Void)? = nil
+    ) {
+        self.openedFromMintURL = openedFromMintURL
+        self.pendingPayment = pendingPayment
+        self.onPayPending = onPayPending
+        _flow = State(initialValue: MintTransferFlow(wallet: walletManager))
     }
-
-    @State private var plan: MintTransferPlan?
-    /// A plan whose quotes lapsed on the review screen, held on screen while
-    /// its replacement is quoted: the amount and mints stay put and only the
-    /// fee and total wait. Its quotes are already discarded; it is never sent.
-    @State private var lapsedPlan: MintTransferPlan?
-    @State private var reviewFailure: ReviewFailure?
-    @State private var quoteTask: Task<Void, Never>?
-    /// The quotes lapsed on the review screen and were replaced, so the fee
-    /// on screen is not the one the user last read.
-    @State private var requoted = false
-
-    @State private var phase: PaymentStatusView.Phase = .processing
-    @State private var outcome: MintTransferOutcome?
-    /// The leg in flight while the transfer runs.
-    @State private var stage: MintTransferStage?
 
     private var faceTransition: AnyTransition {
         AnyTransition.opacity.combined(with: .leavesInert)
@@ -84,33 +47,33 @@ struct MintTransferView: View {
                 // `withAnimation`: anything changed outside it in the same
                 // update turns the swap into a cut (measured in the simulator).
                 // The outgoing face stops taking touches as it starts to go.
-                switch step {
+                switch flow.step {
                 case .entry:
                     entryFace
                         .transition(faceTransition)
                 case .review:
                     reviewFace
                         .transition(faceTransition)
-                case .status:
+                case .transferring, .done, .failed:
                     statusFace
                         .transition(faceTransition)
                 }
             }
-            .animation(CashuMotion.reflow, value: step)
+            .animation(CashuMotion.reflow, value: flow.step)
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle("Transfer")
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    switch step {
+                    switch flow.step {
                     case .entry:
                         // Takes Back's spot as the amount returns; a double
                         // tap on Back must not close the transfer.
                         SheetCloseButton()
                             .settlesBeforeTaps()
                     case .review:
-                        ConnectMintBackButton(action: backToEntry)
-                    case .status:
+                        ConnectMintBackButton(action: flow.backToEntry)
+                    case .transferring, .done, .failed:
                         // The status face carries its own Done / Try Again.
                         EmptyView()
                     }
@@ -119,36 +82,23 @@ struct MintTransferView: View {
             .sheet(item: $picking) { direction in
                 mintPicker(for: direction)
             }
-            .keepsAmountEntry($typedAmount, as: amount, exact: maxPlan?.amount)
+            .keepsAmountEntry($flow.typedAmount, as: flow.amount, exact: flow.maxPlan?.amount)
         }
         .accessibilityIdentifier("mints-transfer-screen")
         // A stray swipe must not hide a transfer while money is moving.
-        .interactiveDismissDisabled(phase == .processing && step == .status)
+        .interactiveDismissDisabled(flow.step == .transferring)
         .walletSheetSurface(fillsScreen: true)
         .onAppear(perform: openRoute)
-        .onDisappear(perform: abandonQuotes)
+        .onDisappear(perform: flow.abandonQuotes)
     }
 
     // MARK: - Mints
 
-    private var sourceMint: MintInfo? { route.flatMap { mint($0.sourceMintURL) } }
-    private var destinationMint: MintInfo? { route.flatMap { mint($0.destinationMintURL) } }
-
-    /// Read live so balances follow the wallet while the sheet is up.
-    private func mint(_ url: String) -> MintInfo? {
-        let identity = MintURLIdentity.normalized(url)
-        return walletMints.all.first { MintURLIdentity.normalized($0.url) == identity }
-    }
-
     private func openRoute() {
-        guard route == nil else { return }
-        route = MintTransferRoute.initial(
-            mints: walletMints.all,
-            activeMintURL: walletMints.active?.url,
-            openedFromMintURL: openedFromMintURL
-        )
+        guard flow.route == nil else { return }
+        flow.openRoute(from: openedFromMintURL)
         #if DEBUG
-        if let typed = Self.catalogAmount { typedAmount = amount.withRaw(typed) }
+        if let typed = Self.catalogAmount { flow.typedAmount = flow.amount.withRaw(typed) }
         #endif
     }
 
@@ -158,44 +108,11 @@ struct MintTransferView: View {
     static var catalogAmount: String?
     #endif
 
-    /// With only two mints there is nothing to pick: the arrow is the control.
-    private var canChooseMint: Bool { walletMints.all.count > 2 }
-
-    private var canSwap: Bool {
-        guard let sourceMint, let destinationMint else { return false }
-        return MintTransferEligibility.eligible(source: destinationMint, destination: sourceMint)
-    }
-
     // MARK: - Amount
 
-    /// The typed amount at the current price. Only sats move between mints.
-    private var amount: AmountEntry {
-        typedAmount.reexpressed(
-            display: AmountDisplayContext(settings: settings, price: priceService),
-            amount: maxPlan?.amount
-        )
-    }
-
-    /// A Max amount is the quote's, exactly. Fiat entry is too coarse to carry
-    /// it through the keypad string.
-    private var amountSats: UInt64 { maxPlan?.amount ?? amount.baseUnits }
-
-    private var entryState: MintTransferEntry {
-        guard let sourceMint, let destinationMint else { return .empty }
-        return MintTransferEntry.validation(amount: amountSats, source: sourceMint, destination: destinationMint)
-    }
-
-    /// Keypad edits arrive through this binding; programmatic fills do not. A
-    /// keystroke after Max means the amount is no longer the quoted maximum.
+    /// Keypad edits arrive through this binding; programmatic fills do not.
     private var keypadAmount: Binding<AmountEntry> {
-        Binding(
-            get: { amount },
-            set: { newValue in
-                typedAmount = newValue
-                dropMaxPlan()
-                entryNotice = nil
-            }
-        )
+        Binding(get: { flow.amount }, set: { flow.type($0) })
     }
 
     private func formatSats(_ sats: UInt64) -> String {
@@ -206,7 +123,7 @@ struct MintTransferView: View {
 
     @ViewBuilder
     private var entryFace: some View {
-        if let sourceMint, let destinationMint {
+        if let sourceMint = flow.sourceMint, let destinationMint = flow.destinationMint {
             if walletMints.all.allSatisfy({ $0.balance == 0 }) {
                 NativeEmptyState(
                     title: "Nothing to transfer yet",
@@ -289,13 +206,13 @@ struct MintTransferView: View {
                 NumberPadAmountInput(entry: keypadAmount)
                     .padding(.horizontal, NumberPadMetrics.gutter)
 
-                Button(action: review) {
+                Button(action: { flow.review() }) {
                     Text("Continue")
                 }
                 // Quiet tonal fill, as the review's Transfer is: nothing on
                 // this sheet is a payment to someone else.
                 .flatSheetSecondaryButton()
-                .disabled(entryState != .ready || isFindingMax)
+                .disabled(flow.entryState != .ready || flow.isFindingMax)
                 .accessibilityIdentifier("mints-transfer-continue")
                 // The review's Transfer and Change Amount take this spot, so
                 // each arriving button waits out the swap.
@@ -320,16 +237,18 @@ struct MintTransferView: View {
             destination: destination,
             sourceBalanceText: formatSats(source.balance),
             destinationBalanceText: formatSats(destination.balance),
-            sourceProblem: sourceProblem,
-            destinationProblem: destinationProblem,
+            sourceProblem: flow.sourceProblem,
+            destinationProblem: flow.destinationProblem,
             showsDestinationBalance: showsDestinationBalance,
-            isFindingMax: isFindingMax,
-            isUsingMax: maxPlan != nil,
+            isFindingMax: flow.isFindingMax,
+            isUsingMax: flow.maxPlan != nil,
             // Gated on a spendable balance: an empty mint has no maximum.
-            onUseMax: source.balance > 0 && entryState != .blocked(.sourceCannotSend) ? useMax : nil,
-            onChooseSource: canChooseMint ? { choose(.source) } : nil,
-            onChooseDestination: canChooseMint ? { choose(.destination) } : nil,
-            onSwap: canSwap ? swap : nil
+            onUseMax: source.balance > 0 && flow.entryState != .blocked(.sourceCannotSend)
+                ? { _ = flow.useMax(reduceMotion: reduceMotion) }
+                : nil,
+            onChooseSource: flow.canChooseMint ? { choose(.source) } : nil,
+            onChooseDestination: flow.canChooseMint ? { choose(.destination) } : nil,
+            onSwap: flow.canSwap ? { flow.swap() } : nil
         )
         .padding(.horizontal, NumberPadMetrics.gutter)
     }
@@ -345,11 +264,11 @@ struct MintTransferView: View {
 
     private func amountDisplay(role: CashuTextRole) -> some View {
         CurrencyAmountDisplay(
-            entry: amount,
-            amount: amountSats,
+            entry: flow.amount,
+            amount: flow.amountSats,
             primary: $settings.amountDisplayPrimary,
             role: role,
-            isDimmed: entryState == .overBalance,
+            isDimmed: flow.entryState == .overBalance,
             note: amountNote,
             holdsNoteLine: true,
             // Said once by the entry face, not by each rung.
@@ -360,15 +279,15 @@ struct MintTransferView: View {
     private static let amountAnchor = "transfer-amount"
 
     /// Notes about the amount only. A problem with a mint is said on that
-    /// mint's line in the route (`sourceProblem` / `destinationProblem`).
+    /// mint's line in the route (`MintTransferFlow.sourceProblem`).
     private var amountNote: AmountNote? {
-        if entryState == .overBalance {
+        if flow.entryState == .overBalance {
             // The source row states what is available, so the note does not
             // repeat it.
             return AmountNote(text: "Insufficient balance", severity: .caution)
         }
-        if let entryNotice { return entryNotice }
-        if isWholeBalance {
+        if let notice = flow.entryNotice { return notice }
+        if flow.isWholeBalance {
             // The fee is paid from the source on top of the amount, so the
             // whole balance cannot arrive. Said here, not after a quote has
             // been asked for, with the one control that fixes it.
@@ -377,73 +296,19 @@ struct MintTransferView: View {
         return nil
     }
 
-    private var isWholeBalance: Bool {
-        guard entryState == .ready, maxPlan == nil, sourceProblem == nil, let sourceMint else { return false }
-        return amountSats == sourceMint.balance
-    }
-
-    private var sourceProblem: String? {
-        if entryState == .blocked(.sourceCannotSend) { return "can't send over Lightning" }
-        guard let sourceMint, let feeShortfall,
-              MintURLIdentity.normalized(feeShortfall.mintURL) == MintURLIdentity.normalized(sourceMint.url),
-              feeShortfall.balance == sourceMint.balance
-        else { return nil }
-        return Self.feeShortfallText
-    }
-
-    private var destinationProblem: String? {
-        entryState == .blocked(.destinationCannotReceive) ? "can't receive over Lightning" : nil
-    }
-
-    private static let feeShortfallText = "too little to cover the fee"
-
     // MARK: - Entry actions
-
-    private func swap() {
-        guard let route else { return }
-        HapticFeedback.selection()
-        changeRoute(to: route.swapped)
-        if let sourceMint, let destinationMint {
-            AccessibilityNotification.Announcement(
-                "From \(sourceMint.name) to \(destinationMint.name)"
-            ).post()
-        }
-    }
 
     private func choose(_ direction: MintSelectorDirection) {
         HapticFeedback.selection()
         picking = direction
     }
 
-    /// Moving either end invalidates a Max quote, which was sized for the old
-    /// pair. A typed amount means the same thing on any pair and is kept.
-    private func changeRoute(to newRoute: MintTransferRoute) {
-        guard newRoute != route else { return }
-        maxTask?.cancel()
-        maxRequest += 1
-        isFindingMax = false
-        if maxPlan != nil {
-            dropMaxPlan()
-            typedAmount.raw = ""
-        }
-        entryNotice = nil
-        // The route's slots morph to their new mints themselves.
-        route = newRoute
-    }
-
-    private func dropMaxPlan() {
-        guard let abandoned = maxPlan else { return }
-        maxPlan = nil
-        Task { await walletManager.discardMintTransferPlan(abandoned) }
-    }
-
     /// Send's mint picker, so a mint is chosen the same way in both flows.
     /// Every held mint is listed; one that cannot take this end says why on
     /// its own row and does nothing.
     private func mintPicker(for direction: MintSelectorDirection) -> some View {
-        let selectedURL = direction == .source ? route?.sourceMintURL : route?.destinationMintURL
         return MintSelectorSheet(
-            selectedMint: .constant(selectedURL.flatMap { mint($0) }),
+            selectedMint: .constant(direction == .source ? flow.sourceMint : flow.destinationMint),
             title: direction == .source ? "Transfer from" : "Transfer to",
             unavailableReason: { candidate in
                 switch direction {
@@ -453,169 +318,12 @@ struct MintTransferView: View {
                     MintTransferEligibility.canReceive(candidate) ? nil : "Can't receive over Lightning"
                 }
             },
-            onSelect: { chosen in
-                guard let route else { return }
-                changeRoute(to: route.choosing(chosen.url, as: direction))
-            }
+            onSelect: { flow.choose($0.url, as: direction) }
         )
         .wallet(walletManager)
     }
 
-    private func useMax() {
-        guard let route, !isFindingMax else { return }
-        HapticFeedback.impact(.light)
-        dropMaxPlan()
-        entryNotice = nil
-        isFindingMax = true
-        maxRequest += 1
-        let request = maxRequest
-        maxTask = Task {
-            defer { if maxRequest == request { isFindingMax = false } }
-            do {
-                let quoted = try await walletManager.prepareMaxMintTransfer(
-                    from: route.sourceMintURL,
-                    to: route.destinationMintURL
-                )
-                // The native quote cannot be cancelled. If the mints changed
-                // or the sheet closed while it ran, the result is not wanted.
-                guard !Task.isCancelled, self.route == route else {
-                    await walletManager.discardMintTransferPlan(quoted)
-                    return
-                }
-                // Max then reads "Using Max" until the amount changes, which
-                // says why it came out under the balance.
-                maxPlan = quoted
-                typedAmount = amount.filled(quoted.amount)
-            } catch is CancellationError {
-                return
-            } catch MintTransferError.nothingToTransfer {
-                guard !Task.isCancelled, let source = mint(route.sourceMintURL) else { return }
-                // The fee alone outweighs this mint's balance: a fact about the
-                // mint, said on its line, where the balance stops offering a
-                // maximum.
-                withAnimation(reduceMotion ? CashuMotion.crossFade : CashuMotion.flip) {
-                    feeShortfall = FeeShortfall(mintURL: source.url, balance: source.balance)
-                }
-                HapticFeedback.notification(.warning)
-                AccessibilityNotification.Announcement(
-                    "\(source.name): \(Self.feeShortfallText)"
-                ).post()
-            } catch {
-                guard !Task.isCancelled else { return }
-                let message = error.walletMessage
-                // The note under the amount holds one line: what broke. Tapping
-                // Max again is the retry, so the advice goes unsaid (VoiceOver
-                // still hears it).
-                entryNotice = AmountNote(text: message.headline, severity: message.severity, spoken: message.text)
-            }
-        }
-    }
-
     // MARK: - Review face
-
-    private func review() {
-        guard entryState == .ready, let route else { return }
-        // A step within the sheet, as Send's amount → confirm.
-        HapticFeedback.selection()
-        // A review opened from the amount is a fresh quote, never a re-quote:
-        // a Continue inside Back's fade finds the last review's notice still
-        // set, since Back clears it only once that face has gone.
-        if let maxPlan, !maxPlan.isExpired() {
-            // Already quoted: nothing to wait for.
-            withAnimation(CashuMotion.reflow) {
-                reviewFailure = nil
-                requoted = false
-                plan = maxPlan
-                step = .review
-            }
-            return
-        }
-        // Read before the Max quote is dropped: the amount is its amount.
-        let amount = amountSats
-        withAnimation(CashuMotion.reflow) {
-            reviewFailure = nil
-            requoted = false
-            dropMaxPlan()
-            plan = nil
-            step = .review
-            requestQuote(route: route, amount: amount)
-        }
-    }
-
-    /// Quotes `amount` on `route`. Passing `lapsed` keeps that plan's amount
-    /// and mints on screen while the new quote is fetched; without it the
-    /// hero spinner owns the wait.
-    private func requestQuote(route: MintTransferRoute, amount: UInt64, replacing lapsed: MintTransferPlan? = nil) {
-        quoteTask?.cancel()
-        plan = nil
-        lapsedPlan = lapsed
-        reviewFailure = nil
-        quoteTask = Task {
-            do {
-                let quoted = try await walletManager.prepareMintTransfer(
-                    from: route.sourceMintURL,
-                    to: route.destinationMintURL,
-                    amount: amount
-                )
-                guard !Task.isCancelled, step == .review else {
-                    await walletManager.discardMintTransferPlan(quoted)
-                    return
-                }
-                plan = quoted
-                lapsedPlan = nil
-                if requoted {
-                    HapticFeedback.notification(.warning)
-                    AccessibilityNotification.Announcement(Self.requotedNotice).post()
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                guard !Task.isCancelled else { return }
-                requoted = false
-                lapsedPlan = nil
-                reviewFailure = failure(for: error)
-            }
-        }
-    }
-
-    private func failure(for error: Error) -> ReviewFailure {
-        if case MintTransferError.insufficientBalance(let required, let available) = error {
-            return ReviewFailure(
-                message: "Not enough balance.",
-                detail: "This mint holds \(formatSats(available)); the transfer reserves up to \(formatSats(required)).",
-                isShortfall: true
-            )
-        }
-        return ReviewFailure(
-            message: error.userFacingWalletMessage,
-            detail: nil,
-            isShortfall: error.isInsufficientBalanceError
-        )
-    }
-
-    private func backToEntry() {
-        HapticFeedback.selection()
-        quoteTask?.cancel()
-        // A Max quote stays held so Continue is instant again; a typed one is
-        // specific to this visit.
-        if let plan, plan.id != maxPlan?.id {
-            Task { await walletManager.discardMintTransferPlan(plan) }
-        }
-        // The review fades out as it was and is cleared once it has gone, so
-        // it shows no spinner on the way out. A Continue in the meantime has
-        // already set up the next review, so it is left alone then.
-        withAnimation(CashuMotion.reflow) {
-            step = .entry
-        } completion: {
-            guard step == .entry else { return }
-            plan = nil
-            lapsedPlan = nil
-            reviewFailure = nil
-            requoted = false
-        }
-    }
-
-    private static let requotedNotice = "The fee was updated. Check it and transfer again."
 
     /// Laid out as the status face is — the button in the scaffold's footer,
     /// the rows in its details block at the same width and inset — so on
@@ -623,10 +331,10 @@ struct MintTransferView: View {
     /// button change.
     private var reviewFace: some View {
         // A lapsed plan stands in while its replacement is quoted.
-        let shown = plan ?? lapsedPlan
+        let shown = flow.plan ?? flow.lapsedPlan
         return PayFlowScaffold {
             VStack(spacing: 8) {
-                if let reviewFailure {
+                if let reviewFailure = flow.reviewFailure {
                     ConfirmCautionFace(message: reviewFailure.message, detail: reviewFailure.detail)
                         .transition(.opacity)
                 } else if let shown {
@@ -638,14 +346,14 @@ struct MintTransferView: View {
                 }
             }
         } details: {
-            if let shown, reviewFailure == nil {
+            if let shown, flow.reviewFailure == nil {
                 VStack(spacing: 0) {
-                    reviewRows(shown, isRequoting: plan == nil)
+                    reviewRows(shown, isRequoting: flow.plan == nil)
                     // Under the rows whose fee it is about, as Send's confirm
                     // places its notice, in the rows' column.
                     DetailNotes {
-                        if requoted, plan != nil {
-                            InlineNotice(message: Self.requotedNotice, severity: .info)
+                        if flow.requoted, flow.plan != nil {
+                            InlineNotice(message: MintTransferFlow.requotedNotice, severity: .info)
                         }
                     }
                 }
@@ -660,20 +368,20 @@ struct MintTransferView: View {
                 .padding(.bottom, 16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(CashuMotion.reflow, value: plan != nil)
-        .animation(CashuMotion.reflow, value: reviewFailure)
-        .animation(CashuMotion.reflow, value: requoted)
+        .animation(CashuMotion.reflow, value: flow.plan != nil)
+        .animation(CashuMotion.reflow, value: flow.reviewFailure)
+        .animation(CashuMotion.reflow, value: flow.requoted)
     }
 
     @ViewBuilder
     private func reviewAction(shown: MintTransferPlan?) -> some View {
-        if let reviewFailure {
+        if let reviewFailure = flow.reviewFailure {
             if reviewFailure.isShortfall {
-                Button(action: backToEntry) { Text("Change Amount") }
+                Button(action: flow.backToEntry) { Text("Change Amount") }
                     .flatSheetSecondaryButton()
                     .settlesBeforeTaps()
             } else {
-                Button(action: retryQuote) { Text("Retry Quote") }
+                Button(action: { flow.retryQuote() }) { Text("Retry Quote") }
                     .flatSheetSecondaryButton()
             }
         } else if let shown {
@@ -681,9 +389,9 @@ struct MintTransferView: View {
             // Continue: moving between your own mints is no payment. While
             // a lapsed quote is replaced it keeps its place and its words,
             // and waits.
-            Button(action: transfer) { Text("Transfer \(formatSats(shown.amount))") }
+            Button(action: { flow.transfer() }) { Text("Transfer \(formatSats(shown.amount))") }
                 .flatSheetSecondaryButton()
-                .disabled(plan == nil)
+                .disabled(flow.plan == nil)
                 .accessibilityIdentifier("mints-transfer-commit")
                 .settlesBeforeTaps()
         } else {
@@ -724,65 +432,22 @@ struct MintTransferView: View {
         .accessibilityLabel("\(label): \(name)")
     }
 
-    private func retryQuote() {
-        guard let route else { return }
-        HapticFeedback.selection()
-        requestQuote(route: route, amount: amountSats)
+    // MARK: - Status face
+
+    private var phase: PaymentStatusView.Phase {
+        switch flow.step {
+        case .done:
+            .success
+        case .failed(let failure):
+            .failure(message: failure.message, isCaution: failure.isCaution, isTerminal: failure.isTerminal)
+        case .entry, .review, .transferring:
+            .processing
+        }
     }
 
-    // MARK: - Transfer
-
-    private func transfer() {
-        // A second tap can arrive before the review face has gone inert.
-        // Running the same plan twice made the second run fail while the
-        // first was still moving the money, so only the review commits.
-        guard step == .review, let plan, let route else { return }
-        guard !plan.isExpired() else {
-            // The quotes lapsed while the review was open. Quote again and
-            // show the fee that now applies instead of failing the commit,
-            // and say so: the button did not simply fail to respond.
-            if maxPlan?.id == plan.id { maxPlan = nil }
-            Task { await walletManager.discardMintTransferPlan(plan) }
-            requoted = true
-            // The review stays as it is, its fee and total waiting, rather
-            // than blinking back to the spinner.
-            requestQuote(route: route, amount: plan.amount, replacing: plan)
-            return
-        }
-        HapticFeedback.impact(.medium)
-        withAnimation(CashuMotion.reflow) {
-            // The plan is spent whatever happens next.
-            if maxPlan?.id == plan.id { maxPlan = nil }
-            requoted = false
-            outcome = nil
-            stage = nil
-            phase = .processing
-            step = .status
-        }
-        Task {
-            do {
-                let result = try await walletManager.executeMintTransfer(plan) { leg in
-                    // Reported from the engine's executor.
-                    Task { @MainActor in stage = leg }
-                }
-                // The outcome changes the rows (Total leaves, the fee paid
-                // replaces the reserve), so it lands with the phase, as Send's
-                // `step = .sent` does.
-                withAnimation(CashuMotion.reflow) {
-                    outcome = result
-                    phase = .success
-                }
-            } catch {
-                let message = error.walletMessage
-                withAnimation(CashuMotion.reflow) {
-                    phase = .failure(
-                        message: message.text,
-                        isCaution: message.severity == .caution,
-                        isTerminal: message.recoverability == .terminal
-                    )
-                }
-            }
-        }
+    private var outcome: MintTransferOutcome? {
+        if case .done(let outcome) = flow.step { return outcome }
+        return nil
     }
 
     private var isSettling: Bool {
@@ -791,17 +456,17 @@ struct MintTransferView: View {
     }
 
     private var sourceName: String {
-        plan.map { MintInfo.displayName(for: $0.sourceMintURL, in: walletMints.all) } ?? "The mint"
+        flow.plan.map { MintInfo.displayName(for: $0.sourceMintURL, in: walletMints.all) } ?? "The mint"
     }
 
     private var destinationName: String {
-        plan.map { MintInfo.displayName(for: $0.destinationMintURL, in: walletMints.all) } ?? "The mint"
+        flow.plan.map { MintInfo.displayName(for: $0.destinationMintURL, in: walletMints.all) } ?? "The mint"
     }
 
     /// Where the ecash is while it moves. The user's money is between two
     /// custodians here; the line says which one holds it.
     private var stageMessage: String {
-        switch stage {
+        switch flow.stage {
         case .paying, nil:
             return "Leaving \(sourceName)"
         case .issuing:
@@ -841,12 +506,12 @@ struct MintTransferView: View {
                 }
             },
             onDone: { dismiss() },
-            onRetry: retryTransfer
+            onRetry: { flow.retryTransfer() }
         )
     }
 
     private var statusRows: [PaymentStatusView.DetailRow] {
-        guard let plan else { return [] }
+        guard let plan = flow.plan else { return [] }
         let from = PaymentStatusView.DetailRow(
             label: "From", value: MintInfo.displayName(for: plan.sourceMintURL, in: walletMints.all)
         )
@@ -874,40 +539,6 @@ struct MintTransferView: View {
             rows.append(.init(label: "Network fee", value: "Unavailable"))
         }
         return rows
-    }
-
-    /// The failed plan's quotes are gone or spoken for, so trying again means
-    /// quoting again. A typed amount can be re-quoted as it stands; a maximum
-    /// has to be found afresh.
-    private func retryTransfer() {
-        guard let failed = plan, let route else { return }
-        withAnimation(CashuMotion.reflow) {
-            plan = nil
-            if failed.mode == .max {
-                typedAmount.raw = ""
-                step = .entry
-            } else {
-                step = .review
-                requestQuote(route: route, amount: failed.amount)
-            }
-        }
-    }
-
-    // MARK: - Leaving
-
-    /// Quotes that were never executed exist at both mints; tell the wallet to
-    /// forget them. Committed plans are untouched by a discard.
-    private func abandonQuotes() {
-        maxTask?.cancel()
-        quoteTask?.cancel()
-        let abandoned = [plan, maxPlan].compactMap { $0 }
-        guard !abandoned.isEmpty else { return }
-        let walletManager = walletManager
-        Task {
-            for plan in abandoned {
-                await walletManager.discardMintTransferPlan(plan)
-            }
-        }
     }
 }
 

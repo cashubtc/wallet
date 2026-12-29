@@ -14,6 +14,7 @@ import com.cashu.me.Models.TransactionKind
 import com.cashu.me.Models.TransactionStatus
 import com.cashu.me.Models.TransactionType
 import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.ui.send.SendFlow.Step
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,7 +24,7 @@ import org.junit.Test
 class SendStatusSettlementTest {
     @Test
     fun processingPaymentStaysUntilTheLedgerHasAFinalOutcome() {
-        val processing = SendStatus.Sent(Details, pendingResult(), meltQuoteId = QuoteId)
+        val processing = Step.Sent(Details, pendingResult(), meltQuoteId = QuoteId)
 
         assertEquals(QuoteId, processing.awaitedMeltQuoteId)
         assertNull(processing.resolvedBy(emptyList()))
@@ -34,47 +35,51 @@ class SendStatusSettlementTest {
 
     @Test
     fun processingPaymentThatTheMintFailsMovesToTheFailureFace() {
-        val processing = SendStatus.Sent(Details, pendingResult(), meltQuoteId = QuoteId)
+        val processing = Step.Sent(Details, pendingResult(), meltQuoteId = QuoteId)
 
         val resolved = processing.resolvedBy(listOf(melt(TransactionStatus.Failed)))
 
-        resolved as SendStatus.Failed
-        assertEquals(ImmediateFailure, resolved.message)
-        assertEquals("Payment failed", resolved.message.title)
-        assertFalse(resolved.message.awaitsMintConfirmation)
-        assertTrue(resolved.message.retryNeedsFreshQuote)
+        resolved as Step.Failed
+        assertEquals(ImmediateFailure, resolved.failure.message)
+        assertEquals("Payment failed", resolved.failure.message.title)
+        assertFalse(resolved.failure.message.awaitsMintConfirmation)
+        assertTrue(resolved.failure.message.retryNeedsFreshQuote)
         assertNull(resolved.awaitedMeltQuoteId)
     }
 
     @Test
     fun paymentWaitingForTheMintMovesToTheFailureFaceOnceFailed() {
-        val waiting = SendStatus.Failed(
+        val waiting = Step.Failed(
             details = Details.resolvingFailed(),
-            message = MeltPaymentRecoveryException(QuoteId, null, unresolved = true).walletMessage,
-            meltQuoteId = QuoteId,
+            failure = SendFailure(
+                MeltPaymentRecoveryException(QuoteId, null, unresolved = true).walletMessage,
+                awaitedQuoteId = QuoteId,
+            ),
         )
-        assertTrue(waiting.message.awaitsMintConfirmation)
+        assertTrue(waiting.failure.message.awaitsMintConfirmation)
         assertEquals(QuoteId, waiting.awaitedMeltQuoteId)
 
         val resolved = waiting.resolvedBy(listOf(melt(TransactionStatus.Failed)))
 
-        resolved as SendStatus.Failed
-        assertEquals(ImmediateFailure, resolved.message)
-        assertEquals("Payment failed", resolved.message.title)
-        assertTrue(resolved.message.retryNeedsFreshQuote)
+        resolved as Step.Failed
+        assertEquals(ImmediateFailure, resolved.failure.message)
+        assertEquals("Payment failed", resolved.failure.message.title)
+        assertTrue(resolved.failure.message.retryNeedsFreshQuote)
     }
 
     @Test
     fun paymentWaitingForTheMintMovesToTheSuccessFaceOncePaid() {
-        val waiting = SendStatus.Failed(
+        val waiting = Step.Failed(
             details = Details.resolvingFailed(),
-            message = MeltPaymentRecoveryException(QuoteId, null, unresolved = true).walletMessage,
-            meltQuoteId = QuoteId,
+            failure = SendFailure(
+                MeltPaymentRecoveryException(QuoteId, null, unresolved = true).walletMessage,
+                awaitedQuoteId = QuoteId,
+            ),
         )
 
         val resolved = waiting.resolvedBy(listOf(melt(TransactionStatus.Completed, fee = 2)))
 
-        resolved as SendStatus.Sent
+        resolved as Step.Sent
         assertEquals(MeltSettlement.Settled, resolved.result?.settlement)
         assertEquals(2L, resolved.result?.feePaid)
         assertNull(resolved.awaitedMeltQuoteId)
@@ -82,11 +87,11 @@ class SendStatusSettlementTest {
 
     @Test
     fun processingPaymentThatSettlesShowsTheFinalFee() {
-        val processing = SendStatus.Sent(Details, pendingResult(), meltQuoteId = QuoteId)
+        val processing = Step.Sent(Details, pendingResult(), meltQuoteId = QuoteId)
 
         val resolved = processing.resolvedBy(listOf(melt(TransactionStatus.Completed, fee = 1)))
 
-        resolved as SendStatus.Sent
+        resolved as Step.Sent
         assertEquals(MeltSettlement.Settled, resolved.result?.settlement)
         assertEquals("preimage", resolved.result?.preimage)
         assertEquals(
@@ -97,8 +102,8 @@ class SendStatusSettlementTest {
 
     @Test
     fun finalStatusesAreNotFollowed() {
-        val settled = SendStatus.Sent(Details, pendingResult().copy(settlement = MeltSettlement.Settled), QuoteId)
-        val failed = SendStatus.Failed(Details, WalletMessage("Mint unavailable."), meltQuoteId = QuoteId)
+        val settled = Step.Sent(Details, pendingResult().copy(settlement = MeltSettlement.Settled), QuoteId)
+        val failed = Step.Failed(Details, SendFailure(WalletMessage("Mint unavailable."), awaitedQuoteId = QuoteId))
 
         assertNull(settled.awaitedMeltQuoteId)
         assertNull(failed.awaitedMeltQuoteId)

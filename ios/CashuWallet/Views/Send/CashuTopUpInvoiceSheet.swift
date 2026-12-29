@@ -19,6 +19,15 @@ struct CashuRequestRouteExplanationRow: View {
 /// Context for the Lightning top-up sheet: fund a freshly-added mint by paying
 /// its invoice, then mint proofs and pay the pending Cashu request.
 struct TopUpContext: Identifiable {
+    /// How far the top-up has come (Android `SendTopUp.Phase`).
+    enum Phase: Equatable {
+        /// The invoice is on screen and its quote is watched.
+        case awaitingPayment
+        /// The invoice is paid and the request is being paid from it.
+        case payingRequest
+        case failed(SendFailure)
+    }
+
     let id = UUID()
     let summary: CashuPaymentRequestSummary
     let amount: UInt64
@@ -42,31 +51,20 @@ struct TopUpContext: Identifiable {
 }
 
 /// Presents the target mint's bolt11 as a QR so the user can top up over
-/// Lightning from an external wallet. Watches the quote; once paid, mints the
-/// proofs and pays the Cashu request, then calls `onComplete` at once: the
-/// presenting flow closes this sheet and shows its own payment success face,
-/// the same ending as every other payment. Used when no held mint can bankroll
+/// Lightning from an external wallet. While it is up the flow watches the quote;
+/// once paid, it mints the proofs and pays the Cashu request, then closes this
+/// sheet at once and shows its own payment success face, the same ending as
+/// every other payment. Used when no held mint can bankroll
 /// the transfer (the `NeedsExternalTopUp` fallback).
 struct CashuTopUpInvoiceSheet: View {
     let context: TopUpContext
-    var onComplete: () -> Void
+    let flow: SendFlow
 
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var walletManager: WalletManager
     @ObservedObject private var settings = SettingsManager.shared
 
-    @State private var phase: Phase = .awaitingPayment
-    @State private var monitorTask: Task<Void, Never>?
-    @State private var errorMessage: String?
-    @State private var errorSeverity: ErrorSeverity = .error
     /// VoiceOver Share action for the QR: ShareLink can't be invoked
     /// imperatively, so the accessibility action presents the share sheet.
     @State private var showShareSheet = false
-
-    private enum Phase: Equatable {
-        case awaitingPayment   // showing the QR, watching the quote
-        case paying            // payment detected — minting + paying the request
-    }
 
     private var host: String { URL(string: context.targetMintURL)?.host ?? context.targetMintURL }
 
@@ -115,10 +113,10 @@ struct CashuTopUpInvoiceSheet: View {
                         }
 
                         statusRow
-                            .animation(CashuMotion.reflow, value: phase)
+                            .animation(CashuMotion.reflow, value: flow.topUpPhase)
 
-                        if let errorMessage {
-                            InlineNotice(message: errorMessage, severity: errorSeverity)
+                        if case .failed(let failure) = flow.topUpPhase {
+                            InlineNotice(message: failure.message.text, severity: failure.message.severity)
                                 .padding(.horizontal)
                                 .transition(.opacity)
                         }
@@ -131,7 +129,7 @@ struct CashuTopUpInvoiceSheet: View {
                 // every Receive invoice; solid ink is kept for a commit.
                 Button("Copy Invoice", action: copyInvoice)
                 .flatSheetSecondaryButton()
-                .disabled(phase != .awaitingPayment)
+                .disabled(flow.topUpPhase == .payingRequest)
                 .padding(.horizontal)
                 .padding(.bottom, 16)
             }
@@ -142,8 +140,7 @@ struct CashuTopUpInvoiceSheet: View {
                     SheetCloseButton()
                 }
             }
-            .onAppear { startMonitoring() }
-            .onDisappear { monitorTask?.cancel() }
+            .task { await flow.followTopUp(context) }
         }
         .flatBottomSheetSurface()
     }
@@ -166,10 +163,10 @@ struct CashuTopUpInvoiceSheet: View {
     private var statusRow: some View {
         // Phase swaps fade through (the app-wide .smooth(0.3) payment
         // choreography) instead of popping.
-        switch phase {
-        case .awaitingPayment:
+        switch flow.topUpPhase {
+        case .awaitingPayment, .failed:
             EmptyView()
-        case .paying:
+        case .payingRequest:
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Payment received — paying request…")
@@ -182,54 +179,5 @@ struct CashuTopUpInvoiceSheet: View {
 
     private func copyInvoice() {
         Clipboard.copy(context.quote.request, confirmation: "Copied payment request")
-    }
-
-    /// Watch the target mint's quote until it's paid, then mint + pay the request.
-    private func startMonitoring() {
-        monitorTask?.cancel()
-        monitorTask = Task { @MainActor in
-            var isPaid = false
-            // No one confirms this: it is the user's own money arriving at
-            // another mint, not a payment received.
-            for await update in walletManager.watchMintQuote(quoteID: context.quote.id, confirmationOwner: nil)
-            where update.isPaid {
-                isPaid = true
-                break
-            }
-            guard !Task.isCancelled else { return }
-            guard isPaid else {
-                withAnimation(CashuMotion.reflow) {
-                    errorMessage = "This top-up quote is no longer payable. Close it and try again."
-                    errorSeverity = .error
-                }
-                return
-            }
-
-            withAnimation(CashuMotion.reflow) { phase = .paying }
-            do {
-                try await walletManager.finishTopUpAndPayCashuRequest(
-                    context.summary,
-                    amount: context.amount,
-                    targetMintURL: context.targetMintURL,
-                    targetQuoteId: context.quote.id
-                )
-                // No success of its own here: the flow beneath shows its
-                // payment success face, check and haptic included.
-                onComplete()
-            } catch is MintSettling {
-                withAnimation(CashuMotion.reflow) {
-                    errorMessage = MintSettling.message
-                    errorSeverity = .caution
-                    phase = .awaitingPayment
-                }
-            } catch {
-                let walletMessage = error.walletMessage
-                withAnimation(CashuMotion.reflow) {
-                    errorMessage = walletMessage.text
-                    errorSeverity = walletMessage.severity
-                    phase = .awaitingPayment
-                }
-            }
-        }
     }
 }

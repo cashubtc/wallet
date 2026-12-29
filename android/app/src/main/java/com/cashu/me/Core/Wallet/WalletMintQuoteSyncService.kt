@@ -11,7 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal data class MintQuoteSyncResult(
+data class MintQuoteSyncResult(
     val quote: MintQuoteInfo? = null,
     val newlyIssued: Long = 0,
     val hadOutstandingPayment: Boolean = false,
