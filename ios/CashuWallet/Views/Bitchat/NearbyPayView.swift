@@ -12,12 +12,13 @@ enum NearbyPayStep: Equatable {
 struct NearbyPayView: View {
     let offer: NearbyPaymentRequest
     @Binding var step: NearbyPayStep
-    @Binding var amountString: String
+    @Binding var typedAmount: AmountEntry
     @Binding var selectedMint: MintInfo?
     let submitting: Bool
     let onPay: (UInt64, String) -> Void
 
     @EnvironmentObject private var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -29,15 +30,17 @@ struct NearbyPayView: View {
     }
 
     private var compatibleMints: [MintInfo] {
-        MintSelection.matching(walletManager.mints, requestedURLs: summary.mints)
+        MintSelection.matching(walletMints.all, requestedURLs: summary.mints)
     }
 
     private var block: NearbyPayBlock? {
         NearbyPresentation.payBlock(for: offer, compatibleMintCount: compatibleMints.count)
     }
 
-    private var entryUnit: AmountDisplayPrimary {
-        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
+    /// The typed amount at the current price; a request in another unit is
+    /// blocked before the keypad.
+    private var amount: AmountEntry {
+        typedAmount.reexpressed(display: AmountDisplayContext(settings: settings, price: priceService))
     }
 
     private var fixedAmountSats: UInt64? {
@@ -45,12 +48,8 @@ struct NearbyPayView: View {
         return UInt64(amt)
     }
 
-    private var enteredSats: UInt64 {
-        AmountFormatter.entrySats(raw: amountString, unit: entryUnit)
-    }
-
     private var amountSats: UInt64? {
-        fixedAmountSats ?? (enteredSats > 0 ? enteredSats : nil)
+        fixedAmountSats ?? (amount.isZero ? nil : amount.baseUnits)
     }
 
     private var shownMint: MintInfo? {
@@ -58,7 +57,7 @@ struct NearbyPayView: View {
            let match = compatibleMints.first(where: { MintURLIdentity.normalized($0.url) == MintURLIdentity.normalized(selectedMint.url) }) {
             return match
         }
-        if let activeURL = walletManager.activeMint?.url,
+        if let activeURL = walletMints.active?.url,
            let activeMatch = compatibleMints.first(where: { MintURLIdentity.normalized($0.url) == MintURLIdentity.normalized(activeURL) }) {
             return activeMatch
         }
@@ -72,7 +71,7 @@ struct NearbyPayView: View {
            match.balance >= amountSats {
             return match
         }
-        if let activeURL = walletManager.activeMint?.url,
+        if let activeURL = walletMints.active?.url,
            let activeMatch = compatibleMints.first(where: { MintURLIdentity.normalized($0.url) == MintURLIdentity.normalized(activeURL) }),
            activeMatch.balance >= amountSats {
             return activeMatch
@@ -104,9 +103,7 @@ struct NearbyPayView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.crossFade, value: step)
         }
-        .onChange(of: entryUnit) { oldUnit, newUnit in
-            amountString = AmountFormatter.entryConverted(raw: amountString, from: oldUnit, to: newUnit)
-        }
+        .keepsAmountEntry($typedAmount, as: amount)
         .sheet(isPresented: $showMintPicker) {
             MintSelectorSheet(
                 selectedMint: Binding(
@@ -123,7 +120,7 @@ struct NearbyPayView: View {
                     selectedMint = mint
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
             .presentationDetents([.medium])
         }
     }
@@ -148,14 +145,13 @@ struct NearbyPayView: View {
     // MARK: - Amount Entry Face
 
     private var amountFace: some View {
-        let isInsufficient = (shownMint?.balance ?? 0) < enteredSats && enteredSats > 0
+        let isInsufficient = amount.exceeds(shownMint?.balance ?? 0)
         let note: AmountNote? = isInsufficient ? AmountNote(text: NearbyCopy.notEnoughBalance, severity: .caution) : nil
 
         return AmountEntryColumn {
             CurrencyAmountDisplay(
-                sats: enteredSats,
+                entry: amount,
                 primary: $settings.amountDisplayPrimary,
-                entryRaw: amountString,
                 isDimmed: isInsufficient,
                 note: note,
                 holdsNoteLine: true
@@ -169,7 +165,7 @@ struct NearbyPayView: View {
                     balanceText: AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol),
                     onUseMax: mint.balance > 0 ? {
                         HapticFeedback.selection()
-                        amountString = AmountFormatter.maxEntryString(maxSats: mint.balance, unit: entryUnit)
+                        typedAmount = amount.filledMax(mint.balance)
                     } : nil,
                     onChooseMint: canPickMint ? {
                         HapticFeedback.selection()
@@ -180,7 +176,7 @@ struct NearbyPayView: View {
                 .padding(.bottom, 8)
             }
 
-            NumberPadAmountInput(amountString: $amountString, unit: entryUnit)
+            NumberPadAmountInput(entry: Binding(get: { amount }, set: { typedAmount = $0 }))
                 .padding(.horizontal, NumberPadMetrics.gutter)
 
             Button {
@@ -190,7 +186,7 @@ struct NearbyPayView: View {
                 Text(NearbyCopy.continueLabel)
             }
             .flatSheetSecondaryButton()
-            .disabled(enteredSats == 0 || isInsufficient)
+            .disabled(amount.isZero || isInsufficient)
             .padding(.horizontal)
             .padding(.top, 16)
             .padding(.bottom, 16)
@@ -201,8 +197,8 @@ struct NearbyPayView: View {
 
     private var confirmFace: some View {
         let sats = amountSats ?? 0
-        let amountLabel = NearbyPresentation.formatAmount(
-            Int64(sats),
+        let amountLabel = AmountFormatter.mintUnitText(
+            sats,
             unit: offer.unit,
             useBitcoinSymbol: settings.useBitcoinSymbol
         )
@@ -222,7 +218,7 @@ struct NearbyPayView: View {
                     )
                 } else {
                     CurrencyAmountDisplay(
-                        sats: sats,
+                        amount: sats,
                         primary: $settings.amountDisplayPrimary,
                         role: .amountHero
                     )

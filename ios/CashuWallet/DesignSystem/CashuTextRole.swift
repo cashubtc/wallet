@@ -63,10 +63,6 @@ struct CashuTextRole: Equatable {
         }
     }
 
-    func font(at typeSize: DynamicTypeSize, fonts: CashuFonts) -> Font {
-        resolvedFont(pointSize: pointSize(at: typeSize), fonts: fonts)
-    }
-
     func resolvedFont(pointSize: CGFloat, fonts: CashuFonts) -> Font {
         let base: Font = switch size {
         case .style(let style):

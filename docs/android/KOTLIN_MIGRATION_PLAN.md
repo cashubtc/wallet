@@ -23,6 +23,10 @@ References:
 
 ## Section Progress Tracker
 
+> **The mirrored layout below no longer applies.** Android packages are now named for
+> their subject; `android/README.md` lists them. The file paths in this plan, on both
+> platforms, are those of the time it was written.
+
 Use this table as the top-level tracker. A section is `Implemented` only when all rows/checklists inside that section have Kotlin code. A section is `Verified` only when tests or manual parity checks pass.
 
 | Section | Planned | Implemented | Verified | Notes |

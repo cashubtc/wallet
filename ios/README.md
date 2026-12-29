@@ -46,10 +46,16 @@ xcodebuild -project CashuWallet.xcodeproj \
 
 ## Project layout
 
-- `CashuWallet/App` — app entry point and root view
-- `CashuWallet/Core` — services (wallet, mints, NFC, Nostr, keychain), navigation, settings
-- `CashuWallet/Views` — SwiftUI views grouped by flow (Send, Receive, Mints, History, Settings)
-- `CashuWallet/Models` — data types and protocols
+- `CashuWallet/App` — app entry point, root view and tabs, app lock screen, what is built at launch
+- `CashuWallet/Core` — everything without a screen, one folder for each subject (wallet, mints, requests, Nostr,
+  storage, security, settings, formatting, …)
+- `CashuWallet/DesignSystem` — type, motion, button styles, glass, and what every sheet stands on
+- `CashuWallet/Views` — SwiftUI views grouped by flow (Send, Receive, Mints, History, Settings), with shared views
+  in `Views/Components`
+- `CashuWallet/Models` — data types
+- `CashuWallet/BitchatPay` — the Bluetooth payment protocol
+
+Give a new sheet or secondary screen a file of its own, named for it.
 
 ## Reinstall and onboarding
 

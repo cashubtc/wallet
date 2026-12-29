@@ -84,6 +84,10 @@ android {
     }
 
     sourceSets.getByName("androidTest").assets.srcDir("../../CI/fixtures")
+    // Fakes with no Android dependency, used by the JVM and instrumented suites.
+    for (suite in listOf("test", "androidTest")) {
+        sourceSets.getByName(suite).kotlin.srcDir("src/sharedTest/java")
+    }
 
     testOptions {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
@@ -150,6 +154,7 @@ dependencies {
     implementation(libs.sentry.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.core.ktx)
     androidTestImplementation(libs.androidx.test.runner)

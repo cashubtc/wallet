@@ -21,7 +21,7 @@ struct BackupSettingsSection: View {
 
                 NavigationLink {
                     RestoreWalletView()
-                        .environmentObject(walletManager)
+                        .wallet(walletManager)
                 } label: {
                     backupRestoreRow(
                         title: "Restore",
@@ -33,7 +33,7 @@ struct BackupSettingsSection: View {
 
                 NavigationLink {
                     RecoverDepositView()
-                        .environmentObject(walletManager)
+                        .wallet(walletManager)
                 } label: {
                     backupRestoreRow(title: "Recover a deposit", subtitle: "Claim a lost deposit using its quote ID.", systemImage: "arrow.down.circle.fill")
                 }
@@ -41,7 +41,7 @@ struct BackupSettingsSection: View {
 
                 NavigationLink {
                     ICloudBackupSettingsView()
-                        .environmentObject(walletManager)
+                        .wallet(walletManager)
                 } label: {
                     backupRestoreRow(
                         title: "iCloud Backup",

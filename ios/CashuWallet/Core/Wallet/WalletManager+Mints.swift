@@ -4,7 +4,7 @@ import Cdk
 extension WalletManager {
     /// Stored accounts remain authoritative even if a mint stops advertising
     /// a currency. Include every tracked account in recovery and settlement.
-    func trackedWalletsAssumingWalletOperationLease() async -> [Wallet] {
+    func trackedWallets(holding lease: borrowing WalletLease) async -> [Wallet] {
         guard let walletRepository else { return [] }
         let tracked = trackedMintUrlsForWalletAccess().map(MintURLIdentity.normalized)
         return await walletRepository.getWallets()
@@ -21,7 +21,7 @@ extension WalletManager {
         let mint = try await operationCoordinator.perform(
             kind: .addMint,
             resourceID: url
-        ) {
+        ) { _ in
             try await self.mintService.addMint(url: url)
         }
         performICloudBackup()
@@ -48,7 +48,7 @@ extension WalletManager {
                     priority: .maintenance,
                     resourceID: url,
                     protectsBackgroundExecution: true
-                ) {
+                ) { _ in
                     let wallet = try await walletRepository.getWallet(
                         mintUrl: MintUrl(url: url),
                         unit: .sat
@@ -80,30 +80,26 @@ extension WalletManager {
         }
     }
 
-    @discardableResult
-    func removeMint(_ mint: MintInfo) async -> Bool {
-        errorMessage = nil
+    func removeMint(_ mint: MintInfo) async throws {
         do {
-            try await operationCoordinator.perform(kind: .removeMint) {
+            try await operationCoordinator.perform(kind: .removeMint) { _ in
                 // An unfinished transfer stays recorded and resumes when the
                 // mint is added again; the remove sheet says so.
                 try await self.mintService.removeMint(mint)
                 ICloudRestoreState.removePendingMint(mint.url)
             }
-        } catch is CancellationError {
-            return false
+        } catch let cancellation as CancellationError {
+            throw cancellation
         } catch {
-            errorMessage = error.userFacingWalletMessage
             AppLogger.wallet.error(
                 "remove mint failed error_type=\(String(reflecting: type(of: error)), privacy: .public)"
             )
-            return false
+            throw error
         }
         await refreshBalance()
         performICloudBackup()
         Task { await NostrMintBackupService.shared.backupCurrentMintsIfEnabled() }
         SentryService.breadcrumb("Mint removed", category: "wallet.mint")
-        return true
     }
 
     /// A transfer into or out of the mint has been paid for and not finished.
@@ -134,7 +130,7 @@ extension WalletManager {
             try await operationCoordinator.perform(
                 kind: .mintInfo,
                 priority: force ? .userInitiated : .maintenance
-            ) {
+            ) { _ in
                 await self.mintService.refreshMintInfo(force: force)
             }
         } catch {
@@ -172,7 +168,7 @@ extension WalletManager {
         guard let walletRepository = walletRepository else {
             throw WalletError.notInitialized
         }
-        return try await operationCoordinator.perform(kind: .mintInfo, resourceID: mintUrl) {
+        return try await operationCoordinator.perform(kind: .mintInfo, resourceID: mintUrl) { _ in
             let mintUrlObj = MintUrl(url: mintUrl)
             let wallet = try await walletRepository.getWallet(mintUrl: mintUrlObj, unit: .sat)
             return try await wallet.fetchMintInfo()
@@ -194,7 +190,7 @@ extension WalletManager {
             return try await operationCoordinator.perform(
                 kind: .mintInfo,
                 resourceID: normalized
-            ) {
+            ) { _ in
                 if await !walletRepository.hasMint(mintUrl: mintUrl) {
                     try await walletRepository.createWallet(mintUrl: mintUrl, unit: .sat, targetProofCount: nil)
                 }
@@ -226,8 +222,8 @@ extension WalletManager {
     // MARK: - Balance Operations
     func refreshBalance() async {
         do {
-            try await operationCoordinator.perform(kind: .balance) {
-                await self.refreshBalanceAssumingWalletOperationLease()
+            try await operationCoordinator.perform(kind: .balance) { lease in
+                await self.refreshBalance(holding: lease)
             }
         } catch {
             // Balance refresh is best effort. The coordinator already records
@@ -235,9 +231,9 @@ extension WalletManager {
         }
     }
 
-    /// Internal form for a higher-level workflow that already owns the shared
-    /// repository lease. Never call this from an uncoordinated task.
-    func refreshBalanceAssumingWalletOperationLease() async {
+    /// For a workflow that is already inside a wallet operation, where
+    /// `refreshBalance()` would wait for its own caller.
+    func refreshBalance(holding lease: borrowing WalletLease) async {
         guard let walletRepository = walletRepository else { return }
         let mintUrls = trackedMintUrlsForWalletAccess()
         

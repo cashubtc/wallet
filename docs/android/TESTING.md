@@ -11,6 +11,9 @@ infrastructure.
 - `src/test`: JVM unit and integration tests.
 - `src/androidTest`: component, accessibility, navigation, and production-app
   emulator journeys.
+- `src/sharedTest`: `FakeWalletGateway`, compiled into both of the above.
+  `WalletManagerHarness` in `src/test` uses it to run the production
+  `WalletManager` on the JVM.
 - `src/screenshotTest`: ten deterministic Compose Preview screenshot baselines.
 - `macrobenchmark`: release-validation performance coverage; it is separate
   from behavioral correctness.
@@ -42,6 +45,12 @@ emulator/host loopback addresses; production still requires HTTPS. The same
 policy drives the production scanner UI through a deterministic
 denied/allow/ready permission contract while replacing only the OS grant dialog
 and physical camera preview.
+
+`AppRuntime` starts and stops the background services, from the process lifecycle
+and the wallet and settings state. It starts when the application publishes a
+container, so with `UiTestApplication` it starts when `AppTestFixture` installs
+one, and it follows the policy above. `AppRuntimeTest` covers its conditions on
+the JVM, and `ShellPresenterTest` covers which surface the shell opens when.
 
 Available fixture modes are:
 

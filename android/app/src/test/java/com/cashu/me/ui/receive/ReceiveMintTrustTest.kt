@@ -1,7 +1,7 @@
 package com.cashu.me.ui.receive
 
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.TokenInfo
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.TokenInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

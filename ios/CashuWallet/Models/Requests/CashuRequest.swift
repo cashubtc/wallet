@@ -24,17 +24,6 @@ struct CashuRequest: Codable, Identifiable, Hashable {
         case ecash, bolt11, bolt12, onchain
     }
 
-    /// Coarse lifecycle, derived from rail + payments + expiry. Replaces the old
-    /// "0 payments = pending / ≥1 = completed" binary, which mis-modelled
-    /// reusable artifacts (a Cashu Request that took one payment is still
-    /// actively collecting, not "completed").
-    enum Lifecycle {
-        case waiting     // created, nothing received yet
-        case collecting  // reusable, ≥1 payment, still live
-        case received    // one-shot, fulfilled
-        case expired     // one-shot, past expiry, nothing received
-    }
-
     let id: String
     let encoded: String
     let amount: UInt64?
@@ -115,20 +104,6 @@ struct CashuRequest: Codable, Identifiable, Hashable {
         receivedPayments
             .map { transactionDates[$0.transactionId] ?? $0.receivedAt }
             .max() ?? createdAt
-    }
-
-    /// Derived lifecycle. For a reusable BOLT12 offer the cumulative total is
-    /// authoritative from the mint quote's `amountIssued`; `receivedPayments`
-    /// here is the per-receipt breakdown, used only to decide collecting vs
-    /// waiting.
-    var lifecycle: Lifecycle {
-        if !receivedPayments.isEmpty {
-            return reusable ? .collecting : .received
-        }
-        if let expiry, expiry < Date() {
-            return .expired
-        }
-        return .waiting
     }
 
     /// Rail-driven row/detail title. Replaces the hardcoded "Cashu Request"

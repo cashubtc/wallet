@@ -62,7 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
-import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
+import com.cashu.me.nearby.BitchatCopy
+import com.cashu.me.nearby.BitchatPaymentCoordinator
 import com.cashu.me.bitchat.crypto.NearbyEmojiCode
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.NearbyPaymentRequest

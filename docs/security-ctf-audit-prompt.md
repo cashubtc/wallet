@@ -39,10 +39,10 @@ your run.
 **FLAG{seed_exposure}** — Find any path where the BIP39 mnemonic, derived
 private keys, or the Nostr private key can escape secure storage.
 Hunt targets:
-- `ios/CashuWallet/Core/KeychainService.swift` — check `kSecAttrAccessible*`
+- `ios/CashuWallet/Core/Storage/KeychainService.swift` — check `kSecAttrAccessible*`
   level, iCloud keychain sync attribute, error paths that return raw key data.
 - Android equivalent secure storage under
-  `android/app/src/main/java/com/cashu/me/Core/` — is it Keystore-backed, or
+  `android/app/src/main/java/com/cashu/me/storage/` — is it Keystore-backed, or
   plaintext in `DataStorePreferenceStore.kt` / SharedPreferences?
 - Mnemonic display/input flows (`MnemonicInput.kt`, onboarding and backup
   views) — screenshots, app-switcher snapshots, accessibility exposure,
@@ -109,7 +109,7 @@ accepts (`WalletManager+Backup.swift`, restore flows)?
 **FLAG{nfc_attack}** — Malicious NFC tag attacks.
 Hunt targets: `NDEFTextRecordCoder.swift`, `NFCPaymentService.swift`,
 `NFCReaderDelegate.swift`, `ContactlessPaymentCoordinator.swift`, Android
-`Core/NfcReceive/` — crafted NDEF payloads, payment requests with attacker-
+`nfc/` and `Core/NfcReceive/` — crafted NDEF payloads, payment requests with attacker-
 chosen amounts/mints, truncated or oversized records, tags that change
 content between read and write.
 
@@ -125,7 +125,7 @@ are they presented?), `MintService`, mint icon/logo fetching
 
 **FLAG{state_race}** — Concurrency bugs that duplicate or lose payments.
 Hunt targets: `WalletManager+PendingMelts.swift`,
-`WalletManager+MintQuoteSync.swift`, `MintQuotePollingPolicy.kt`, double-tap
+`WalletManager+MintQuoteSync.swift`, `FocusedMintQuoteMonitor.kt`, double-tap
 on Send/Pay buttons, quote expiry races, re-entrancy across the `@MainActor`
 /`CdkRuntime` boundary.
 
@@ -139,7 +139,7 @@ encrypted?).
 
 **FLAG{dependency_vuln}** — Known-vulnerable pinned dependencies or unsafe
 home-rolled primitives. Hunt targets: `ios/Package.resolved`, Gradle version
-catalogs/lockfiles, `Bech32.kt`, `CryptoHash.kt`, `Data+Hashing.swift`.
+catalogs/lockfiles, `Bech32.kt`, `Data+Hashing.swift`.
 
 ### Bonus flags (25 pts each)
 

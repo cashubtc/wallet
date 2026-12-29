@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import com.cashu.me.nearby.BitchatCopy
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.TextButtonContext
 

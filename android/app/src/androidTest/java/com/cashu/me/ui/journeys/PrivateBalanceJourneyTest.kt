@@ -7,10 +7,10 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.HomeBalanceCycle
-import com.cashu.me.Core.SettingsStore
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.HomeBalanceCycle
+import com.cashu.me.settings.SettingsStore
 import com.cashu.me.test.UiFailureArtifactsRule
 import com.cashu.me.test.WalletJourneyRobot
 import com.cashu.me.test.fixtures.*
@@ -40,7 +40,7 @@ class PrivateBalanceJourneyTest {
             .tapDescription("Balance: 500 sats")
             .tapDescription("Balance: \$0.50")
             .awaitDescription(HomeBalanceCycle.HiddenLabel)
-        assertTrue(SettingsStore(ApplicationProvider.getApplicationContext()).hideBalances)
+        assertTrue(SettingsStore(ApplicationProvider.getApplicationContext()).settings.hideBalances)
         // Recent rows show the asterisks alone: no sign, whatever the direction.
         compose.onAllNodes(hasText(AmountFormatter.HiddenDigits), useUnmergedTree = true)
             .onFirst()
@@ -69,9 +69,9 @@ class PrivateBalanceJourneyTest {
             .tapDescription(HomeBalanceCycle.HiddenLabel)
             .awaitDescription("Balance: 500 sats")
         val store = SettingsStore(ApplicationProvider.getApplicationContext())
-        assertFalse(store.hideBalances)
+        assertFalse(store.settings.hideBalances)
         // Leaving private lands on bitcoin, not on the fiat it was entered from.
-        assertEquals(AmountDisplayPrimary.Sats.rawValue, store.homeBalancePrimary)
+        assertEquals(AmountDisplayPrimary.Sats.rawValue, store.settings.homeBalancePrimary)
     }
 
     @Test fun withoutFiatTheBalanceTogglesBetweenBitcoinAndPrivate() {

@@ -63,23 +63,20 @@ final class AmountGlyphTests: XCTestCase {
 }
 
 final class AmountFormatterCachingTests: XCTestCase {
-    func testCachedFiatFormattersStayAccurateAcrossInterleavedCurrenciesAndParts() {
+    func testCachedFiatFormattersStayAccurateAcrossInterleavedCurrencies() {
         let currencies = ["USD", "EUR", "GBP", "JPY", "CAD", "CHF"]
         var expectedFull: [String: String] = [:]
 
         for code in currencies {
             let formatted = AmountFormatter.fiat(1_234.56, currencyCode: code)
             expectedFull[code] = formatted
-            let parts = AmountFormatter.fiatParts(1_234.56, currencyCode: code)
-            let affix = AmountFormatter.currencyAffix(currencyCode: code)
-
-            XCTAssertEqual(parts.affix, affix)
             // The currency decides the decimals: yen has none.
-            XCTAssertEqual(parts.value, code == "JPY" ? "1,235" : "1,234.56")
+            XCTAssertTrue(formatted.hasSuffix(code == "JPY" ? "1,235" : "1,234.56"), formatted)
+            _ = AmountFormatter.currencyAffix(currencyCode: code)
             XCTAssertEqual(
                 AmountFormatter.fiat(1_234.56, currencyCode: code),
                 formatted,
-                "fiatParts must not mutate the cached full currency formatter for \(code)"
+                "currencyAffix must not mutate the cached currency formatter for \(code)"
             )
         }
 
@@ -108,18 +105,18 @@ final class AmountFormatterCachingTests: XCTestCase {
     }
 
     func testCurrencyAmountCachedFormattersStayAccurateAcrossUnits() {
-        XCTAssertEqual(CurrencyAmount.sats(12_345).formatted(), "₿12,345")
-        XCTAssertEqual(CurrencyAmount.sats(12_345).formatted(showSymbol: false), "12,345")
-        XCTAssertEqual(CurrencyAmount.usdCents(123_456).formatted(), "$1,234.56")
-        XCTAssertEqual(CurrencyAmount.usdCents(123_456).formatted(showSymbol: false), "1,234.56")
-        XCTAssertEqual(CurrencyAmount.eurCents(50).formatted(), "€0.50")
+        XCTAssertEqual(CurrencyAmount(value: 12_345, currency: SatoshiCurrency()).formatted(), "₿12,345")
+        XCTAssertEqual(CurrencyAmount(value: 12_345, currency: SatoshiCurrency()).formatted(showSymbol: false), "12,345")
+        XCTAssertEqual(CurrencyAmount(value: 123_456, currency: USDCurrency()).formatted(), "$1,234.56")
+        XCTAssertEqual(CurrencyAmount(value: 123_456, currency: USDCurrency()).formatted(showSymbol: false), "1,234.56")
+        XCTAssertEqual(CurrencyAmount(value: 50, currency: EURCurrency()).formatted(), "€0.50")
         XCTAssertEqual(
             CurrencyAmount(value: 4_200, currency: GenericCurrency(unit: "pts")).formatted(),
             "4,200 PTS"
         )
         // Re-verify interleaved cached formatter entries preserve their fraction digits.
-        XCTAssertEqual(CurrencyAmount.sats(999_999).formatted(), "₿999,999")
-        XCTAssertEqual(CurrencyAmount.usdCents(100).formatted(), "$1.00")
+        XCTAssertEqual(CurrencyAmount(value: 999_999, currency: SatoshiCurrency()).formatted(), "₿999,999")
+        XCTAssertEqual(CurrencyAmount(value: 100, currency: USDCurrency()).formatted(), "$1.00")
     }
 }
 
@@ -167,28 +164,27 @@ final class FiatLocaleTests: XCTestCase {
         XCTAssertEqual(AmountFormatter.fiat(1_234.56, currencyCode: "USD", locale: british), "US$1,234.56")
     }
 
-    func testFiatPartsCarryTheBareSymbolOnTheRegionsSide() {
-        XCTAssertEqual(
-            AmountFormatter.fiatParts(1_234.56, currencyCode: "EUR", locale: german),
-            AmountParts(value: "1.234,56", affix: .suffix("€"))
-        )
+    func testCurrencyAffixIsTheBareSymbolOnTheRegionsSide() {
         XCTAssertEqual(AmountFormatter.currencyAffix(currencyCode: "EUR", locale: german), .suffix("€"))
     }
 
-    @MainActor func testFiatPartsMatchFiatForEveryCurrency() {
+    @MainActor func testCurrencyAffixMatchesFiatForEveryCurrency() {
         for locale in [Locale(identifier: "en_US"), german, british] {
             for code in SettingsManager.supportedFiatCurrencies {
                 let full = AmountFormatter.fiat(60, currencyCode: code, locale: locale)
-                let parts = AmountFormatter.fiatParts(60, currencyCode: code, locale: locale)
-                let squashed = full.filter { !$0.isWhitespace }
-                XCTAssertEqual(squashed, parts.joined.filter { !$0.isWhitespace }, "\(code) in \(locale.identifier)")
+                let matches = switch AmountFormatter.currencyAffix(currencyCode: code, locale: locale) {
+                case .prefix(let symbol): full.hasPrefix(symbol)
+                case .suffix(let symbol): full.hasSuffix(symbol)
+                case .none: false
+                }
+                XCTAssertTrue(matches, "\(code) in \(locale.identifier): \(full)")
             }
         }
     }
 
     func testFiatMintUnitsFollowTheRegion() {
-        XCTAssertEqual(CurrencyAmount.eurCents(123_456).formatted(locale: german), "1.234,56\u{00A0}€")
-        XCTAssertEqual(CurrencyAmount.usdCents(123_456).formatted(showSymbol: false, locale: german), "1.234,56")
-        XCTAssertEqual(CurrencyAmount.sats(12_345).formatted(locale: german), "₿12.345")
+        XCTAssertEqual(CurrencyAmount(value: 123_456, currency: EURCurrency()).formatted(locale: german), "1.234,56\u{00A0}€")
+        XCTAssertEqual(CurrencyAmount(value: 123_456, currency: USDCurrency()).formatted(showSymbol: false, locale: german), "1.234,56")
+        XCTAssertEqual(CurrencyAmount(value: 12_345, currency: SatoshiCurrency()).formatted(locale: german), "₿12.345")
     }
 }

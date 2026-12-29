@@ -9,6 +9,8 @@ struct MintQuoteReconciler {
     var storedQuote: (String) async -> MintQuoteInfo?
     var checkQuote: (String) async throws -> MintQuoteInfo
     var mintQuote: (String) async throws -> UInt64
+    /// A payment has arrived and its ecash is about to be issued.
+    var issuing: (MintQuoteInfo) -> Void = { _ in }
     var schedule: (String) -> MintQuoteScheduleRecord?
     var observed: (MintQuoteInfo) -> Void
     var failed: (String, MintQuoteInfo?) -> MintQuoteRetryStatus
@@ -23,7 +25,8 @@ struct MintQuoteReconciler {
             return cached.map {
                 MintQuoteReconciliationResult(
                     observed: $0,
-                    retryStatus: record.map(MintQuoteSchedulePolicy.retryStatus) ?? MintQuoteRetryStatus()
+                    retryStatus: record.map(MintQuoteSchedulePolicy.retryStatus) ?? MintQuoteRetryStatus(),
+                    wasChecked: false
                 )
             }
         }
@@ -37,7 +40,9 @@ struct MintQuoteReconciler {
             logFailure(quoteID, error)
             let local = await storedQuote(quoteID) ?? cached
             let retryStatus = failed(quoteID, local)
-            return local.map { MintQuoteReconciliationResult(observed: $0, retryStatus: retryStatus) }
+            return local.map {
+                MintQuoteReconciliationResult(observed: $0, retryStatus: retryStatus, wasChecked: false)
+            }
         }
 
         guard checked.mintableAmount > 0 else {
@@ -48,6 +53,7 @@ struct MintQuoteReconciler {
             )
         }
 
+        issuing(checked)
         var mintedAmount: UInt64 = 0
         var mintError: Error?
         do {

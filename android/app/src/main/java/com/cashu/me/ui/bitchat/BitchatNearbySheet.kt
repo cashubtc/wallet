@@ -41,15 +41,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.Bitchat.BitchatBleAvailability
-import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
-import com.cashu.me.Core.Bitchat.BitchatPermissions
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountEntry
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.nearby.BitchatBleAvailability
+import com.cashu.me.nearby.BitchatCopy
+import com.cashu.me.nearby.BitchatPaymentCoordinator
+import com.cashu.me.nearby.BitchatPermissions
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.model.MintInfo
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
@@ -67,11 +70,7 @@ import kotlin.coroutines.cancellation.CancellationException
 internal data class BitchatPayContext(
     val mints: List<MintInfo>,
     val activeMintUrl: String?,
-    val useBitcoinSymbol: Boolean,
-    val preferredPrimary: String = AmountDisplayPrimary.Sats.rawValue,
-    val showFiat: Boolean = false,
-    val btcPrice: Double? = null,
-    val currencyCode: String = "USD",
+    val display: AmountDisplayContext,
     val formatter: AmountFormatter = AmountFormatter(),
 )
 
@@ -204,11 +203,7 @@ fun BitchatNearbySheet(
     val payContext = BitchatPayContext(
         mints = walletState.mints,
         activeMintUrl = walletState.activeMint?.url,
-        useBitcoinSymbol = settings.useBitcoinSymbol,
-        preferredPrimary = settings.amountDisplayPrimary,
-        showFiat = settings.showFiatBalance,
-        btcPrice = priceState.btcPrice.takeIf { it > 0 },
-        currencyCode = priceState.currencyCode,
+        display = AmountDisplayContext.of(settings, priceState),
         formatter = formatter,
     )
 
@@ -291,8 +286,10 @@ internal fun BitchatNearbyContent(
 
     // The draft belongs to one receiver's key and attempt: returning to the list or retrying starts afresh.
     var draft by rememberSaveable(offer?.requestId, offer?.noisePublicKeyHex, draftResetKey, stateSaver = NearbyPayDraftSaver) {
-        mutableStateOf(offer?.let { newDraft(it, initialPayStep, initialAmount) } ?: NearbyPayDraft(NearbyPayStep.Confirm))
+        val amount = AmountEntry(initialAmount, display = context.display)
+        mutableStateOf(offer?.let { newDraft(it, initialPayStep, amount) } ?: NearbyPayDraft(NearbyPayStep.Confirm, amount))
     }
+    LaunchedEffect(context.display) { draft = draft.copy(amount = draft.amount.reexpressed(display = context.display)) }
 
     val reducedMotion = rememberReducedMotion()
     val scope = rememberCoroutineScope()
@@ -434,17 +431,34 @@ internal fun BitchatNearbyContent(
     }
 }
 
-private fun newDraft(offer: NearbyPaymentRequest, initialStep: NearbyPayStep?, initialAmount: String) = NearbyPayDraft(
+private fun newDraft(offer: NearbyPaymentRequest, initialStep: NearbyPayStep?, amount: AmountEntry) = NearbyPayDraft(
     step = initialStep ?: if (offer.isAmountless) NearbyPayStep.Amount else NearbyPayStep.Confirm,
-    amountRaw = initialAmount,
+    amount = amount,
 )
 
+// The typed text is saved with what it was typed in, so a restored draft reads
+// the same even if the wallet's unit or price has moved on.
 private val NearbyPayDraftSaver = Saver<NearbyPayDraft, List<Any?>>(
-    save = { listOf(it.step.name, it.amountRaw, it.mintUrl) },
-    restore = {
+    save = {
+        val display = it.amount.display
+        listOf(
+            it.step.name, it.amount.raw, it.mintUrl,
+            display.preferredPrimary.rawValue, display.useBitcoinSymbol, display.btcPrice, display.currencyCode,
+        )
+    },
+    restore = restore@{
+        if (it.size != 7) return@restore null
         NearbyPayDraft(
             step = NearbyPayStep.valueOf(it[0] as String),
-            amountRaw = it[1] as String,
+            amount = AmountEntry(
+                raw = it[1] as String,
+                display = AmountDisplayContext(
+                    preferredPrimary = AmountDisplayPrimary.fromRaw(it[3] as String),
+                    useBitcoinSymbol = it[4] as Boolean,
+                    btcPrice = it[5] as Double?,
+                    currencyCode = it[6] as String,
+                ),
+            ),
             mintUrl = it[2] as String?,
         )
     },

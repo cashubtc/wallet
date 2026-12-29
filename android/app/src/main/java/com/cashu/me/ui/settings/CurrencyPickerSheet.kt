@@ -35,8 +35,8 @@ import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import java.util.Currency
 import java.util.Locale
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.ui.components.FlowSheetTitle
 import com.cashu.me.ui.components.CashuModalBottomSheet
 import com.cashu.me.ui.components.rememberSheetDismissAction

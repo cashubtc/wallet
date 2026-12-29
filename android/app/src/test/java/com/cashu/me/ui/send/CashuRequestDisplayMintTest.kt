@@ -1,8 +1,8 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.CashuPaymentRequestSummary
-import com.cashu.me.Core.routeForCashuPaymentRequest
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.mints.routeForCashuPaymentRequest
+import com.cashu.me.model.MintInfo
+import com.cashu.me.requests.CashuPaymentRequestSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

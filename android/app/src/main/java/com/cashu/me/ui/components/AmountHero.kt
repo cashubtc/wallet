@@ -22,8 +22,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.AmountParts
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.AmountParts
 import com.cashu.me.ui.theme.AmountScale
 import com.cashu.me.ui.theme.AmountUnitScale
 import com.cashu.me.ui.theme.CashuTheme

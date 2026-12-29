@@ -28,18 +28,18 @@ class TypographyGuardTest {
     }
 
 
-    private val uiRoot: File =
-        sequenceOf(File("src/main/java/com/cashu/me/ui"), File("app/src/main/java/com/cashu/me/ui"))
+    private val sourceRoot: File =
+        sequenceOf(File("src/main/java/com/cashu/me"), File("app/src/main/java/com/cashu/me"))
             .firstOrNull { it.isDirectory }
-            ?: error("cannot locate the ui source root")
+            ?: error("cannot locate the source root")
 
     private fun sources(): List<Pair<String, String>> =
-        uiRoot.walkTopDown()
+        sourceRoot.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
             // The type layer itself. AmountHero composes the value/unit runs,
             // so setting an explicit span size and tracking is precisely its job.
             .filterNot { it.name in setOf("Type.kt", "CashuFonts.kt", "AmountHero.kt") }
-            .map { it.relativeTo(uiRoot).path to it.readText() }
+            .map { it.relativeTo(sourceRoot).path to it.readText() }
             .toList()
 
     /**

@@ -121,7 +121,7 @@ final class OnboardingChassisUITests: UITestBase {
         )
 
         // The masked stand-in the grid renders while hidden. Keep in sync with
-        // `showMnemonicStage` (and Android's `SeedGrid`) — a UI test is
+        // `OnboardingSeedPhraseStage` (and Android's `SeedGrid`) — a UI test is
         // black-box, so it cannot share the app's constant.
         let mask = app.staticTexts["••••••"]
         let reveal = app.buttons["Reveal seed phrase"]

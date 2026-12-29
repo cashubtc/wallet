@@ -9,8 +9,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountDisplayText
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountDisplayText
 import com.cashu.me.ui.components.BalanceDisplay
 import com.cashu.me.ui.setCashuContent
 import com.cashu.me.ui.testing.UiTestTags

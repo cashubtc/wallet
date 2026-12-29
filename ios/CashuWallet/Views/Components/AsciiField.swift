@@ -800,7 +800,7 @@ struct AsciiFieldView: View {
         staticTime == nil
             && !reduceMotion
             && !lowPower
-            && !IntegrationTestConfig.shouldDisableAnimations
+            && AppRuntime.current.animationsEnabled
             && active
             && scenePhase == .active
     }

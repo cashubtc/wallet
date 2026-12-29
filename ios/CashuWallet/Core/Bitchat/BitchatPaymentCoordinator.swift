@@ -3,6 +3,7 @@ import Combine
 import CoreBluetooth
 import CryptoKit
 import Foundation
+import Observation
 
 /// Application-scoped bridge between `BitchatPay` BLE sessions and Cashu Wallet logic.
 ///
@@ -44,7 +45,7 @@ final class BitchatPaymentCoordinator: ObservableObject {
     private var receiveSession: BitchatReceiveSession?
     private var receiveSettlementHandler: CoordinatorSettlementHandler?
     private var receiveStateCancellable: AnyCancellable?
-    private var mintsCancellable: AnyCancellable?
+    private var observedMints: WalletMints?
 
     private var sendSession: BitchatSendSession?
     private var sendStateCancellable: AnyCancellable?
@@ -82,14 +83,28 @@ final class BitchatPaymentCoordinator: ObservableObject {
 
     func attach(walletManager: WalletManager) {
         self.walletManager = walletManager
-        mintsCancellable?.cancel()
-        mintsCancellable = walletManager.mintService.$mints
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.syncPrevalidationSnapshot()
-            }
+        let mints = walletManager.mintList
+        if observedMints !== mints {
+            observedMints = mints
+            observe(mints)
+        }
         syncPrevalidationSnapshot()
         refreshIdentityMetadata()
+    }
+
+    /// Keeps the prevalidation snapshot current while the mint list changes.
+    /// Observation tells of one change only, so each one starts the next watch
+    /// before the list is read again.
+    private func observe(_ mints: WalletMints) {
+        withObservationTracking {
+            _ = mints.all
+        } onChange: { [weak self, weak mints] in
+            Task { @MainActor in
+                guard let self, let mints, self.observedMints === mints else { return }
+                self.observe(mints)
+                self.syncPrevalidationSnapshot()
+            }
+        }
     }
 
     var hasBleHardware: Bool {

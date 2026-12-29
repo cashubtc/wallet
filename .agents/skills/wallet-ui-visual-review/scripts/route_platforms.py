@@ -33,11 +33,11 @@ IOS_NON_INPUT_PREFIXES = (
 )
 ANDROID_DIRECT_PREFIXES = (
     "android/app/src/main/java/com/cashu/me/ui/",
-    "android/app/src/main/java/com/cashu/me/Views/",
     "android/app/src/main/res/",
     "android/app/src/debug/res/",
 )
 IOS_DIRECT_PREFIXES = (
+    "ios/CashuWallet/DesignSystem/",
     "ios/CashuWallet/Views/",
     "ios/CashuWallet/Resources/",
 )

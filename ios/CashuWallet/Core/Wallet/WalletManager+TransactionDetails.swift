@@ -21,11 +21,6 @@ extension WalletManager {
         return .init(melt: quote.map(TransactionTechnicalDetails.MeltQuoteSnapshot.init))
     }
 
-    func transactionTechnicalDetails(for transaction: WalletTransaction) async -> TransactionTechnicalDetails {
-        let snapshot = await transactionQuoteSnapshot(for: transaction)
-        return snapshot.details(for: transaction, useBitcoinSymbol: SettingsManager.shared.useBitcoinSymbol)
-    }
-
     func requestQuoteSnapshot(for request: CashuRequest) async -> TransactionTechnicalDetails.MintQuoteSnapshot? {
         guard let quoteID = request.quoteId, let db else { return nil }
         let quote = (try? await db.getMintQuote(quoteId: quoteID)) ?? nil

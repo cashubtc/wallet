@@ -8,9 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.MintTransferEntry
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountEntry
+import com.cashu.me.mints.MintTransferEntry
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.theme.CashuTheme
 
 // Transfer's amount entry with more typed than the source holds: the note
@@ -46,14 +47,10 @@ private fun OverBalance(darkTheme: Boolean) {
             EntryFace(
                 source = source,
                 destination = destination,
-                amount = "30000",
+                amount = AmountEntry("30000", display = AmountDisplayContext(useBitcoinSymbol = true)),
                 onAmountChange = {},
                 amountSats = 30_000,
-                entryPrimary = AmountDisplayPrimary.Sats,
                 onFlipEntryPrimary = {},
-                btcPrice = null,
-                fiatCurrencyCode = "USD",
-                useBitcoinSymbol = true,
                 entryState = MintTransferEntry.OverBalance,
                 notice = null,
                 isWholeBalance = false,

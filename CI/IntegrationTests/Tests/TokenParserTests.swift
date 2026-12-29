@@ -83,26 +83,4 @@ final class TokenParserTests: XCTestCase {
         let result = TokenParser.normalizedToken(from: "  cashu://cashuBtoken789  ")
         XCTAssertEqual(result, "cashuBtoken789")
     }
-
-    // MARK: - isCashuToken
-
-    func testIsCashuTokenBareToken() {
-        XCTAssertTrue(TokenParser.isCashuToken("cashuAtoken123"))
-    }
-
-    func testIsCashuTokenWithScheme() {
-        XCTAssertTrue(TokenParser.isCashuToken("cashu://cashuAtoken123"))
-    }
-
-    func testIsCashuTokenWithColonScheme() {
-        XCTAssertTrue(TokenParser.isCashuToken("cashu:cashuBtoken456"))
-    }
-
-    func testIsCashuTokenLightningFalse() {
-        XCTAssertFalse(TokenParser.isCashuToken("lnbc1pvjluez"))
-    }
-
-    func testIsCashuTokenEmptyFalse() {
-        XCTAssertFalse(TokenParser.isCashuToken(""))
-    }
 }

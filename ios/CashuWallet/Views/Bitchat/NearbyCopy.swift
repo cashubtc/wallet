@@ -124,7 +124,6 @@ enum NearbyCopy {
     }
 
     static let tryAgain = "Try Again"
-    static let done = "Done"
     static let to = "To"
     /// The discover face's amount when the request takes any amount.
     static let anyAmount = "Any amount"

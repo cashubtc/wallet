@@ -5,6 +5,8 @@ struct CashuRequestDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
+    @Environment(WalletHistory.self) private var walletHistory
     @ObservedObject private var store = CashuRequestStore.shared
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var nostr = NostrService.shared
@@ -86,7 +88,7 @@ struct CashuRequestDetailView: View {
             request.unit,
             request.mints.joined(separator: ","),
             request.memo ?? "",
-            walletManager.activeMint?.url ?? "",
+            walletMints.active?.url ?? "",
         ].joined(separator: "|")
     }
 
@@ -211,7 +213,7 @@ struct CashuRequestDetailView: View {
                     regenerate(mints: mints)
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
         }
         .sheet(isPresented: $showAmountPicker) {
             CashuRequestAmountPickerSheet(
@@ -267,7 +269,8 @@ struct CashuRequestDetailView: View {
         }
         .task(id: monitoredQuoteID) {
             guard let quoteID = monitoredQuoteID else { return }
-            await walletManager.monitorDisplayedMintQuote(quoteID: quoteID, homeHaptic: false)
+            // The request's own payments show what the watch finds.
+            for await _ in walletManager.watchMintQuote(quoteID: quoteID, confirmationOwner: .inFlow) {}
         }
         .walletSheetSurface(fillsScreen: true)
     }
@@ -300,7 +303,7 @@ struct CashuRequestDetailView: View {
         }
         bitchatCoordinator.activateReceive(
             request: request,
-            settlementMint: walletManager.activeMint?.url
+            settlementMint: walletMints.active?.url
         )
     }
 
@@ -311,7 +314,7 @@ struct CashuRequestDetailView: View {
                 amount > 0 ? formatAmount(UInt64(amount), unit: currentRequest.unit) : nil
             }
         }
-        let mintName = state.settlementMint.map { MintInfo.displayName(for: $0, in: walletManager.mints) }
+        let mintName = state.settlementMint.map { MintInfo.displayName(for: $0, in: walletMints.all) }
         return NearbyReceiveOverlayView(
             state: state,
             successAmountLabel: amountLabel,
@@ -363,8 +366,8 @@ struct CashuRequestDetailView: View {
            let mintName = CashuRequestReceiptMint.displayName(
                payment: receivedPayment,
                requestMints: request.mints,
-               transactions: walletManager.transactions,
-               mints: walletManager.mints
+               transactions: walletHistory.transactions,
+               mints: walletMints.all
            ) {
             rows.append(.init(label: "Mint", value: mintName))
         }
@@ -393,7 +396,7 @@ struct CashuRequestDetailView: View {
                 deliveryNotice: deliveryNotice(for: request),
                 rows: CashuRequestInspectorRows.build(
                     request: request,
-                    mints: walletManager.mints,
+                    mints: walletMints.all,
                     transferActive: nearbyTransferActive,
                     formatAmount: formatAmount
                 ),
@@ -461,13 +464,7 @@ struct CashuRequestDetailView: View {
     // MARK: - Value formatters
 
     private func formatAmount(_ amount: UInt64, unit: String) -> String {
-        if unit.lowercased() == "sat" {
-            return AmountFormatter.sats(amount, useBitcoinSymbol: settings.useBitcoinSymbol)
-        }
-        return CurrencyAmount(
-            value: amount,
-            currency: CurrencyRegistry.currency(forMintUnit: unit)
-        ).formatted()
+        AmountFormatter.mintUnitText(amount, unit: unit, useBitcoinSymbol: settings.useBitcoinSymbol)
     }
 
     // MARK: - Actions
@@ -498,7 +495,7 @@ struct CashuRequestDetailView: View {
         // requested/existing unit when that mint supports it, else fall back to
         // the mint's default. Covers both explicit unit edits and mint changes.
         let requestedUnit = unit ?? existing.unit
-        let nextUnit = walletManager.mints.first { $0.url == nextMints.first }?
+        let nextUnit = walletMints.all.first { $0.url == nextMints.first }?
             .resolvedUnit(requestedUnit) ?? requestedUnit
         let nextAmount: UInt64?
         switch amount {
@@ -539,7 +536,7 @@ struct CashuRequestDetailView: View {
     /// The tracked mint backing a request (nil for "any mint" / untracked).
     private func requestMint(for request: CashuRequest) -> MintInfo? {
         guard let mintUrl = request.mints.first else { return nil }
-        return walletManager.mints.first { $0.url == mintUrl }
+        return walletMints.all.first { $0.url == mintUrl }
     }
 }
 

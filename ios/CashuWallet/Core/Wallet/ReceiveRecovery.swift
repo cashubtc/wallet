@@ -27,10 +27,10 @@ struct ReceiveRecoveryCandidate: Hashable {
 }
 
 extension WalletManager {
-    /// Own the repository lease before calling. CDK remains the recovery journal;
-    /// preview wallets and app-side tokens awaiting approval provide no evidence.
+    /// CDK remains the recovery journal; preview wallets and app-side tokens
+    /// awaiting approval provide no evidence.
     @discardableResult
-    func reconcileReceivedAccountsAssumingLease() async -> Bool {
+    func reconcileReceivedAccounts(holding lease: borrowing WalletLease) async -> Bool {
         guard let db, let walletRepository else { return false }
         let candidates: [ReceiveRecoveryCandidate]
         do {
@@ -58,7 +58,7 @@ extension WalletManager {
             }
         }
         if !candidates.isEmpty {
-            await refreshBalanceAssumingWalletOperationLease()
+            await refreshBalance(holding: lease)
             await transactionService.loadTransactions(includeRemoteObservations: false)
         }
         // No original token redemption or second payment announcement.
