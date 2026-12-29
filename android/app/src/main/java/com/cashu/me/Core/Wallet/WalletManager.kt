@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -49,7 +51,6 @@ import com.cashu.me.Core.Protocols.SecureStorage
 import com.cashu.me.Core.Protocols.StorageKeys
 import com.cashu.me.Core.Wallet.WalletFailureClassifier
 import com.cashu.me.Core.Wallet.WalletFailureKind
-import com.cashu.me.Core.Wallet.isInsufficientBalance
 import com.cashu.me.Core.Wallet.walletFailureKind
 import com.cashu.me.Models.MeltPaymentResult
 import com.cashu.me.Models.MeltProofSelection
@@ -58,6 +59,7 @@ import com.cashu.me.Models.MeltQuoteState
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.CashuRequest
 import com.cashu.me.Models.MintQuoteInfo
+import com.cashu.me.Models.MintQuoteRetryState
 import com.cashu.me.Models.MintQuoteState
 import com.cashu.me.Models.MintTransferOutcome
 import com.cashu.me.Models.MintTransferPlan
@@ -127,16 +129,48 @@ class WalletManager(
     // Tokens being redeemed right now, for the same reason.
     private val redemptionsInFlight = ConcurrentHashMap<String, CompletableDeferred<TokenRedemption>>()
     private val replacement = DurableWalletReplacement(secureStorage, databasePathManager.replacementBoundaryFiles())
-    private val mintQuoteSyncService = WalletMintQuoteSyncService(gateway, walletStore)
+    private val focusedMintQuoteMonitor = FocusedMintQuoteMonitor()
+    private val mintQuoteSyncService = WalletMintQuoteSyncService(gateway, walletStore, focusedMintQuoteMonitor::publish)
     private val mintTransferService = WalletMintTransferService(
         mintQuotes = gateway,
         melts = gateway,
         walletStore = walletStore,
         mints = { mutableState.value.mints },
         melt = { quoteId, mintUrl, selection -> meltForMintTransfer(quoteId, mintUrl, selection) },
-        issue = { quoteId -> issueMintTransferQuote(quoteId) },
+        issue = { quoteId -> issueOwnMintQuote(quoteId, force = true)?.hasSettledPayment == true },
     )
-    private val focusedMintQuoteMonitor = FocusedMintQuoteMonitor()
+    private val cashuRequestTopUps = CashuRequestTopUpEngine(
+        shortfall = ::cashuRequestShortfall,
+        createTopUpQuote = { amountSats, targetMintUrl ->
+            gateway.createMintQuote(
+                amount = amountSats,
+                method = PaymentMethodKind.Bolt11,
+                mintUrl = targetMintUrl,
+                unit = "sat",
+            ).also { mintQuoteSyncService.rememberMintQuoteTimestamp(it.id) }
+        },
+        fundingSource = { amountSats, targetMintUrl ->
+            selectCashuRequestFundingSource(
+                mints = mutableState.value.mints,
+                targetMintUrl = targetMintUrl,
+                requiredAmountSats = amountSats,
+            )
+        },
+        createFundingQuote = { request, sourceMintUrl ->
+            gateway.createMeltQuote(request = request, amountSats = null, preferredMintURL = sourceMintUrl)
+        },
+        fund = { quoteId, sourceMintUrl -> melt(quoteId, sourceMintUrl) },
+        fundingEndedUnpaid = gateway::meltEndedUnpaid,
+        issue = ::issueOwnMintQuote,
+        pay = { encoded, amountSats, targetMintUrl ->
+            payCashuPaymentRequestAndRefresh(
+                encoded, amountSats, targetMintUrl,
+                payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
+                refreshBalance = { refreshBalance() },
+                loadTransactions = { loadTransactions(includeRemoteObservations = false) },
+            )
+        },
+    )
     private val mintInfoRefresher = MintInfoRefresher()
     private val transactionLoader = WalletTransactionLoader(walletStore, gateway)
     private val npcQuotesInFlight = mutableSetOf<String>()
@@ -730,13 +764,6 @@ class WalletManager(
         )
     }
 
-    /**
-     * One explorer look at the deposit address on screen. Never touches CDK,
-     * only the block explorer and local evidence.
-     */
-    suspend fun observeOnchainDeposit(quote: MintQuoteInfo): OnchainPaymentObservation? =
-        transactionLoader.observeOnchainDeposit(quote)
-
     /** The current seed is never replaced. Approval precedes import so normal
      * quote reconciliation may safely finish this deposit after a restart. */
     suspend fun recoverDeposit(request: DepositRecoveryRequest): DepositRecoveryResult = initializationMutex.withLock {
@@ -772,14 +799,6 @@ class WalletManager(
             }
         }
 
-    suspend fun pollMintQuote(quoteId: String): MintQuoteInfo =
-        gateway.checkMintQuote(quoteId).also {
-            mintQuoteSyncService.rememberMintQuoteTimestamp(it.id)
-        }
-
-    fun subscribeToMintQuote(quoteId: String): Flow<MintQuoteInfo> =
-        gateway.subscribeToMintQuote(quoteId) { mintQuoteSyncService.shouldAttempt(quoteId) }
-
     suspend fun mintTokens(quoteId: String): Long =
         mintTokens(
             quoteId = quoteId,
@@ -800,33 +819,28 @@ class WalletManager(
     }
 
     /**
-     * Silent single-quote check + mint if paid. Used by Receive (per-quote
-     * poll) and transaction detail open. The screen owns only the explorer
-     * look that follows; the check and the issuance are the wallet's.
+     * Silent single-quote check + mint if paid. The caller only waits for it:
+     * the check and the issuance are the wallet's. [confirmationOwner] is null
+     * for a quote the wallet pays itself, which is never a payment received.
      */
     internal suspend fun refreshPendingMintQuote(
         quoteId: String,
-        confirmationOwner: ReceiveConfirmationOwner,
+        confirmationOwner: ReceiveConfirmationOwner?,
         force: Boolean = false,
-        observingQuoteId: String? = null,
-    ): MintQuoteSyncResult {
-        val result = walletOperation {
-            val result = reconcileMintQuote(quoteId, force)
-            // A prior status poll or websocket check may already have recovered
-            // the issue saga. Re-read balances for an already-settled receive too.
-            if (result.minted || result.hasSettledPayment) refreshBalance()
+    ): MintQuoteSyncResult = walletOperation {
+        val result = reconcileMintQuote(quoteId, force)
+        // Another path may already have recovered the issue saga. Re-read
+        // balances for an already-settled receive too.
+        if (result.minted || result.hasSettledPayment) refreshBalance()
+        val hasExistingHistoryRow = mutableState.value.transactions.any { it.quoteId == quoteId || it.id == quoteId }
+        if (shouldReloadHistoryAfterMintQuoteRefresh(result, hasExistingHistoryRow)) {
             loadTransactions(includeRemoteObservations = false)
-            result.receivedAmount?.let { amount ->
-                publishMintQuoteReceipt(quoteId, amount, result.unit, confirmationOwner)
-            }
-            result
         }
-        if (observingQuoteId != null &&
-            (result.quote == null || result.quote.paymentMethod == PaymentMethodKind.Onchain)
-        ) {
-            refreshOnchainDepositObservations(observingQuoteId = observingQuoteId)
+        val received = result.receivedAmount
+        if (received != null && confirmationOwner != null) {
+            publishMintQuoteReceipt(quoteId, received, result.unit, confirmationOwner)
         }
-        return result
+        result
     }
 
     /**
@@ -840,33 +854,72 @@ class WalletManager(
         return result
     }
 
-    /** The detail's lifecycle owns this job; every tick reconciles only its quote. */
-    internal suspend fun monitorDisplayedMintQuote(
+    /**
+     * Whether a quote on screen has been paid, and whether it has been minted.
+     *
+     * The quote is watched while this is collected, and completes when nothing
+     * more can happen to it: it was paid and issued, or its Lightning invoice
+     * ran out unpaid. A reusable offer never completes. What the screen finds
+     * paid is issued by the wallet, which finishes that after the screen has
+     * gone. [confirmationOwner] is null for a quote the wallet pays itself.
+     */
+    internal fun watchMintQuote(
         quoteId: String,
-        confirmationOwner: ReceiveConfirmationOwner,
-    ) {
-        focusedMintQuoteMonitor.monitor(quoteId, refresh = { id ->
+        confirmationOwner: ReceiveConfirmationOwner?,
+    ): Flow<WatchedMintQuote> = focusedMintQuoteMonitor.watch(
+        quoteId,
+        changes = listOf(mintQuoteUpdates(quoteId), onchainDepositSightings(quoteId)),
+        refresh = { id ->
             try {
-                refreshPendingMintQuote(
-                    id,
-                    confirmationOwner = confirmationOwner,
-                    observingQuoteId = id,
-                ).quote
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                AppLogger.wallet.error("Displayed mint quote sync failed", error)
+                refreshPendingMintQuote(id, confirmationOwner).takeIf { it.wasChecked }?.quote
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // Already logged; the next check comes soon enough.
                 null
             }
-        })
+        },
+    )
+
+    /** The mint's own updates, for wallets that allow websockets. */
+    private fun mintQuoteUpdates(quoteId: String): Flow<Unit> =
+        if (settingsManager.state.value.useWebsockets) gateway.subscribeToMintQuote(quoteId) else emptyFlow()
+
+    /**
+     * New block explorer sightings of a deposit to a watched address. Until
+     * the mint credits a deposit, the explorer is the only source for "in
+     * mempool" and confirmations (DESIGN.md → On-chain receive status), and
+     * since the mint credits on its own confirmation threshold, each new
+     * sighting is a reason to ask it.
+     */
+    private fun onchainDepositSightings(quoteId: String): Flow<Unit> = flow {
+        var lastSighting: OnchainPaymentObservation? = null
+        while (true) {
+            val found = try {
+                // A quote that cannot be read right now is looked at again.
+                gateway.storedMintQuote(quoteId)?.let { quote ->
+                    if (quote.paymentMethod != PaymentMethodKind.Onchain || quote.amountPaid > 0) return@flow
+                    refreshOnchainDepositObservations(observingQuoteId = quoteId)[quoteId]?.let { quote to it }
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                AppLogger.wallet.error("Looking up a deposit failed", error)
+                null
+            }
+            if (found != null && found.second != lastSighting) {
+                val (quote, sighting) = found
+                lastSighting = sighting
+                focusedMintQuoteMonitor.publishDeposit(quote, sighting)
+                emit(Unit)
+            }
+            delay(ONCHAIN_SIGHTING_INTERVAL_MS)
+        }
     }
 
     /** Advisory UI state only; NUT-25 paid/issued counters remain authoritative. */
     internal fun mintQuoteRetryStatus(quoteId: String) =
         mintQuoteSyncService.retryStatus(quoteId)
-
-    internal fun shouldAttemptMintQuote(quoteId: String): Boolean =
-        mintQuoteSyncService.shouldAttempt(quoteId)
 
     /**
      * Cooldown-gated sync for passive triggers (app start, resume, History
@@ -902,7 +955,6 @@ class WalletManager(
     private class MintQuoteSweep(val mintedQuotes: Int = 0, val shouldObserveOnchain: Boolean = false)
 
     private suspend fun sweepPendingMintQuotes(force: Boolean): MintQuoteSweep {
-        if (!force && focusedMintQuoteMonitor.isActive) return MintQuoteSweep()
         // Passive triggers collapse while an existing pass is active. An
         // explicit user refresh waits its turn instead of being silently
         // discarded — this makes `force` real rather than a documentation-only
@@ -951,7 +1003,6 @@ class WalletManager(
                 // pay until the user confirms.
                 .minus(transfers.draftMintQuoteIds)
                 .sorted()
-            if (!force && focusedMintQuoteMonitor.isActive) return MintQuoteSweep()
             val selectedQuoteIds = mintQuoteSyncService.selectQuoteIdsForSync(
                 quoteIds,
                 force,
@@ -960,11 +1011,13 @@ class WalletManager(
                 }.map { it.id }.toSet() +
                     // A transfer's payment can settle after its invoice expired.
                     awaitingIssuanceQuoteIds,
+                // The screens that show these check them; the rest still get their turn.
+                watchedQuoteIds = if (force) emptySet() else focusedMintQuoteMonitor.watchedQuoteIds,
             )
             selectedQuoteCount = selectedQuoteIds.size
 
             for (quoteId in selectedQuoteIds) {
-                if (operationGate.isClosed || (!force && focusedMintQuoteMonitor.isActive)) break
+                if (operationGate.isClosed) break
                 val result = reconcileMintQuote(quoteId, force)
                 result.receivedAmount?.let { amount ->
                     mintedQuotes += 1
@@ -1642,103 +1695,13 @@ class WalletManager(
         }
     }
 
-    /**
-     * Acquire ecash at the requested mint, then pay the Cashu Request.
-     *
-     * A different held mint funds the target over BOLT11 when possible. If no
-     * held mint can cover the transfer and its fee reserve, return the already
-     * created target quote so the UI can collect an explicit external top-up.
-     */
+    /** Fund the requested mint with what it is missing, then pay the request: [CashuRequestTopUpEngine]. */
     internal suspend fun acquireAndPayCashuPaymentRequest(
         encoded: String,
         amountSats: Long,
         targetMintUrl: String,
     ): CashuRequestAcquireResult = outgoingPayment {
-        val trackedTargetMintUrl = ensureMintTracked(targetMintUrl)
-        // Refresh live balances before computing the shortfall so we neither
-        // under-fund from a stale-high cache nor mint an unnecessary 1 sat if
-        // the target mint already holds enough balance.
-        refreshBalance()
-        val inputFeePpk = try {
-            gateway.activeMintInputFeePpk(trackedTargetMintUrl)
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (_: Throwable) {
-            null
-        }
-        // Only the shortfall: a held target's balance counts toward the request.
-        val normalizedTarget = normalizedMintUrlForSelection(trackedTargetMintUrl)
-        val heldBalance = mutableState.value.mints
-            .firstOrNull { normalizedMintUrlForSelection(it.url) == normalizedTarget }
-            ?.balance ?: 0L
-        val shortfall = cashuRequestTopUpShortfall(amountSats, inputFeePpk, heldBalanceSats = heldBalance)
-        if (shortfall == 0L) {
-            payCashuPaymentRequestAndRefresh(
-                encoded, amountSats, trackedTargetMintUrl,
-                payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
-                refreshBalance = { refreshBalance() },
-                loadTransactions = { loadTransactions(includeRemoteObservations = false) },
-            )
-            return@outgoingPayment CashuRequestAcquireResult.Paid(null)
-        }
-        val mintAmount = shortfall
-        val targetQuote = gateway.createMintQuote(
-            amount = mintAmount,
-            method = PaymentMethodKind.Bolt11,
-            mintUrl = trackedTargetMintUrl,
-            unit = "sat",
-        ).also { mintQuoteSyncService.rememberMintQuoteTimestamp(it.id) }
-
-        val source = selectCashuRequestFundingSource(
-            mints = mutableState.value.mints,
-            targetMintUrl = trackedTargetMintUrl,
-            requiredAmountSats = mintAmount,
-        ) ?: return@outgoingPayment CashuRequestAcquireResult.NeedsExternalTopUp(
-            quote = targetQuote,
-            targetMintUrl = trackedTargetMintUrl,
-            requestedAmountSats = amountSats,
-        )
-
-        val sourceMeltQuote = try {
-            gateway.createMeltQuote(
-                request = targetQuote.request,
-                amountSats = null,
-                preferredMintURL = source.url,
-            )
-        } catch (cancellation: CancellationException) {
-            throw cancellation
-        } catch (failure: Throwable) {
-            if (failure.isInsufficientBalance) {
-                return@outgoingPayment CashuRequestAcquireResult.NeedsExternalTopUp(
-                    quote = targetQuote,
-                    targetMintUrl = trackedTargetMintUrl,
-                    requestedAmountSats = amountSats,
-                )
-            }
-            throw failure
-        }
-
-        if (sourceMeltQuote.totalAmount > source.balance) {
-            return@outgoingPayment CashuRequestAcquireResult.NeedsExternalTopUp(
-                quote = targetQuote,
-                targetMintUrl = trackedTargetMintUrl,
-                requestedAmountSats = amountSats,
-            )
-        }
-
-        val fundingResult = melt(sourceMeltQuote.id, source.url)
-
-        try {
-            finishCashuRequestTopUpAndPayInternal(
-                encoded = encoded,
-                amountSats = amountSats,
-                targetMintUrl = trackedTargetMintUrl,
-                quoteId = targetQuote.id,
-            )
-        } catch (_: CashuRequestMintSettling) {
-            throw CashuRequestMintSettling(fundingResult)
-        }
-        CashuRequestAcquireResult.Paid(fundingResult)
+        cashuRequestTopUps.acquireAndPay(encoded, amountSats, ensureMintTracked(targetMintUrl))
     }
 
     /** Finish an externally-paid target quote, then pay the pending request. */
@@ -1747,56 +1710,26 @@ class WalletManager(
         amountSats: Long,
         targetMintUrl: String,
         quoteId: String,
-    ) {
-        outgoingPayment {
-            finishCashuRequestTopUpAndPayInternal(encoded, amountSats, targetMintUrl, quoteId)
-        }
-    }
+    ) = outgoingPayment { cashuRequestTopUps.finishAndPay(encoded, amountSats, targetMintUrl, quoteId) }
 
-    private suspend fun finishCashuRequestTopUpAndPayInternal(
-        encoded: String,
-        amountSats: Long,
-        targetMintUrl: String,
-        quoteId: String,
-    ) {
-        // Throws CashuRequestMintSettling if issuance hasn't completed yet.
-        // Once this returns, proofs are issued — do not mislabel a subsequent
-        // insufficient-balance error as still settling (retrying would double-melt).
-        mintCashuRequestTopUpWithRetries(quoteId)
-        payCashuPaymentRequestAndRefresh(
-            encoded, amountSats, targetMintUrl,
-            payCashuPaymentRequest = { request, amount, mint -> gateway.payCashuPaymentRequest(request, amount, mint) },
-            refreshBalance = { refreshBalance() },
-            loadTransactions = { loadTransactions(includeRemoteObservations = false) },
-        )
-    }
-
-    private suspend fun mintCashuRequestTopUpWithRetries(quoteId: String) {
-        repeat(8) { attempt ->
-            val quote = try {
-                gateway.checkMintQuote(quoteId)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Throwable) {
-                null
-            }
-            when (quote?.state) {
-                MintQuoteState.Issued -> return
-                MintQuoteState.Paid -> {
-                    try {
-                        gateway.mintTokens(quoteId)
-                        return
-                    } catch (cancellation: CancellationException) {
-                        throw cancellation
-                    } catch (failure: Throwable) {
-                        if (failure.walletFailureKind == WalletFailureKind.QuoteAlreadyIssued) return
-                    }
-                }
-                else -> Unit
-            }
-            if (attempt < 7) delay(2_500)
+    private suspend fun cashuRequestShortfall(amountSats: Long, targetMintUrl: String): Long {
+        // Refresh live balances before computing the shortfall so we neither
+        // under-fund from a stale-high cache nor mint an unnecessary 1 sat if
+        // the target mint already holds enough balance.
+        refreshBalance()
+        val inputFeePpk = try {
+            gateway.activeMintInputFeePpk(targetMintUrl)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            null
         }
-        throw CashuRequestMintSettling()
+        // Only the shortfall: a held target's balance counts toward the request.
+        val normalizedTarget = normalizedMintUrlForSelection(targetMintUrl)
+        val heldBalance = mutableState.value.mints
+            .firstOrNull { normalizedMintUrlForSelection(it.url) == normalizedTarget }
+            ?.balance ?: 0L
+        return cashuRequestTopUpShortfall(amountSats, inputFeePpk, heldBalanceSats = heldBalance)
     }
 
     // MARK: - Transfers between held mints (iOS WalletManager+MintTransfer parity)
@@ -1903,24 +1836,19 @@ class WalletManager(
     }
 
     /**
-     * The destination leg goes through the shared check → mint → verify lane,
-     * so it cannot race a sweep into a second issuance attempt. The quote is a
-     * transfer's, so no receipt is published for it.
+     * Issues a quote the wallet pays itself: the destination leg of a transfer
+     * or of a request's top-up. It goes through the shared check → mint →
+     * verify lane, so it cannot race a sweep or a screen into a second issuance
+     * attempt, and it is no payment received. Null when the state is not known.
      */
-    private suspend fun issueMintTransferQuote(quoteId: String): Boolean = try {
-        refreshPendingMintQuote(
-            quoteId = quoteId,
-            confirmationOwner = ReceiveConfirmationOwner.InFlow,
-            force = true,
-            // Keeps each attempt's history reload off the on-chain explorer.
-            observingQuoteId = quoteId,
-        ).hasSettledPayment
+    private suspend fun issueOwnMintQuote(quoteId: String, force: Boolean): MintQuoteInfo? = try {
+        refreshPendingMintQuote(quoteId, confirmationOwner = null, force = force).quote
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (error: Throwable) {
         // The payment already went out; a failed refresh is just a slow issue.
-        AppLogger.wallet.error("Mint transfer issuance check failed", error)
-        false
+        AppLogger.wallet.error("Issuing a self-paid quote failed", error)
+        null
     }
 
     /**
@@ -1945,10 +1873,7 @@ class WalletManager(
         }
     }
 
-    suspend fun loadTransactions(
-        includeRemoteObservations: Boolean = true,
-        observingQuoteId: String? = null,
-    ) {
+    suspend fun loadTransactions(includeRemoteObservations: Boolean = true) {
         val result = transactionLoader.load(
             mints = mutableState.value.mints,
             includeRemoteObservations = false,
@@ -1963,23 +1888,24 @@ class WalletManager(
                 loadedPendingReceiveTokens = result.pendingReceiveTokens,
             )
         }
-        if (includeRemoteObservations) {
-            refreshOnchainDepositObservations(observingQuoteId = observingQuoteId)
-        }
+        if (includeRemoteObservations) refreshOnchainDepositObservations()
     }
 
     /**
      * Observe unissued on-chain deposit addresses against the block explorer
      * without holding the sweep mutex or blocking the local ledger read.
      * Re-projects local history only when an explorer sighting returned data.
+     * Returns the sightings by quote.
      */
-    suspend fun refreshOnchainDepositObservations(observingQuoteId: String? = null) {
-        if (!mutableState.value.isRuntimeReady) return
+    suspend fun refreshOnchainDepositObservations(
+        observingQuoteId: String? = null,
+    ): Map<String, OnchainPaymentObservation> {
+        if (!mutableState.value.isRuntimeReady) return emptyMap()
         val observations = transactionLoader.observeUnissuedOnchainDeposits(
             mints = mutableState.value.mints,
             observingQuoteId = observingQuoteId,
         )
-        if (observations.isEmpty() || !mutableState.value.isRuntimeReady) return
+        if (observations.isEmpty() || !mutableState.value.isRuntimeReady) return observations
         val result = transactionLoader.load(
             mints = mutableState.value.mints,
             includeRemoteObservations = false,
@@ -1992,6 +1918,7 @@ class WalletManager(
                 loadedPendingReceiveTokens = result.pendingReceiveTokens,
             )
         }
+        return observations
     }
 
     fun clearStartupFailure() = update { copy(startupFailure = null) }
@@ -2048,6 +1975,7 @@ class WalletManager(
         startupMaintenanceJob?.cancelAndJoin()
         pendingMeltWaiters.values.toList().forEach { it.cancelAndJoin() }
         pendingMeltWaiters.clear()
+        cashuRequestTopUps.reset()
     }
 
     private suspend fun recoverWalletReplacement() = withContext(Dispatchers.IO) {
@@ -2374,6 +2302,10 @@ class WalletManager(
         // How often the foreground poll re-checks pending quotes while the
         // app is active (iOS `pendingQuotePollInterval` parity).
         const val PENDING_QUOTE_POLL_INTERVAL_MS = 10_000L
+
+        // How often a watched deposit address is looked up on the block
+        // explorer: polite to a third-party API, and quick against a block.
+        const val ONCHAIN_SIGHTING_INTERVAL_MS = 30_000L
     }
 }
 
@@ -2394,6 +2326,23 @@ internal fun walletBip39Seed(mnemonic: String, passphrase: String = ""): ByteArr
         init(password, salt, 2_048)
     }
     return (generator.generateDerivedParameters(512) as KeyParameter).key
+}
+
+/**
+ * Skip a full history rebuild while a watched quote is unchanged and unpaid
+ * (iOS `shouldReloadHistoryAfterMintQuoteRefresh` parity). On-chain quotes
+ * always reload, so their row keeps the stage of the deposit.
+ */
+internal fun shouldReloadHistoryAfterMintQuoteRefresh(
+    result: MintQuoteSyncResult,
+    hasExistingHistoryRow: Boolean,
+): Boolean {
+    val quote = result.quote ?: return true
+    return quote.paymentMethod == PaymentMethodKind.Onchain ||
+        result.minted || result.hasSettledPayment || result.hadOutstandingPayment ||
+        (quote.state != MintQuoteState.Unpaid && quote.state != MintQuoteState.Pending) ||
+        result.retryStatus.state != MintQuoteRetryState.None || quote.isExpired ||
+        (quote.paymentMethod == PaymentMethodKind.Bolt11 && !hasExistingHistoryRow)
 }
 
 internal data class MintQuoteSweepRefreshDecision(

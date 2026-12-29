@@ -6,10 +6,12 @@ import com.cashu.me.Models.MintQuoteState
 import com.cashu.me.Models.MintUrlIdentity
 import com.cashu.me.Models.PaymentMethodKind
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import org.cashudevkit.ActiveSubscription
 import org.cashudevkit.MintQuote as CdkMintQuote
 import org.cashudevkit.SpendingConditions as CdkSpendingConditions
 import org.cashudevkit.SplitTarget as CdkSplitTarget
@@ -92,31 +94,27 @@ internal class CdkMintQuoteDelegate(private val session: CdkWalletSession) : Min
         }
     }
 
-    override fun subscribeToMintQuote(quoteId: String, mayRefresh: () -> Boolean): Flow<MintQuoteInfo> = flow {
-        val subscription = session.cdkCall {
-            val quote = database?.getMintQuote(quoteId)
-                ?: throw CdkGatewayUnavailable("No stored mint quote for $quoteId.")
-            val method = quote.paymentMethod.toDomain()
-            walletFor(quote.mintUrl.url, quote.unit)
-                .subscribeMintQuoteState(listOf(quoteId), cdkPaymentMethod(method))
-        }
+    override fun subscribeToMintQuote(quoteId: String): Flow<Unit> = flow {
+        // Assigned inside the call: a collector that leaves while the call runs
+        // never gets its result, and the subscription would stay open.
+        var subscription: ActiveSubscription? = null
         try {
+            session.cdkCall {
+                val quote = database?.getMintQuote(quoteId)
+                    ?: throw CdkGatewayUnavailable("No stored mint quote for $quoteId.")
+                val method = quote.paymentMethod.toDomain()
+                subscription = walletFor(quote.mintUrl.url, quote.unit)
+                    .subscribeMintQuoteState(listOf(quoteId), cdkPaymentMethod(method))
+            }
+            val updates = checkNotNull(subscription)
             while (true) {
-                val payload = withContext(Dispatchers.IO) { subscription.recv() }
-                if (!payload.referencesMintQuote(quoteId)) continue
-                if (!mayRefresh()) continue
-                val refreshed = checkMintQuote(quoteId)
-                emit(refreshed)
-                // An amountless BOLT12 offer remains open after each mint. Keep
-                // the subscription alive so its display can show later payments.
-                if (refreshed.paymentMethod != PaymentMethodKind.Bolt12 &&
-                    (refreshed.state == MintQuoteState.Paid || refreshed.state == MintQuoteState.Issued)
-                ) {
-                    return@flow
-                }
+                val payload = withContext(Dispatchers.IO) { updates.recv() }
+                if (payload.referencesMintQuote(quoteId)) emit(Unit)
             }
         } finally {
-            withContext(Dispatchers.IO) { subscription.close() }
+            // Leaving the screen cancels this coroutine, and a cancelled
+            // coroutine skips a plain withContext and the close inside it.
+            withContext(NonCancellable + Dispatchers.IO) { subscription?.close() }
         }
     }.flowOn(Dispatchers.IO)
 

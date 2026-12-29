@@ -16,6 +16,8 @@ internal data class MintQuoteSyncResult(
     val newlyIssued: Long = 0,
     val hadOutstandingPayment: Boolean = false,
     val retryStatus: MintQuoteRetryStatus = MintQuoteRetryStatus(),
+    /** False when [quote] is only the local copy, because the mint gave no answer or was not due to be asked. */
+    val wasChecked: Boolean = false,
 ) {
     val minted: Boolean get() = newlyIssued > 0
     val receivedAmount: Long? get() = newlyIssued.takeIf { it > 0 }
@@ -55,6 +57,7 @@ internal fun reconciledMintQuoteResult(
         quote = quote,
         newlyIssued = maxOf(nonNegativeMinted, verifiedAdvance),
         hadOutstandingPayment = observed.amountPaid > observed.amountIssued,
+        wasChecked = true,
     )
 }
 
@@ -67,6 +70,7 @@ internal class WalletMintQuoteSyncService private constructor(
     private val saveSchedules: (Map<String, MintQuoteScheduleRecord>) -> Unit,
     private val nowEpochMillis: () -> Long,
     private val logFailure: (String, Throwable) -> Unit,
+    private val publish: (MintQuoteInfo, MintQuoteRetryStatus, isIssuing: Boolean) -> Unit,
 ) {
     /**
      * One reconciliation lane covers foreground polling, receive screens, and
@@ -76,9 +80,11 @@ internal class WalletMintQuoteSyncService private constructor(
     private val reconciliationMutex = Mutex()
     private val scheduleMonitor = Any()
 
+    /** [publish] hears every step of a reconciliation, in the order the lane runs them. */
     constructor(
         gateway: MintQuoteGateway,
         walletStore: WalletStore,
+        publish: (MintQuoteInfo, MintQuoteRetryStatus, isIssuing: Boolean) -> Unit,
     ) : this(
         checkQuote = gateway::checkMintQuote,
         storedQuote = gateway::storedMintQuote,
@@ -93,6 +99,7 @@ internal class WalletMintQuoteSyncService private constructor(
         saveSchedules = walletStore::saveMintQuoteSchedules,
         nowEpochMillis = System::currentTimeMillis,
         logFailure = { message, error -> AppLogger.wallet.error(message, error) },
+        publish = publish,
     )
 
     /** Test seam for the counter state machine; production uses CDK above. */
@@ -103,6 +110,7 @@ internal class WalletMintQuoteSyncService private constructor(
         loadSchedules: () -> Map<String, MintQuoteScheduleRecord> = { emptyMap() },
         saveSchedules: (Map<String, MintQuoteScheduleRecord>) -> Unit = {},
         nowEpochMillis: () -> Long = System::currentTimeMillis,
+        publish: (MintQuoteInfo, MintQuoteRetryStatus, isIssuing: Boolean) -> Unit = { _, _, _ -> },
     ) : this(
         checkQuote = checkQuote,
         storedQuote = storedQuote,
@@ -112,6 +120,7 @@ internal class WalletMintQuoteSyncService private constructor(
         saveSchedules = saveSchedules,
         nowEpochMillis = nowEpochMillis,
         logFailure = { _, _ -> },
+        publish = publish,
     )
 
     /**
@@ -123,6 +132,7 @@ internal class WalletMintQuoteSyncService private constructor(
         quoteIds: Collection<String>,
         force: Boolean,
         reopenedQuoteIds: Set<String> = emptySet(),
+        watchedQuoteIds: Set<String> = emptySet(),
     ): List<String> =
         synchronized(scheduleMonitor) {
             val selection = MintQuoteSchedulePolicy.select(
@@ -131,6 +141,7 @@ internal class WalletMintQuoteSyncService private constructor(
                 nowEpochMillis = nowEpochMillis(),
                 force = force,
                 reopenedQuoteIds = reopenedQuoteIds,
+                watchedQuoteIds = watchedQuoteIds,
             )
             persistSchedulesLocked(selection.records)
             selection.quoteIds
@@ -143,7 +154,7 @@ internal class WalletMintQuoteSyncService private constructor(
             ?: MintQuoteRetryStatus()
     }
 
-    fun shouldAttempt(quoteId: String, force: Boolean = false): Boolean = synchronized(scheduleMonitor) {
+    private fun shouldAttempt(quoteId: String, force: Boolean): Boolean = synchronized(scheduleMonitor) {
         MintQuoteSchedulePolicy.shouldAttempt(schedulesLocked()[quoteId], nowEpochMillis(), force)
     }
 
@@ -173,7 +184,12 @@ internal class WalletMintQuoteSyncService private constructor(
             result.retryStatus.state != com.cashu.me.Models.MintQuoteRetryState.None)
     }
 
-    private suspend fun syncPendingMintQuoteUnlocked(quoteId: String, force: Boolean): MintQuoteSyncResult {
+    private suspend fun syncPendingMintQuoteUnlocked(quoteId: String, force: Boolean): MintQuoteSyncResult =
+        reconcile(quoteId, force).also { result ->
+            result.quote?.let { publish(it, result.retryStatus, false) }
+        }
+
+    private suspend fun reconcile(quoteId: String, force: Boolean): MintQuoteSyncResult {
         val cached = storedQuoteOrNull(quoteId)
         if (!shouldAttempt(quoteId, force)) {
             return MintQuoteSyncResult(quote = cached, retryStatus = retryStatus(quoteId))
@@ -200,6 +216,7 @@ internal class WalletMintQuoteSyncService private constructor(
             return reconciledMintQuoteResult(observed, issuedBeforeCheck = cached?.amountIssued)
         }
 
+        publish(observed, MintQuoteRetryStatus(), true)
         var mintedAmount = 0L
         var mintError: Throwable? = null
         try {
@@ -234,7 +251,6 @@ internal class WalletMintQuoteSyncService private constructor(
         recordObservation(checkNotNull(result.quote))
         return result
     }
-
 
     private suspend fun storedQuoteOrNull(quoteId: String): MintQuoteInfo? = try {
         storedQuote(quoteId)

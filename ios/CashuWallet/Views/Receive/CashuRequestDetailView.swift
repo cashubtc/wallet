@@ -270,7 +270,8 @@ struct CashuRequestDetailView: View {
         }
         .task(id: monitoredQuoteID) {
             guard let quoteID = monitoredQuoteID else { return }
-            await walletManager.monitorDisplayedMintQuote(quoteID: quoteID, homeHaptic: false)
+            // The request's own payments show what the watch finds.
+            for await _ in walletManager.watchMintQuote(quoteID: quoteID, confirmationOwner: .inFlow) {}
         }
         .walletSheetSurface(fillsScreen: true)
     }

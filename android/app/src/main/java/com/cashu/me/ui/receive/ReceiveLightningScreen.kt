@@ -56,6 +56,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,8 +84,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import com.cashu.me.Core.normalizedOfferDescription
 import com.cashu.me.Core.AmountFormatter
@@ -98,9 +98,9 @@ import com.cashu.me.Core.ReceiveConfirmationOwner
 import com.cashu.me.Core.SettingsManager
 import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
+import com.cashu.me.Core.WatchedMintQuote
 import com.cashu.me.Core.mintQuoteDisplayExpiry
 import com.cashu.me.Core.quoteExpiryText
-import com.cashu.me.Core.shouldPollMintQuote
 import com.cashu.me.Models.MintInfo
 import com.cashu.me.Models.WalletTransaction
 import com.cashu.me.Models.CashuRequest
@@ -620,39 +620,23 @@ fun ReceiveLightningScreen(
     // The header chevron owns the internal Display → Input step-back.
     // Failure terminal uses the header close affordance (and Try Again).
 
-    // Keep outgoing addresses in the shared reconciliation lane, including
-    // expired quotes whose deposits may still be waiting for confirmations.
-    // The global pending-quote sweep remains the fallback after dismissal.
-    LaunchedEffect(abandonedOnchainQuoteIds.isNotEmpty()) {
-        while (abandonedOnchainQuoteIds.isNotEmpty() && successInfo == null) {
-            for (quoteId in abandonedOnchainQuoteIds) {
-                val reconciliation = try {
-                    walletManager.refreshPendingMintQuote(
-                        quoteId,
-                        confirmationOwner = ReceiveConfirmationOwner.InFlow,
-                    )
-                } catch (t: Throwable) {
-                    if (t is CancellationException) throw t
-                    null
-                }
-                if (reconciliation?.hasSettledPayment != true) continue
+    // Keep watching outgoing addresses, including expired quotes whose deposits
+    // may still be waiting for confirmations. The global pending-quote sweep
+    // remains the fallback after dismissal.
+    if (successInfo == null) {
+        for (quoteId in abandonedOnchainQuoteIds) key(quoteId) {
+            LaunchedEffect(quoteId) {
+                val settled = walletManager.watchMintQuote(quoteId, ReceiveConfirmationOwner.InFlow)
+                    .firstOrNull { it.quote.hasSettledPayment }?.quote ?: return@LaunchedEffect
                 abandonedOnchainQuoteIds = abandonedOnchainQuoteIds - quoteId
-                // Refetch for the credited amount (on-chain always mints sat).
-                val refreshed = reconciliation.quote
-                val paidAmount = reconciliation.newlyIssued.takeIf { it > 0 }
-                    ?: refreshed?.amount
-                    ?: refreshed?.amountIssued?.takeIf { it > 0 }
                 successInfo = ReceiveSuccessInfo(
-                    amountLabel = paidAmount?.let {
-                        formatter.formatWalletSats(it, settings.useBitcoinSymbol)
-                    },
-                    mintName = walletState.mints.firstOrNull { it.url == refreshed?.mintUrl }?.name
+                    // On-chain always mints sat.
+                    amountLabel = formatter.formatWalletSats(settled.amountIssued, settings.useBitcoinSymbol),
+                    mintName = walletState.mints.firstOrNull { it.url == settled.mintUrl }?.name
                         ?: activeMint?.name,
-                    method = refreshed?.paymentMethod ?: PaymentMethodKind.Onchain,
-                )
-                return@LaunchedEffect // terminal owns the sheet now
+                    method = settled.paymentMethod,
+                ) // terminal owns the sheet now
             }
-            delay(30_000)
         }
     }
 
@@ -900,123 +884,71 @@ fun ReceiveLightningScreen(
                 }
 
                 is ReceiveLnFace.Display -> {
-                    var liveQuote by remember(current.quote.id) { mutableStateOf(current.quote) }
-                    var mintRetryStatus by remember(current.quote.id) {
-                        mutableStateOf(walletManager.mintQuoteRetryStatus(current.quote.id))
-                    }
-                    var isReconcilingQuote by remember(current.quote.id) { mutableStateOf(false) }
-                    var isIssuingEcash by remember(current.quote.id) { mutableStateOf(false) }
-                    LaunchedEffect(current.quote.id) {
-                        persistReusableOffer(current.quote)
-                        walletManager.loadTransactions(includeRemoteObservations = false)
-                    }
-                    // Websocket push is a preference-gated accelerator; the
-                    // polling loop below is the always-on fallback that also
-                    // covers a dead subscription (iOS ReceiveLightningView
-                    // parity).
-                    LaunchedEffect(current.quote.id, settings.useWebsockets) {
-                        if (!settings.useWebsockets) return@LaunchedEffect
-                        walletManager.subscribeToMintQuote(current.quote.id)
-                            .catch { /* swallow; polling below is the fallback */ }
-                            .collectLatest { liveQuote = it }
-                    }
-                    LaunchedEffect(current.quote.id) {
-                        // iOS pollMintQuote parity: linear backoff (+1s per
-                        // iteration up to the max), terminal-state/expiry aware
-                        // via shouldPollMintQuote. Per-rail intervals:
-                        // BOLT11/BOLT12 5s→15s, on-chain flat 30s.
-                        val (initialMs, maxMs) = when (current.quote.paymentMethod) {
-                            PaymentMethodKind.Bolt11 -> 5_000L to 15_000L
-                            PaymentMethodKind.Bolt12 -> 5_000L to 15_000L
-                            PaymentMethodKind.Onchain -> 30_000L to 30_000L
-                        }
-                        var intervalMs = initialMs
-                        while (true) {
-                            delay(intervalMs)
-                            if (!walletManager.shouldAttemptMintQuote(current.quote.id)) continue
-                            val refreshed = try {
-                                walletManager.pollMintQuote(current.quote.id)
-                            } catch (t: Throwable) {
-                                if (t is CancellationException) throw t
-                                null
-                            }
-                                ?: continue // transient failure — keep monitoring
-                            liveQuote = refreshed
-                            mintRetryStatus = walletManager.mintQuoteRetryStatus(refreshed.id)
-                            // Reusable BOLT12 offers stay open after each
-                            // payment (the mint never marks them terminally
-                            // paid), so keep polling for the next one.
-                            val keepPolling = refreshed.paymentMethod == PaymentMethodKind.Bolt12 ||
-                                (refreshed.paymentMethod == PaymentMethodKind.Onchain && !refreshed.hasSettledPayment) ||
-                                shouldPollMintQuote(
-                                    state = refreshed.state,
-                                    expiryEpochSeconds = refreshed.expiryEpochSeconds,
-                                    nowEpochSeconds = System.currentTimeMillis() / 1000,
-                                )
-                            if (!keepPolling) break
-                            if (intervalMs < maxMs) intervalMs = minOf(intervalMs + 1_000, maxMs)
-                        }
-                    }
-                    // On-chain: watch the address on the block explorer so the
-                    // status line can report mempool/confirmation progress before
-                    // the mint credits the deposit, and nudge a mint attempt while
-                    // the quote is still un-issued (iOS refreshOnchainObservation
-                    // + mintQuoteIfReady parity). 30s cadence matches iOS and is
-                    // polite to the third-party explorer API.
                     // Starts from the last sighting History holds (its note keeps
                     // the confirmation count), so a reopened address is current
                     // before the first explorer answer — iOS restores the stored
                     // observation the same way.
-                    var onchainObservation by remember(current.quote.id) {
+                    var watched by remember(current.quote.id) {
                         mutableStateOf(
-                            walletState.transactions.firstOrNull {
-                                it.quoteId == current.quote.id && it.kind == TransactionKind.Onchain &&
-                                    !it.preimage.isNullOrEmpty() && !it.isUnfundedAddress
-                            }?.let {
-                                val confirmations = (it.onchainDeposit as? OnchainDepositStatus.Confirming)
-                                    ?.confirmations
-                                OnchainPaymentObservation(
-                                    txid = it.preimage.orEmpty(),
-                                    amount = it.amount,
-                                    confirmed = confirmations != null,
-                                    confirmations = confirmations,
-                                )
-                            },
+                            WatchedMintQuote(
+                                quote = current.quote,
+                                retryStatus = walletManager.mintQuoteRetryStatus(current.quote.id),
+                                deposit = walletState.transactions.firstOrNull {
+                                    it.quoteId == current.quote.id && it.kind == TransactionKind.Onchain &&
+                                        !it.preimage.isNullOrEmpty() && !it.isUnfundedAddress
+                                }?.let {
+                                    val confirmations = (it.onchainDeposit as? OnchainDepositStatus.Confirming)
+                                        ?.confirmations
+                                    OnchainPaymentObservation(
+                                        txid = it.preimage.orEmpty(),
+                                        amount = it.amount,
+                                        confirmed = confirmations != null,
+                                        confirmations = confirmations,
+                                    )
+                                },
+                            ),
                         )
                     }
-                    // On-chain: the block explorer is the only source of "in
-                    // mempool" and confirmations before the mint credits the
-                    // deposit (DESIGN.md → On-chain receive status). A new
-                    // sighting asks the mint straight away, since the mint
-                    // credits on its own confirmation threshold. 30s cadence
-                    // matches iOS and is polite to the explorer API.
+                    val liveQuote = watched.quote
+                    val mintRetryStatus = watched.retryStatus
+                    // A retry the user asked for shows at once, before the mint
+                    // has answered the check that comes first.
+                    var isRetrying by remember(current.quote.id) { mutableStateOf(false) }
+                    val isIssuingEcash = watched.isIssuing || isRetrying
                     LaunchedEffect(current.quote.id) {
-                        if (current.quote.paymentMethod != PaymentMethodKind.Onchain) return@LaunchedEffect
-                        while (liveQuote.amountPaid == 0L) {
-                            val observed = try {
-                                walletManager.observeOnchainDeposit(liveQuote)
-                            } catch (t: Throwable) {
-                                if (t is CancellationException) throw t
-                                null
-                            }
-                            if (observed != null && observed != onchainObservation) {
-                                onchainObservation = observed
-                                // The wallet finishes the mint after a
-                                // dismissal; only this screen's update stops.
-                                scope.launch {
-                                    try {
-                                        walletManager.refreshPendingMintQuote(
-                                            current.quote.id,
-                                            confirmationOwner = ReceiveConfirmationOwner.InFlow,
-                                            observingQuoteId = current.quote.id,
-                                        ).quote?.let { liveQuote = it }
-                                    } catch (t: Throwable) {
-                                        if (t is CancellationException) throw t
-                                    }
-                                }
-                            }
-                            delay(30_000)
+                        persistReusableOffer(current.quote)
+                        walletManager.loadTransactions(includeRemoteObservations = false)
+                    }
+
+                    // Success is issued ecash. A paid invoice is not yet a
+                    // successful ecash receive, so the request stays up.
+                    fun showReceived(quote: MintQuoteInfo) {
+                        if (successInfo != null || (face as? ReceiveLnFace.Display)?.quote?.id != quote.id) return
+                        val receivedAmount = if (quote.paymentMethod == PaymentMethodKind.Bolt12) {
+                            // The receipt uses the issuance delta, and Done
+                            // restores this same QR.
+                            reusablePaymentObservation.newlyIssuedAmount(quote.amountIssued) ?: return
+                        } else {
+                            if (!quote.hasSettledPayment) return
+                            quote.amountIssued
                         }
+                        face = ReceiveLnFace.Display(quote)
+                        successInfo = ReceiveSuccessInfo(
+                            amountLabel = formatter.mintUnitText(
+                                receivedAmount, quote.unit, settings.useBitcoinSymbol,
+                            ),
+                            mintName = walletState.mints.firstOrNull { it.url == quote.mintUrl }?.name
+                                ?: quote.mintUrl,
+                            method = quote.paymentMethod,
+                        )
+                    }
+
+                    LaunchedEffect(current.quote.id) {
+                        walletManager.watchMintQuote(current.quote.id, ReceiveConfirmationOwner.InFlow)
+                            .collect { update ->
+                                watched = update.copy(deposit = update.deposit ?: watched.deposit)
+                                if (!update.isIssuing) showReceived(update.quote)
+                            }
                     }
                     val amountLabel = liveQuote.amount?.let {
                         formatter.mintUnitText(it, liveQuote.unit, settings.useBitcoinSymbol)
@@ -1027,96 +959,8 @@ fun ReceiveLightningScreen(
                         .takeIf { it > 0 }
                         ?.let { formatter.mintUnitText(it, liveQuote.unit, settings.useBitcoinSymbol) }
 
-                    // The wallet owns the issuance, so dismissing the sheet
-                    // cannot stop a paid quote midway; it stops only this
-                    // screen's updates. The local flag describes only a real
-                    // check/issue operation; durable retry truth comes from the
-                    // scheduler record returned with the result.
-                    fun reconcileDisplayedQuote(force: Boolean = false) {
-                        if (isReconcilingQuote || successInfo != null) return
-                        val quoteId = liveQuote.id
-                        val paymentMethod = liveQuote.paymentMethod
-                        isReconcilingQuote = true
-                        // A caught-up reusable quote is merely being checked;
-                        // don't claim ecash issuance until its counters already
-                        // prove that a paid delta exists.
-                        isIssuingEcash = (force || walletManager.shouldAttemptMintQuote(quoteId)) &&
-                            (liveQuote.mintableAmount > 0 || liveQuote.state == MintQuoteState.Paid)
-                        scope.launch {
-                            try {
-                                // Scoped to this quote: the History reload must
-                                // not walk the explorer for every other address.
-                                val result = walletManager.refreshPendingMintQuote(
-                                    quoteId,
-                                    confirmationOwner = ReceiveConfirmationOwner.InFlow,
-                                    force = force,
-                                    observingQuoteId = quoteId,
-                                )
-                                result.quote?.let { liveQuote = it }
-                                mintRetryStatus = result.retryStatus
-                                if (successInfo != null ||
-                                    (face as? ReceiveLnFace.Display)?.quote?.id != quoteId
-                                ) return@launch
-                                val settledQuote = result.quote
-                                val receivedAmount = settledQuote?.let {
-                                    if (paymentMethod == PaymentMethodKind.Bolt12) {
-                                        reusablePaymentObservation.newlyIssuedAmount(it.amountIssued)
-                                    } else if (result.hasSettledPayment) {
-                                        it.amountIssued.takeIf { issued -> issued > 0 } ?: it.amount
-                                    } else null
-                                }
-                                if (settledQuote != null &&
-                                    (receivedAmount != null ||
-                                        (paymentMethod != PaymentMethodKind.Bolt12 && result.hasSettledPayment))
-                                ) {
-                                    face = ReceiveLnFace.Display(settledQuote)
-                                    successInfo = ReceiveSuccessInfo(
-                                        amountLabel = receivedAmount?.let {
-                                            formatter.mintUnitText(it, settledQuote.unit, settings.useBitcoinSymbol)
-                                        },
-                                        mintName = walletState.mints.firstOrNull {
-                                            it.url == settledQuote.mintUrl
-                                        }?.name ?: settledQuote.mintUrl,
-                                        method = paymentMethod,
-                                    )
-                                }
-                            } catch (t: Throwable) {
-                                if (t is CancellationException) throw t
-                            } finally {
-                                isIssuingEcash = false
-                                isReconcilingQuote = false
-                            }
-                        }
-                    }
-
-                    LaunchedEffect(
-                        liveQuote.id,
-                        liveQuote.state,
-                        liveQuote.amountPaid,
-                        liveQuote.amountIssued,
-                    ) {
-                        if (liveQuote.paymentMethod == PaymentMethodKind.Bolt12) {
-                            // Reconcile before showing success. The receipt uses
-                            // the issuance delta and Done restores this same QR.
-                            if (liveQuote.amountPaid > 0 ||
-                                liveQuote.state == MintQuoteState.Paid ||
-                                liveQuote.state == MintQuoteState.Issued
-                            ) {
-                                reconcileDisplayedQuote()
-                            }
-                            return@LaunchedEffect
-                        }
-                        if (liveQuote.state == MintQuoteState.Paid ||
-                            liveQuote.state == MintQuoteState.Issued
-                        ) {
-                            // Keep the request visible until reconciliation
-                            // verifies amount_issued. A paid invoice is not yet
-                            // a successful ecash receive.
-                            reconcileDisplayedQuote()
-                        }
-                    }
                     val isOnchain = liveQuote.paymentMethod == PaymentMethodKind.Onchain
-                    val observation = onchainObservation
+                    val observation = watched.deposit
                     val explorerUrl = if (isOnchain) {
                         val explorerMintUrl = liveQuote.mintUrl ?: activeMint?.url
                         observation?.txid?.let {
@@ -1218,7 +1062,25 @@ fun ReceiveLightningScreen(
                             "View transaction in block explorer"
                         },
                         onCopy = { copyAction.copy(liveQuote.request, toastMessage = null, label = "Payment request") },
-                        onRetryPendingMint = { reconcileDisplayedQuote(force = true) },
+                        onRetryPendingMint = {
+                            if (!isRetrying) {
+                                isRetrying = true
+                                scope.launch {
+                                    try {
+                                        // The watch above shows what comes of it.
+                                        walletManager.refreshPendingMintQuote(
+                                            liveQuote.id,
+                                            confirmationOwner = ReceiveConfirmationOwner.InFlow,
+                                            force = true,
+                                        )
+                                    } catch (t: Throwable) {
+                                        if (t is CancellationException) throw t
+                                    } finally {
+                                        isRetrying = false
+                                    }
+                                }
+                            }
+                        },
                         onEditReusableAmount = if (
                             liveQuote.paymentMethod == PaymentMethodKind.Bolt12
                         ) {

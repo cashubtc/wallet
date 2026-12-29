@@ -1,5 +1,6 @@
 package com.cashu.me.Core
 
+import com.cashu.me.Core.CDK.MeltPaymentRecoveryException
 import com.cashu.me.Core.WalletManagerHarness.Companion.MintUrl
 import com.cashu.me.Core.WalletManagerHarness.Companion.withWallet
 import com.cashu.me.Models.PaymentMethodKind
@@ -66,6 +67,29 @@ class WalletManagerCashuRequestTest {
         awaitState { balance == 398L }
         eventually { payments.get() == 1 }
         assertEquals(1, held.calls.get())
+    }
+
+    /** The rules for trying again are in [CashuRequestTopUpEngineTest]; this is the wallet following them. */
+    @Test
+    fun `trying again after the funding's answer was lost does not fund the request twice`() = withWallet {
+        val payments = countPayments()
+        val fundings = AtomicInteger()
+        gateway.beforeMeltPayment = {
+            fundings.incrementAndGet()
+            throw MeltPaymentRecoveryException("melt", operationId = null, unresolved = true)
+        }
+        val lost = runCatching { manager.acquireAndPayCashuPaymentRequest("request", 100, OtherMintUrl) }
+        assertTrue("$lost", lost.exceptionOrNull() is MeltPaymentRecoveryException)
+        val topUp = checkNotNull(gateway.latestMintQuoteId)
+        gateway.markMintQuotePaid(topUp) // It had paid after all.
+
+        val result = manager.acquireAndPayCashuPaymentRequest("request", 100, OtherMintUrl)
+
+        assertTrue("$result", result is CashuRequestAcquireResult.Paid)
+        assertEquals(1, fundings.get())
+        assertEquals(topUp, gateway.latestMintQuoteId)
+        assertEquals(1, payments.get())
+        assertEquals(0L, gateway.totalBalance(OtherMintUrl))
     }
 
     private fun WalletManagerHarness.countPayments(): AtomicInteger {

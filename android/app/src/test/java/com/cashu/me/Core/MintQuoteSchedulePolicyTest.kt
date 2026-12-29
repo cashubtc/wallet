@@ -57,6 +57,36 @@ class MintQuoteSchedulePolicyTest {
     }
 
     @Test
+    fun `a sweep leaves out watched quotes and keeps their backoff`() {
+        val failed = MintQuoteSchedulePolicy.failed(null, 10_000, hadOutstandingPayment = true, isReusable = false)
+        val selection = MintQuoteSchedulePolicy.select(
+            listOf("a-watched", "b", "c"), mapOf("a-watched" to failed), failed.nextAttemptAtEpochMillis, false,
+            watchedQuoteIds = setOf("a-watched"),
+        )
+        assertEquals(listOf("b", "c"), selection.quoteIds)
+        assertEquals(failed, selection.records["a-watched"])
+    }
+
+    @Test
+    fun `only a quote nothing more can happen to is complete`() {
+        val ranOut = 200_000L
+        fun isComplete(method: PaymentMethodKind, state: MintQuoteState, paid: Long, issued: Long) =
+            MintQuoteSchedulePolicy.isComplete(quote(method, state, paid, issued).copy(expiryEpochSeconds = 100), ranOut)
+
+        assertTrue(isComplete(PaymentMethodKind.Bolt11, MintQuoteState.Unpaid, 0, 0))
+        assertFalse(isComplete(PaymentMethodKind.Bolt11, MintQuoteState.Paid, 21, 0))
+        assertTrue(isComplete(PaymentMethodKind.Bolt11, MintQuoteState.Issued, 21, 21))
+        assertFalse(isComplete(PaymentMethodKind.Onchain, MintQuoteState.Pending, 0, 0))
+        assertFalse(isComplete(PaymentMethodKind.Onchain, MintQuoteState.Paid, 30, 21))
+        assertTrue(isComplete(PaymentMethodKind.Onchain, MintQuoteState.Issued, 21, 21))
+        assertFalse(isComplete(PaymentMethodKind.Bolt12, MintQuoteState.Issued, 21, 21))
+
+        val open = quote(PaymentMethodKind.Bolt11, MintQuoteState.Unpaid, 0, 0)
+        assertFalse(MintQuoteSchedulePolicy.isComplete(open.copy(expiryEpochSeconds = 201), ranOut))
+        assertFalse(MintQuoteSchedulePolicy.isComplete(open.copy(expiryEpochSeconds = null), ranOut))
+    }
+
+    @Test
     fun `forced sweep bypasses due time but stays bounded`() {
         val ids = (1..30).map { "quote-$it" }
         val future = ids.associateWith {

@@ -38,26 +38,6 @@ internal class WalletTransactionLoader(
     private val observeOnchainPayment: suspend (String, String?, Long, Long) -> OnchainPaymentObservation? =
         OnchainExplorer::observePayment,
 ) {
-    /**
-     * The receive sheet's explorer check for the one address on screen. The
-     * txid is stored exactly as a History load stores it, so the row and the
-     * sheet agree.
-     */
-    suspend fun observeOnchainDeposit(quote: MintQuoteInfo): OnchainPaymentObservation? {
-        if (quote.paymentMethod != PaymentMethodKind.Onchain) return null
-        val createdAt = if (quote.updatedAtEpochSeconds > 0) {
-            quote.updatedAtEpochSeconds * 1000
-        } else {
-            System.currentTimeMillis()
-        }
-        val observation = observeOnchainPayment(quote.request, quote.mintUrl, 1, createdAt) ?: return null
-        val preimages = walletStore.loadPaymentPreimages()
-        if (preimages[quote.id] != observation.txid) {
-            walletStore.savePaymentPreimages(preimages + (quote.id to observation.txid))
-        }
-        return observation
-    }
-
     suspend fun load(
         mints: List<MintInfo>,
         includeRemoteObservations: Boolean = true,

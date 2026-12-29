@@ -42,7 +42,7 @@ struct TopUpContext: Identifiable {
 }
 
 /// Presents the target mint's bolt11 as a QR so the user can top up over
-/// Lightning from an external wallet. Polls the quote; once paid, mints the
+/// Lightning from an external wallet. Watches the quote; once paid, mints the
 /// proofs and pays the Cashu request, then calls `onComplete` at once: the
 /// presenting flow closes this sheet and shows its own payment success face,
 /// the same ending as every other payment. Used when no held mint can bankroll
@@ -64,7 +64,7 @@ struct CashuTopUpInvoiceSheet: View {
     @State private var showShareSheet = false
 
     private enum Phase: Equatable {
-        case awaitingPayment   // showing the QR, polling the quote
+        case awaitingPayment   // showing the QR, watching the quote
         case paying            // payment detected — minting + paying the request
     }
 
@@ -165,7 +165,7 @@ struct CashuTopUpInvoiceSheet: View {
     @ViewBuilder
     private var statusRow: some View {
         // Phase swaps fade through (the app-wide .smooth(0.3) payment
-        // choreography) instead of popping per poll beat.
+        // choreography) instead of popping.
         switch phase {
         case .awaitingPayment:
             EmptyView()
@@ -184,46 +184,51 @@ struct CashuTopUpInvoiceSheet: View {
         Clipboard.copy(context.quote.request, confirmation: "Copied payment request")
     }
 
-    /// Poll the target mint quote until it's paid, then mint + pay the request.
+    /// Watch the target mint's quote until it's paid, then mint + pay the request.
     private func startMonitoring() {
         monitorTask?.cancel()
         monitorTask = Task { @MainActor in
-            let delaysSec: [UInt64] = [3, 3, 4, 5, 5, 6, 8]   // backoff, then steady 10s
-            var index = 0
-            while !Task.isCancelled {
-                let sleepSec = index < delaysSec.count ? delaysSec[index] : 10
-                try? await Task.sleep(nanoseconds: sleepSec * 1_000_000_000)
-                if Task.isCancelled { return }
-                index += 1
-
-                let state: MintQuoteState
-                do {
-                    state = try await walletManager.checkMintQuote(quoteId: context.quote.id).state
-                } catch {
-                    continue   // transient — keep polling
-                }
-                guard state == .paid || state == .issued else { continue }
-
-                withAnimation(CashuMotion.reflow) { phase = .paying }
-                do {
-                    try await walletManager.finishTopUpAndPayCashuRequest(
-                        context.summary,
-                        amount: context.amount,
-                        targetMintURL: context.targetMintURL,
-                        targetQuoteId: context.quote.id
-                    )
-                    // No success of its own here: the flow beneath shows its
-                    // payment success face, check and haptic included.
-                    onComplete()
-                } catch {
-                    let walletMessage = error.walletMessage
-                    withAnimation(CashuMotion.reflow) {
-                        errorMessage = walletMessage.text
-                        errorSeverity = walletMessage.severity
-                        phase = .awaitingPayment   // let the retries/History backstop settle it
-                    }
+            var isPaid = false
+            // No one confirms this: it is the user's own money arriving at
+            // another mint, not a payment received.
+            for await update in walletManager.watchMintQuote(quoteID: context.quote.id, confirmationOwner: nil)
+            where update.isPaid {
+                isPaid = true
+                break
+            }
+            guard !Task.isCancelled else { return }
+            guard isPaid else {
+                withAnimation(CashuMotion.reflow) {
+                    errorMessage = "This top-up quote is no longer payable. Close it and try again."
+                    errorSeverity = .error
                 }
                 return
+            }
+
+            withAnimation(CashuMotion.reflow) { phase = .paying }
+            do {
+                try await walletManager.finishTopUpAndPayCashuRequest(
+                    context.summary,
+                    amount: context.amount,
+                    targetMintURL: context.targetMintURL,
+                    targetQuoteId: context.quote.id
+                )
+                // No success of its own here: the flow beneath shows its
+                // payment success face, check and haptic included.
+                onComplete()
+            } catch is MintSettling {
+                withAnimation(CashuMotion.reflow) {
+                    errorMessage = MintSettling.message
+                    errorSeverity = .caution
+                    phase = .awaitingPayment
+                }
+            } catch {
+                let walletMessage = error.walletMessage
+                withAnimation(CashuMotion.reflow) {
+                    errorMessage = walletMessage.text
+                    errorSeverity = walletMessage.severity
+                    phase = .awaitingPayment
+                }
             }
         }
     }

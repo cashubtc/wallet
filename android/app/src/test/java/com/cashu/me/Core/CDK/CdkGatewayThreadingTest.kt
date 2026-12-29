@@ -4,8 +4,6 @@ import com.cashu.me.Core.DepositRecoveryRequest
 import com.cashu.me.Core.NPCQuote
 import com.cashu.me.Core.PendingSendRecovery
 import com.cashu.me.Core.Services.ContactlessSendCallbacks
-import com.cashu.me.Models.MintQuoteInfo
-import com.cashu.me.Models.MintQuoteState
 import com.cashu.me.Models.PaymentMethodKind
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
@@ -23,16 +21,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.cashudevkit.Amount
@@ -146,7 +150,7 @@ class CdkGatewayThreadingTest {
             withTimeout(TIMEOUT_MS) {
                 val gateway = cdk.openGateway()
                 assertTrue(gateway.hasWallets())
-                assertEquals(1, gateway.subscribeToMintQuote(QUOTE) { true }.toList().size)
+                assertEquals(1, gateway.subscribeToMintQuote(QUOTE).take(1).toList().size)
             }
         } finally {
             free.countDown()
@@ -200,32 +204,72 @@ class CdkGatewayThreadingTest {
         cdk.addWallet(MINT)
         cdk.mintQuotes[QUOTE] = quote(QuoteState.UNPAID)
         val caller = Thread.currentThread()
-        val refreshThreads = ConcurrentLinkedQueue<Thread>()
         val waiting = CompletableDeferred<Unit>()
         cdk.hooks["recv"] = { waiting.complete(Unit) }
 
-        val updates = async {
-            gateway.subscribeToMintQuote(QUOTE) { refreshThreads.add(Thread.currentThread()) }.toList()
-        }
+        val update = async { gateway.subscribeToMintQuote(QUOTE).first() }
         withTimeout(TIMEOUT_MS) {
             waiting.await()
             // The subscription is parked in recv(); payments must still go through.
             gateway.hasWallets()
         }
-        assertFalse(updates.isCompleted)
-        assertFalse("checkMintQuote" in cdk.names())
+        assertFalse(update.isCompleted)
 
-        cdk.mintQuotes[QUOTE] = quote(QuoteState.PAID)
         cdk.subscription.updates.send(update("another-quote"))
+        withTimeout(TIMEOUT_MS) { while (cdk.names().count { it == "recv" } < 2) delay(5) }
+        assertFalse(update.isCompleted)
         cdk.subscription.updates.send(update(QUOTE))
-        val received: List<MintQuoteInfo> = withTimeout(TIMEOUT_MS) { updates.await() }
+        withTimeout(TIMEOUT_MS) { update.await() }
 
-        assertEquals(listOf(MintQuoteState.Paid), received.map { it.state })
-        assertEquals(1, cdk.names().count { it == "checkMintQuote" })
+        // It only says that a check is worth it; the caller decides when to make one.
+        assertFalse("checkMintQuote" in cdk.names())
         assertEquals("closeSubscription", cdk.names().last())
-        assertEquals(1, refreshThreads.size)
-        assertFalse(caller in refreshThreads)
         assertFalse(caller in cdk.calls.map { it.thread })
+    }
+
+    /** Closing the receive screen cancels the coroutine that has to close the native subscription. */
+    @Test
+    fun aCancelledQuoteSubscriptionIsClosed() = runBlocking {
+        val cdk = FakeCdk()
+        val gateway = cdk.openGateway()
+        cdk.addWallet(MINT)
+        cdk.mintQuotes[QUOTE] = quote(QuoteState.UNPAID)
+        val waiting = CompletableDeferred<Unit>()
+        cdk.hooks["recv"] = { waiting.complete(Unit) }
+
+        val screen = background.launch { gateway.subscribeToMintQuote(QUOTE).collect() }
+        withTimeout(TIMEOUT_MS) {
+            waiting.await()
+            screen.cancelAndJoin()
+        }
+
+        assertEquals(1, cdk.names().count { it == "closeSubscription" })
+    }
+
+    @Test
+    fun aQuoteSubscriptionCancelledWhileItOpensIsClosed() = runBlocking {
+        val cdk = FakeCdk()
+        val gateway = cdk.openGateway()
+        cdk.addWallet(MINT)
+        cdk.mintQuotes[QUOTE] = quote(QuoteState.UNPAID)
+        val opening = CompletableDeferred<Unit>()
+        val opened = CompletableDeferred<Unit>()
+        cdk.hooks["subscribe"] = {
+            opening.complete(Unit)
+            // CDK finishes opening it whether or not anyone is still waiting.
+            withContext(NonCancellable) { opened.await() }
+        }
+
+        val screen = background.launch { gateway.subscribeToMintQuote(QUOTE).collect() }
+        withTimeout(TIMEOUT_MS) {
+            opening.await()
+            screen.cancel()
+            opened.complete(Unit)
+            screen.join()
+        }
+
+        assertEquals(1, cdk.names().count { it == "closeSubscription" })
+        assertFalse("recv" in cdk.names())
     }
 
     @Test

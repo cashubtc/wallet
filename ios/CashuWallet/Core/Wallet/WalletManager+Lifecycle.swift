@@ -895,6 +895,7 @@ extension WalletManager {
         startupFailureMessage = nil
         npcQuotesInFlight.removeAll()
         processedQuotes.removeAll()
+        cashuRequestTopUps = CashuRequestTopUpEngine.TopUps()
         mintService.clearState()
         transactionService.clearState()
         lightningService.clearState()

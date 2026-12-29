@@ -1,6 +1,6 @@
 import Foundation
 
-struct MintQuoteInfo: Identifiable {
+struct MintQuoteInfo: Identifiable, Equatable {
     let id: String
     let request: String  // Payment request (BOLT11 invoice, BOLT12 offer, or on-chain address)
     let amount: UInt64?
@@ -60,6 +60,9 @@ struct MintQuoteReconciliationResult {
     let newlyIssued: UInt64
     let hadOutstandingPayment: Bool
     let retryStatus: MintQuoteRetryStatus
+    /// False when `quote` is only the local copy, because the mint gave no
+    /// answer or was not due to be asked.
+    let wasChecked: Bool
 
     var remainingAmount: UInt64 { quote.mintableAmount }
     var hasSettledPayment: Bool { quote.hasSettledPayment }
@@ -69,7 +72,8 @@ struct MintQuoteReconciliationResult {
         mintedAmount: UInt64 = 0,
         verified: MintQuoteInfo? = nil,
         issuedBeforeCheck: UInt64? = nil,
-        retryStatus: MintQuoteRetryStatus = MintQuoteRetryStatus()
+        retryStatus: MintQuoteRetryStatus = MintQuoteRetryStatus(),
+        wasChecked: Bool = true
     ) {
         var reconciled = verified ?? observed
         reconciled.amountPaid = max(reconciled.amountPaid, observed.amountPaid)
@@ -95,6 +99,7 @@ struct MintQuoteReconciliationResult {
         newlyIssued = max(mintedAmount, verifiedAdvance)
         hadOutstandingPayment = observed.amountPaid > observed.amountIssued
         self.retryStatus = retryStatus
+        self.wasChecked = wasChecked
     }
 }
 
@@ -138,12 +143,30 @@ enum MintQuoteSchedulePolicy {
         let records: [String: MintQuoteScheduleRecord]
     }
 
+    /// Paid and issued, and not a reusable offer that someone can pay again.
+    static func isSettled(_ quote: MintQuoteInfo) -> Bool {
+        quote.paymentMethod != .bolt12 && quote.mintableAmount == 0
+            && (quote.state == .issued || quote.hasSettledPayment)
+    }
+
+    /// Whether nothing more can happen to a quote the mint reported on after
+    /// `now`: it is settled, or a Lightning invoice ran out unpaid. An invoice
+    /// that was paid in time stays open until its ecash is issued, and deposits
+    /// seen before an on-chain quote expires can confirm later.
+    static func isComplete(_ quote: MintQuoteInfo, now: Date) -> Bool {
+        let expired = quote.expiry.map { $0 > 0 && UInt64(now.timeIntervalSince1970) >= $0 } ?? false
+        return isSettled(quote) || (quote.paymentMethod == .bolt11 && quote.mintableAmount == 0 && expired)
+    }
+
+    /// `watchedQuoteIDs` keep their records but are not selected: their screen
+    /// checks them.
     static func select(
         quoteIDs: Set<String>,
         existing: [String: MintQuoteScheduleRecord],
         now: Date,
         force: Bool,
-        reopenedQuoteIDs: Set<String> = []
+        reopenedQuoteIDs: Set<String> = [],
+        watchedQuoteIDs: Set<String> = []
     ) -> Selection {
         let nowValue = now.timeIntervalSince1970
         var records = existing.filter { quoteIDs.contains($0.key) }
@@ -161,7 +184,7 @@ enum MintQuoteSchedulePolicy {
         let limit = force ? forcedBatchLimit : passiveBatchLimit
         let selected = quoteIDs
             .filter { quoteID in
-                guard let record = records[quoteID] else { return false }
+                guard let record = records[quoteID], !watchedQuoteIDs.contains(quoteID) else { return false }
                 return !record.isComplete && (force || record.nextAttemptAt <= nowValue)
             }
             .sorted { lhs, rhs in
@@ -196,12 +219,7 @@ enum MintQuoteSchedulePolicy {
     ) -> MintQuoteScheduleRecord {
         let nowValue = now.timeIntervalSince1970
         var record = previous ?? MintQuoteScheduleRecord(firstObservedAt: nowValue)
-        let reusable = quote.paymentMethod == .bolt12
-        let expired = quote.expiry.map { $0 > 0 && UInt64(nowValue) >= $0 } ?? false
-        // On-chain expiry stops new deposits, not confirmation of deposits
-        // already seen by the mint. Zero paid counters cannot prove completion.
-        let expiredInvoice = quote.paymentMethod == .bolt11 && expired
-        let complete = !reusable && (expiredInvoice || quote.state == .issued || quote.hasSettledPayment)
+        let complete = isComplete(quote, now: now)
         let age = max(0, nowValue - record.firstObservedAt)
         let interval = age < recentQuoteWindow ? recentQuoteInterval : idleQuoteInterval
 
@@ -209,7 +227,7 @@ enum MintQuoteSchedulePolicy {
         record.nextAttemptAt = complete ? .greatestFiniteMagnitude : nowValue + interval
         record.consecutiveFailures = 0
         record.hadOutstandingPayment = false
-        record.isReusable = reusable
+        record.isReusable = quote.paymentMethod == .bolt12
         record.isComplete = complete
         return record
     }
