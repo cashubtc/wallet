@@ -122,6 +122,14 @@ class BitchatSendSession(
     /** Kept until the receiver is left: a repeated SELECT must carry the same commitment. */
     private var pendingSelectContext: PendingSelectContext? = null
     @Volatile private var pendingReceiptGate: CompletableDeferred<CashuPaymentReceiptPayload>? = null
+
+    /**
+     * Decides who comes first when the receiver leaves just as the ecash goes out. Guards
+     * [ecashOnItsWay], which is set right before the first token packet, while the phase is still
+     * [BitchatSendPhase.Sending].
+     */
+    private val deliveryLock = Any()
+    private var ecashOnItsWay = false
     @Volatile private var pendingRejectionReason: PaymentReceiptReason? = null
     /** When the selected receiver last sent anything over its Noise session. */
     @Volatile private var lastHeardFromReceiverMs: Long = 0L
@@ -663,7 +671,10 @@ class BitchatSendSession(
 
         val receiptGate = CompletableDeferred<CashuPaymentReceiptPayload>()
         pendingReceiptGate?.cancel()
-        pendingReceiptGate = receiptGate
+        synchronized(deliveryLock) {
+            ecashOnItsWay = false
+            pendingReceiptGate = receiptGate
+        }
 
         var tokenTransmitted = false
         var deferredPeerRejection = false
@@ -681,8 +692,16 @@ class BitchatSendSession(
             }
 
             val reached = checkReceiverReachable(offer)
-            // The receiver may have withdrawn its request in the meantime.
-            val check = if (receiptGate.isCompleted) ReceiverCheck.Rejected else reached
+            // The receiver may have withdrawn its request in the meantime. Once the ecash is on
+            // its way, a receiver that leaves no longer turns the payment down.
+            val check = synchronized(deliveryLock) {
+                if (receiptGate.isCompleted) {
+                    ReceiverCheck.Rejected
+                } else {
+                    ecashOnItsWay = reached == ReceiverCheck.Reachable
+                    reached
+                }
+            }
             // After a rejected SELECT the receipt is already in: handle it without sending ecash.
             val sent = check == ReceiverCheck.Reachable && router.sendNoisePayload(
                 peerId = peerId,
@@ -1244,14 +1263,17 @@ class BitchatSendSession(
         if (requestId != null && requestId != activeId) return
         val before = mutableState.value.phase
         if (before == BitchatSendPhase.Sending) {
-            // deliverToken is still making sure the receiver is there: answer in its place.
-            pendingReceiptGate?.complete(
-                CashuPaymentReceiptPayload(
-                    requestId = activeId,
-                    status = PaymentReceiptStatus.REJECTED,
-                    reason = PaymentReceiptReason.REQUEST_INACTIVE,
-                ),
-            )
+            synchronized(deliveryLock) {
+                if (ecashOnItsWay) return
+                // deliverToken is still making sure the receiver is there: answer in its place.
+                pendingReceiptGate?.complete(
+                    CashuPaymentReceiptPayload(
+                        requestId = activeId,
+                        status = PaymentReceiptStatus.REJECTED,
+                        reason = PaymentReceiptReason.REQUEST_INACTIVE,
+                    ),
+                )
+            }
             pendingOfferGate?.completeExceptionally(SelectRejectedException())
             return
         }
