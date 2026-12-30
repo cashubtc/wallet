@@ -229,6 +229,8 @@ class WalletManager(
 
     suspend fun initializeRestoredWallet(mnemonic: String) = lifecycle.initializeRestoredWallet(mnemonic)
 
+    suspend fun restoreReplacesWallet(mnemonic: String): Boolean = lifecycle.restoreReplacesWallet(mnemonic)
+
     suspend fun completeRestore() = lifecycle.completeRestore()
 
     fun backupMnemonic(): String? = lifecycle.backupMnemonic()

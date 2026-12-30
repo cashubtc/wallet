@@ -15,4 +15,11 @@ class WalletRestorePolicyTest {
         assertFalse(reusesExistingWallet(entropy, entropy.copyOf().apply { this[0] = 1 }))
         assertFalse(reusesExistingWallet(entropy, entropy.copyOf(32)))
     }
+
+    @Test fun onlyAnotherWalletsSeedReplacesTheWalletOnThisDevice() {
+        val entropy = ByteArray(16) { it.toByte() }
+        assertTrue(replacesAnotherWallet(entropy, entropy.copyOf().apply { this[0] = 1 }))
+        assertFalse(replacesAnotherWallet(entropy, entropy.copyOf()))
+        assertFalse(replacesAnotherWallet(null, entropy))
+    }
 }

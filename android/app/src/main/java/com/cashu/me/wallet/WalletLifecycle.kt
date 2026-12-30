@@ -228,6 +228,12 @@ internal class WalletLifecycle(
         operations.loggingFailures { installCleanWallet(normalized, needsOnboarding = keepOnboarding, restoring = true) }
     }
 
+    /** True when restoring [mnemonic] would replace the wallet on this device; false for the same seed or no wallet. */
+    suspend fun restoreReplacesWallet(mnemonic: String): Boolean = replacesAnotherWallet(
+        previousEntropy = backupMnemonic()?.let { gateway.mnemonicEntropy(MnemonicInput.normalize(it)) },
+        restoredEntropy = gateway.mnemonicEntropy(MnemonicInput.normalize(mnemonic)),
+    )
+
     /** Restore complete (iOS completeRestore): dismiss onboarding, then refresh the Nostr backup. */
     suspend fun completeRestore() {
         operations.initializationMutex.withLock {

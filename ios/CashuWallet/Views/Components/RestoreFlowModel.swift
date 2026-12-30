@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 protocol RestoreFlowWallet: AnyObject {
     func validateMnemonic(_ phrase: String) -> Bool
+    func restoreReplacesWallet(mnemonic: String) throws -> Bool
     func initializeRestoredWallet(mnemonic: String) async throws
     func fetchMintPreviewInfo(url: String) async -> MintPreviewInfo?
     func restoreFromMint(url: String) async throws -> RestoreMintResult
@@ -81,6 +82,9 @@ final class RestoreFlowModel {
     var isSeedFieldFocused = false
     private(set) var seedNotice: SeedEntryNotice?
     private(set) var isInstalling = false
+    /// The entered phrase belongs to another wallet than the one on this
+    /// device; the host asks before it is installed.
+    var isConfirmingReplacement = false
 
     // MARK: Mints
 
@@ -167,6 +171,32 @@ final class RestoreFlowModel {
         seedNotice = SeedEntryNotice(message: SeedEntryCopy.checksumBody, title: SeedEntryCopy.checksumTitle, severity: .error)
         HapticFeedback.notification(.error)
         isSeedFieldFocused = false
+    }
+
+    /// Installs the entered seed, unless that would replace the wallet on this
+    /// device. Then the host asks first, and calls `install` on a yes.
+    @discardableResult
+    func installUnlessReplacing(
+        using wallet: any RestoreFlowWallet,
+        onInstalled: @escaping @MainActor () -> Void
+    ) -> Task<Void, Never>? {
+        guard !isInstalling else { return nil }
+        let mnemonic = seedEntry.phrase
+        guard wallet.validateMnemonic(mnemonic) else {
+            runSeedChecksum(using: wallet)
+            return nil
+        }
+        do {
+            if try wallet.restoreReplacesWallet(mnemonic: mnemonic) {
+                isSeedFieldFocused = false
+                isConfirmingReplacement = true
+                return nil
+            }
+        } catch {
+            errorMessage = "\(wording.installFailed) \(error.userFacingWalletMessage)"
+            return nil
+        }
+        return install(using: wallet, onInstalled: onInstalled)
     }
 
     /// Installs the entered seed, one install at a time. The words stay in the

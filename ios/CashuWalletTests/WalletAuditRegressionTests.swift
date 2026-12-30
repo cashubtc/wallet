@@ -156,6 +156,9 @@ final class WalletAuditRegressionTests: XCTestCase {
         XCTAssertTrue(WalletRestorePolicy.reusesExistingWallet(previousEntropy: entropy, restoredEntropy: entropy))
         XCTAssertFalse(WalletRestorePolicy.reusesExistingWallet(previousEntropy: nil, restoredEntropy: entropy))
         XCTAssertFalse(WalletRestorePolicy.reusesExistingWallet(previousEntropy: entropy, restoredEntropy: Data(try Cdk.mnemonicToEntropy(mnemonic: other))))
+        XCTAssertFalse(WalletRestorePolicy.replacesAnotherWallet(previousEntropy: entropy, restoredEntropy: entropy))
+        XCTAssertFalse(WalletRestorePolicy.replacesAnotherWallet(previousEntropy: nil, restoredEntropy: entropy))
+        XCTAssertTrue(WalletRestorePolicy.replacesAnotherWallet(previousEntropy: entropy, restoredEntropy: Data(try Cdk.mnemonicToEntropy(mnemonic: other))))
     }
 
     func testStagedRestoreRetainsQuoteKeysAndRecoveredFundsAcrossRelaunch() throws {

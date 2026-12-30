@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import com.cashu.me.model.MintInfo
 import com.cashu.me.nostr.NostrMintBackupService
 import com.cashu.me.security.MnemonicInput
+import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.restore.RestoreMintsStep
@@ -66,6 +67,38 @@ fun RestoreWalletScreen(
     var restoring by remember { mutableStateOf(false) }
     var restoreGeneration by remember { mutableStateOf(0L) }
     var seedError by remember { mutableStateOf<String?>(null) }
+    // A valid phrase of another wallet, waiting for the user to agree that it
+    // replaces the one on this device.
+    var replacementToConfirm by remember { mutableStateOf<String?>(null) }
+
+    fun installSeed(mnemonic: String, replacementConfirmed: Boolean) {
+        if (restoring) return
+        val generation = ++restoreGeneration
+        scope.launch {
+            restoring = true
+            seedError = null
+            val normalized = MnemonicInput.normalize(mnemonic)
+            try {
+                if (!replacementConfirmed && walletManager.restoreReplacesWallet(normalized)) {
+                    replacementToConfirm = normalized
+                    return@launch
+                }
+                walletManager.initializeRestoredWallet(normalized)
+                if (restoreGeneration == generation) {
+                    step = InAppRestoreStep.Mints(normalized)
+                }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                if (restoreGeneration == generation) {
+                    seedError = restoreSeedInstallErrorMessage(t)
+                }
+            } finally {
+                if (restoreGeneration == generation) {
+                    restoring = false
+                }
+            }
+        }
+    }
 
     // System back does what the on-screen Back does: from the mint step it
     // returns to the seed, and while the seed installs or the restore runs it
@@ -139,31 +172,7 @@ fun RestoreWalletScreen(
                         onClearError = { seedError = null },
                         onBack = null,
                         onValidateChecksum = { walletManager.validateMnemonic(it) },
-                        onNext = { mnemonic ->
-                            if (!restoring) {
-                                val generation = ++restoreGeneration
-                                scope.launch {
-                                    restoring = true
-                                    seedError = null
-                                    val normalized = MnemonicInput.normalize(mnemonic)
-                                    try {
-                                        walletManager.initializeRestoredWallet(normalized)
-                                        if (restoreGeneration == generation) {
-                                            step = InAppRestoreStep.Mints(normalized)
-                                        }
-                                    } catch (t: Throwable) {
-                                        if (t is CancellationException) throw t
-                                        if (restoreGeneration == generation) {
-                                            seedError = restoreSeedInstallErrorMessage(t)
-                                        }
-                                    } finally {
-                                        if (restoreGeneration == generation) {
-                                            restoring = false
-                                        }
-                                    }
-                                }
-                            }
-                        },
+                        onNext = { mnemonic -> installSeed(mnemonic, replacementConfirmed = false) },
                     )
 
                     is InAppRestoreStep.Mints -> RestoreMintsStep(
@@ -198,5 +207,19 @@ fun RestoreWalletScreen(
                 }
             }
         }
+    }
+    replacementToConfirm?.let { mnemonic ->
+        ActionConfirmationSheet(
+            title = "Replace your wallet?",
+            message = "This seed phrase belongs to a different wallet. Restoring it removes the wallet on this device, " +
+                "including its ecash. Make sure you have backed up its seed phrase before continuing.",
+            actionLabel = "Replace",
+            destructive = true,
+            onConfirm = {
+                replacementToConfirm = null
+                installSeed(mnemonic, replacementConfirmed = true)
+            },
+            onDismiss = { replacementToConfirm = null },
+        )
     }
 }
