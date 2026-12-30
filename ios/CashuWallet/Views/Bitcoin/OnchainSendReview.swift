@@ -12,9 +12,12 @@ enum OnchainSendCopy {
     /// Every Bitcoin-address send is titled the same, whichever source paid (§8).
     static let successTitle = RailStatusRows.bitcoinSentTitle
     static let explorerAction = "View in Block Explorer"
-    /// The status face while a payment's broadcast outcome is unknown.
+    /// The status face while a payment's broadcast outcome is unknown (§5),
+    /// on Send and on Move alike.
     static let checkingTitle = "Checking Payment"
     static let checkAgainAction = "Check Again"
+    /// Check Again's label while it asks.
+    static let checkingAction = "Checking…"
 }
 
 // MARK: - Review values (onchain-wallet.md §8)

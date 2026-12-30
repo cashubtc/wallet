@@ -986,7 +986,7 @@ struct UnifiedSendView: View {
     private var recheckCTA: PaymentStatusView.CTA? {
         guard flow.uncertainPayment != nil, let quote = flow.committedQuote else { return nil }
         let traits = RailReviewTraits.of(RailReviewKind(quote))
-        return .init(title: flow.isRecheckingPayment ? "Checking…" : traits.checkAgainTitle) {
+        return .init(title: flow.isRecheckingPayment ? OnchainSendCopy.checkingAction : traits.checkAgainTitle) {
             HapticFeedback.selection()
             flow.recheckPayment()
         }

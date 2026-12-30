@@ -471,11 +471,12 @@ like a port, make the Android-native choice instead.
   "privacy".
 - **Possibly sent** (2026-12-10): when an on-chain broadcast fails without the
   server confirming a refusal, Send shows `PaymentStatusScreen` in its pending
-  face (`awaitingMint`, the pending clock), "Checking payment…" while it asks
-  the server by transaction id and resends the same signed transaction, then
-  "Payment may have been sent" with "Check again" (`GhostButton`), "View in
-  explorer" and Done. There is no "Try again": that would build a second
-  payment. The coins stay reserved, the payment shows as pending in History,
+  face (`awaitingMint`, the pending clock) titled "Checking Payment", as on
+  iOS (onchain-wallet.md §5). While it asks the server by transaction id and
+  resends the same signed transaction, the line says so and "Check Again"
+  steps aside; then "Check Again" (the secondary button under Done), "View in
+  explorer" and Done. Move uses the same words (`OnchainSendCopy`). There is
+  no "Try Again": that would build a second payment. The coins stay reserved, the payment shows as pending in History,
   and the rail keeps checking after the sheet closes.
   Why: an ambiguous broadcast must never read as a failure that invites paying
   twice.

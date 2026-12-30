@@ -274,7 +274,11 @@ struct SavingsMoveView: View {
             }(),
             awaitingCTA: {
                 guard case .checking? = flow.outcome else { return nil }
-                return .init(title: OnchainSendCopy.checkAgainAction) { flow.checkAgain() }
+                // As on Send: the same words, and "Checking…" while it asks.
+                return .init(title: flow.isMoving ? OnchainSendCopy.checkingAction : OnchainSendCopy.checkAgainAction) {
+                    HapticFeedback.selection()
+                    flow.checkAgain()
+                }
             }(),
             fundsReturned: true,
             successCTA: openHistory.map { open in

@@ -4,6 +4,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import com.cashu.me.format.AmountDisplayContext
 import com.cashu.me.nearby.BitchatCopy
 import com.cashu.me.ui.bitchat.NearbyIcon
+import com.cashu.me.ui.bitcoin.OnchainSendCopy
 import com.cashu.me.ui.components.rememberLastNonNull
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -798,14 +799,15 @@ private fun SendStatusTerminal(
 }
 
 /**
- * A possibly sent payment (an on-chain broadcast with no answer): the pending clock, never the failure X,
- * and no "Try again" that would build a second payment. While it checks, the
- * line says so; afterwards "Check again" resends the same transaction. The
- * payment also shows as pending in History, and the rail keeps checking
- * after the sheet closes.
+ * A possibly sent payment (an on-chain broadcast with no answer, §5): the
+ * pending clock titled "Checking Payment", never the failure X, and no "Try
+ * Again" that would build a second payment. While it checks, the line says
+ * so; afterwards "Check Again" resends the same transaction. The payment also
+ * shows as pending in History, and the rail keeps checking after the sheet
+ * closes. Same words as iOS and as Move (`OnchainSendCopy`).
  */
 @Composable
-private fun UnconfirmedTerminal(
+internal fun UnconfirmedTerminal(
     status: Step.Unconfirmed,
     formatter: AmountFormatter,
     display: AmountDisplayContext,
@@ -818,7 +820,7 @@ private fun UnconfirmedTerminal(
         modifier = modifier,
         phase = PaymentStatusPhase.Failure,
         awaitingMint = true,
-        title = if (status.checking) "Checking payment…" else "Payment may have been sent",
+        title = OnchainSendCopy.CheckingTitle,
         detail = if (status.checking) {
             "Couldn't confirm the Bitcoin network received this payment. Checking with the server. Don't send it again."
         } else {
@@ -833,9 +835,9 @@ private fun UnconfirmedTerminal(
                 ExplorerLinkRow(onClick = { onOpenExplorer(url) })
             }
         },
-        // The rows sit in one group now, so Check again takes the failure's
+        // The rows sit in one group now, so Check Again takes the failure's
         // second-button slot under Done.
-        failureAlternativeLabel = "Check again",
+        failureAlternativeLabel = OnchainSendCopy.CheckAgainAction,
         onFailureAlternative = onCheck.takeIf { !status.checking },
     )
 }

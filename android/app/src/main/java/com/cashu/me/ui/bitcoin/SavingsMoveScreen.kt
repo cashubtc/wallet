@@ -371,7 +371,7 @@ private fun MoveStatusFace(
         title = when (outcome) {
             null -> "Moving…"
             is SavingsMoveOutcome.Moving -> if (isDone) flow.direction.doneTitle else flow.direction.pendingTitle
-            is SavingsMoveOutcome.Checking -> CheckingTitle
+            is SavingsMoveOutcome.Checking -> OnchainSendCopy.CheckingTitle
             is SavingsMoveOutcome.Failed -> "Move Failed"
         },
         detail = when (outcome) {
@@ -398,7 +398,7 @@ private fun MoveStatusFace(
         successActionLabel = "View in History".takeIf { viewHistory != null },
         onSuccessAction = viewHistory,
         failureAlternativeLabel = when {
-            checking -> CheckAgainAction
+            checking -> OnchainSendCopy.CheckAgainAction
             failure != null -> "Done"
             else -> null
         },
@@ -434,10 +434,6 @@ private val SavingsMoveFailure.noticeSeverity: NoticeSeverity
         WalletMessageSeverity.Caution -> NoticeSeverity.Caution
         WalletMessageSeverity.Info -> NoticeSeverity.Info
     }
-
-/** The words iOS uses for a Savings broadcast with no answer (`OnchainSendCopy`). */
-private const val CheckingTitle = "Checking Payment"
-private const val CheckAgainAction = "Check Again"
 
 /** Test tags of the Move screens. */
 object SavingsMoveTags {
