@@ -287,6 +287,21 @@ class WalletManager(
     override suspend fun createMintQuote(amount: Long?, method: PaymentMethodKind, unit: String, description: String?, targetMintUrl: String?): MintQuoteInfo =
         mintQuotes.createMintQuote(amount, method, unit, description, targetMintUrl)
 
+    /**
+     * A new on-chain deposit quote at [mintUrl] for a move from Savings to
+     * Spending. [onCreated] runs before anything can list the quote, so the
+     * move claims it first.
+     */
+    suspend fun createOnchainDepositQuote(mintUrl: String, onCreated: (MintQuoteInfo) -> Unit): MintQuoteInfo =
+        mintQuotes.createMintQuote(
+            amount = null,
+            method = PaymentMethodKind.Onchain,
+            unit = "sat",
+            description = null,
+            targetMintUrl = mintUrl,
+            onCreated = onCreated,
+        )
+
     override suspend fun existingAmountlessBolt12Offer(unit: String, description: String?, targetMintUrl: String?): MintQuoteInfo? =
         mintQuotes.existingAmountlessBolt12Offer(unit, description, targetMintUrl)
 

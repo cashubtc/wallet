@@ -10,6 +10,7 @@ import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.model.awaitingIssuanceMintQuoteIds
 import com.cashu.me.model.draftMintQuoteIds
 import com.cashu.me.model.ownedMintQuoteIds
+import com.cashu.me.model.moveMintQuoteIds
 import com.cashu.me.quotes.FocusedMintQuoteMonitor
 import com.cashu.me.quotes.OnchainPaymentObservation
 import com.cashu.me.quotes.WatchedMintQuote
@@ -73,7 +74,19 @@ internal class MintQuoteCoordinator(
     // 0 = never synced. Written/read across the IO + Main poll jobs.
     private val lastMintQuoteSyncAtMs = AtomicLong(0L)
 
-    suspend fun createMintQuote(amount: Long?, method: PaymentMethodKind, unit: String = "sat", description: String? = null, targetMintUrl: String? = null): MintQuoteInfo {
+    /**
+     * [onCreated] runs as soon as the mint has the quote, before anything can
+     * list it, so a caller can claim it first (a move between Savings and
+     * Spending keeps its deposit quote out of History and Receive).
+     */
+    suspend fun createMintQuote(
+        amount: Long?,
+        method: PaymentMethodKind,
+        unit: String = "sat",
+        description: String? = null,
+        targetMintUrl: String? = null,
+        onCreated: (MintQuoteInfo) -> Unit = {},
+    ): MintQuoteInfo {
         val mintUrl = targetMintUrl ?: lane.current.activeMint?.url ?: throw IllegalStateException("No active mint.")
         val offerDescription = normalizedOfferDescription(description)
         return operations.loggingFailures {
@@ -81,6 +94,7 @@ internal class MintQuoteCoordinator(
                 amount, method, mintUrl, unit,
                 if (method == PaymentMethodKind.Bolt12) offerDescription else description,
             ).also {
+                onCreated(it)
                 mintQuoteSyncService.rememberMintQuoteTimestamp(it.id)
             }.let { quote ->
                 // CDK drops the description from the returned quote (write-only),
@@ -128,6 +142,8 @@ internal class MintQuoteCoordinator(
             quotes = gateway.listUnissuedMintQuotes(),
             mintUrl = mintUrl,
             nowEpochSeconds = System.currentTimeMillis() / 1000,
+            // A move's deposit quote is never shown as an address to pay.
+            excluding = walletStore.loadSavingsMoves().moveMintQuoteIds,
         )?.also { quote ->
             // Receive shows it now: a network probe becomes an ordinary
             // deposit address, listed and polled from here on (§1).

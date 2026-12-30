@@ -90,9 +90,12 @@ internal fun findReusableOnchainAddress(
     quotes: List<MintQuoteInfo>,
     mintUrl: String,
     nowEpochSeconds: Long,
+    /** Quotes that belong to something else (a move between Savings and Spending), never handed out. */
+    excluding: Set<String> = emptySet(),
 ): MintQuoteInfo? = quotes
     .filter { quote ->
         quote.paymentMethod == PaymentMethodKind.Onchain &&
+            quote.id !in excluding &&
             quote.mintUrl?.let { com.cashu.me.cdk.mintRemovalUrlsMatch(it, mintUrl) } == true &&
             quote.amountPaid == 0L &&
             quote.amountIssued == 0L &&

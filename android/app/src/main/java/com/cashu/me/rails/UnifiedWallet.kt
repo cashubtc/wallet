@@ -7,7 +7,10 @@ import com.cashu.me.rails.onchain.OnchainTransaction
 import com.cashu.me.rails.onchain.onchainActivityId
 import com.cashu.me.rails.onchain.railBalance
 import com.cashu.me.wallet.WalletState
+import com.cashu.me.model.MintUrlIdentity
 import com.cashu.me.model.OnchainRailDetails
+import com.cashu.me.model.SavingsMoveRecord
+import com.cashu.me.rails.move.SavingsMoveProjection
 import com.cashu.me.model.TransactionKind
 import com.cashu.me.model.TransactionStatus
 import com.cashu.me.model.TransactionType
@@ -28,17 +31,35 @@ object UnifiedWallet {
         state: WalletState,
         onchain: OnchainRailState,
         nowEpochMillis: Long = System.currentTimeMillis(),
+        /** Moves between Savings and Spending: each becomes one History row (§10). */
+        moves: List<SavingsMoveRecord> = emptyList(),
     ): WalletState {
-        val network = onchain.network
-        if (!onchain.isAvailable || network == null) return state
-        val spendable = onchain.railBalance().spendableSat
-        val rows = onchain.transactions.map { it.toWalletTransaction(network, onchain.tipHeight, nowEpochMillis) }
-        if (spendable == 0L && rows.isEmpty()) return state
+        val network = onchain.network.takeIf { onchain.isAvailable }
+        val spendable = if (network != null) onchain.railBalance().spendableSat else 0L
+        val rows = network?.let { open ->
+            onchain.transactions.map { it.toWalletTransaction(open, onchain.tipHeight, nowEpochMillis) }
+        }.orEmpty()
+        if (spendable == 0L && rows.isEmpty() && moves.isEmpty()) return state
+        val transactions = if (moves.isEmpty()) {
+            mergeHistory(state.transactions, rows)
+        } else {
+            SavingsMoveProjection.project(
+                cashu = state.transactions,
+                onchain = rows,
+                records = moves,
+                network = network ?: onchain.network,
+                mintConfirmations = { url ->
+                    state.mints.firstOrNull { MintUrlIdentity.normalized(it.url) == MintUrlIdentity.normalized(url) }
+                        ?.onchainMintConfirmations
+                },
+            )
+        }
+        if (spendable == 0L) return state.copy(transactions = transactions)
         val satBalance = state.balance + spendable
         return state.copy(
             balance = satBalance,
             balancesByUnit = state.balancesByUnit + ("sat" to ((state.balancesByUnit["sat"] ?: state.balance) + spendable)),
-            transactions = mergeHistory(state.transactions, rows),
+            transactions = transactions,
         )
     }
 

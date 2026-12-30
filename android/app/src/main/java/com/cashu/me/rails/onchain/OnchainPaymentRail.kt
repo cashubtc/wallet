@@ -434,6 +434,10 @@ class OnchainPaymentRail(
         return allResolved
     }
 
+    /** Broadcasts on the open network still without a definite answer ("possibly sent"). */
+    val pendingBroadcastTxids: Set<String>
+        get() = state.value.network?.let(::pendingBroadcastsFor).orEmpty()
+
     private fun pendingBroadcastsFor(network: OnchainNetwork): Set<String> =
         loadPendingBroadcasts?.invoke(network) ?: synchronized(inMemoryPendingBroadcasts) {
             inMemoryPendingBroadcasts[network]?.toSet().orEmpty()

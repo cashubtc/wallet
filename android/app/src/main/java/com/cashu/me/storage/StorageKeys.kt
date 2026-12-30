@@ -15,6 +15,8 @@ object StorageKeys {
     const val walletMintQuoteTimestamps = "wallet.mintQuoteTimestamps"
     const val walletMintQuoteSchedules = "wallet.mintQuoteSchedules.v1"
     const val walletMintTransfers = "wallet.mintTransfers.v1"
+    /** Moves between Savings and Spending (`SavingsMoveRecord`), wallet-scoped. */
+    const val walletSavingsMoves = "wallet.savingsMoves.v1"
     const val walletProcessedNPCQuotes = "wallet.processedNPCQuotes"
     const val walletProcessedCashuRequests = "wallet.processedCashuRequests"
     const val walletProcessedNip17GiftWraps = "wallet.processedNip17GiftWraps"
@@ -137,6 +139,7 @@ object StorageKeys {
         walletMintQuoteTimestamps,
         walletMintQuoteSchedules,
         walletMintTransfers,
+        walletSavingsMoves,
         walletProcessedNPCQuotes,
         walletProcessedCashuRequests,
         walletProcessedNip17GiftWraps,

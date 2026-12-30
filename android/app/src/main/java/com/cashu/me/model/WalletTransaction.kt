@@ -54,7 +54,22 @@ data class WalletTransaction(
      */
     @kotlinx.serialization.Transient
     val onchainRail: OnchainRailDetails? = null,
+    /**
+     * Set when this row stands for a whole move between Savings and
+     * Spending, folding the Savings transaction and the mint's deposit or
+     * melt into one row (`SavingsMoveProjection`). Built for display only,
+     * never stored.
+     */
+    @kotlinx.serialization.Transient
+    val savingsMove: SavingsMoveDetails? = null,
 ) {
+    /**
+     * A move between the wallet's own places or a transfer between its own
+     * mints: neither received nor sent.
+     */
+    val isOwnTransfer: Boolean
+        get() = transfer != null || savingsMove != null
+
     /** Private: Yes for every ecash-rail row, No for the on-chain rail. */
     val isPrivate: Boolean
         get() = onchainRail == null

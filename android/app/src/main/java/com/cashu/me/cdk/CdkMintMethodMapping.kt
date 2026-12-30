@@ -1,6 +1,7 @@
 package com.cashu.me.cdk
 
 import com.cashu.me.model.Bolt11SatCapability
+import com.cashu.me.model.OnchainSatLimits
 import com.cashu.me.model.PaymentMethodKind
 import org.cashudevkit.CurrencyUnit as CdkCurrencyUnit
 import org.cashudevkit.Nuts as CdkNuts
@@ -66,6 +67,27 @@ internal fun CdkNuts.reportedBolt11SatCapability(): Bolt11SatCapability {
     return Bolt11SatCapability(
         canMint = mintMethod != null && !nut04.disabled,
         canMelt = meltMethod != null && !nut05.disabled,
+        mintMin = mintMethod?.minAmount?.value?.toLong(),
+        mintMax = mintMethod?.maxAmount?.value?.toLong(),
+        meltMin = meltMethod?.minAmount?.value?.toLong(),
+        meltMax = meltMethod?.maxAmount?.value?.toLong(),
+    )
+}
+
+/**
+ * The (onchain, sat) amount limits under NUT-04 and NUT-05, for moves between
+ * Spending and Savings. Null when the mint lists neither (iOS
+ * `OnchainSatLimits.reported`).
+ */
+internal fun CdkNuts.reportedOnchainSatLimits(): OnchainSatLimits? {
+    val mintMethod = nut04.methods.firstOrNull {
+        it.method == CdkPaymentMethod.Onchain && it.unit == CdkCurrencyUnit.Sat
+    }
+    val meltMethod = nut05.methods.firstOrNull {
+        it.method == CdkPaymentMethod.Onchain && it.unit == CdkCurrencyUnit.Sat
+    }
+    if (mintMethod == null && meltMethod == null) return null
+    return OnchainSatLimits(
         mintMin = mintMethod?.minAmount?.value?.toLong(),
         mintMax = mintMethod?.maxAmount?.value?.toLong(),
         meltMin = meltMethod?.minAmount?.value?.toLong(),

@@ -5,6 +5,8 @@ import com.cashu.me.rails.onchain.OnchainPaymentRail
 import com.cashu.me.rails.onchain.OnchainRailState
 import com.cashu.me.wallet.WalletState
 import kotlinx.coroutines.CoroutineScope
+import com.cashu.me.rails.move.SavingsMoveService
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -24,6 +26,8 @@ class PaymentRailRegistry(
     val onchain: OnchainPaymentRail?,
     walletState: StateFlow<WalletState>,
     scope: CoroutineScope,
+    /** Moves between Savings and Spending, and their records for History (§10). Null without Savings. */
+    val moves: SavingsMoveService? = null,
 ) {
     val rails: List<PaymentRail> = listOfNotNull(cashu, onchain)
 
@@ -59,8 +63,15 @@ class PaymentRailRegistry(
     val unifiedWalletState: StateFlow<WalletState> = if (onchainState == null) {
         walletState
     } else {
-        combine(walletState, onchainState) { wallet, onchain -> UnifiedWallet.merge(wallet, onchain) }
-            .stateIn(scope, SharingStarted.Eagerly, UnifiedWallet.merge(walletState.value, onchainState.value))
+        // Each move between Savings and Spending is one row, not its two legs.
+        val moveRecords = moves?.records ?: MutableStateFlow(emptyList())
+        combine(walletState, onchainState, moveRecords) { wallet, onchain, records ->
+            UnifiedWallet.merge(wallet, onchain, moves = records)
+        }.stateIn(
+            scope,
+            SharingStarted.Eagerly,
+            UnifiedWallet.merge(walletState.value, onchainState.value, moves = moveRecords.value),
+        )
     }
 
     val isOnchainAvailable: Boolean get() = onchain?.state?.value?.isAvailable == true

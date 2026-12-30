@@ -34,6 +34,12 @@ import com.cashu.me.rails.onchain.OnchainNetwork
 import com.cashu.me.rails.onchain.OnchainPaymentRail
 import com.cashu.me.rails.onchain.OnchainRailActivation
 import com.cashu.me.rails.PaymentRailRegistry
+import com.cashu.me.rails.move.SavingsMoveService
+import com.cashu.me.rails.move.WalletSavingsMoveMints
+import com.cashu.me.rails.move.WalletSavingsMoveStore
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -154,19 +160,30 @@ class AppContainer(
             settingsManager.setOnchainPendingBroadcast(network.raw, txid, pending)
         },
     )
+    private val mintNetwork: (String) -> OnchainNetwork? = { mintUrl ->
+        settingsManager.state.value.onchainMintNetworks[OnchainRailActivation.mintKey(mintUrl)]
+            ?.let(OnchainNetwork::fromRaw)
+    }
+    private val cashuRail = CashuPaymentRail(
+        walletState = walletManager.state,
+        scope = railScope,
+        melt = walletManager.cashuMeltOperations(),
+        mintNetwork = mintNetwork,
+    ) { walletManager.refreshBalance() }
+
+    /** Moves between Savings and Spending (onchain-wallet.md §10). */
+    val savingsMoves = SavingsMoveService(
+        store = WalletSavingsMoveStore(walletStore),
+        onchain = onchainRail,
+        mintSource = WalletSavingsMoveMints(walletManager, cashuRail, mintNetwork),
+        scope = railScope,
+    )
     val paymentRails = PaymentRailRegistry(
-        cashu = CashuPaymentRail(
-            walletState = walletManager.state,
-            scope = railScope,
-            melt = walletManager.cashuMeltOperations(),
-            mintNetwork = { mintUrl ->
-                settingsManager.state.value.onchainMintNetworks[OnchainRailActivation.mintKey(mintUrl)]
-                    ?.let(OnchainNetwork::fromRaw)
-            },
-        ) { walletManager.refreshBalance() },
+        cashu = cashuRail,
         onchain = onchainRail,
         walletState = walletManager.state,
         scope = railScope,
+        moves = savingsMoves,
     )
 
     /** Idle until the application publishes this container and starts it. */
@@ -193,7 +210,17 @@ class AppContainer(
                 ?.let(OnchainNetwork::fromRaw)
         }
         walletManager.cashuRequestListener = cashuRequestListener
-        walletManager.walletBoundaryHandler = onchainRail::resetForWalletBoundary
+        walletManager.walletBoundaryHandler = {
+            onchainRail.resetForWalletBoundary()
+            savingsMoves.reload()
+        }
+        // Each wallet has its own moves: read them again whenever a wallet
+        // becomes ready (created, restored, or after a delete).
+        railScope.launch {
+            walletManager.state.map { it.isRuntimeReady && !it.needsOnboarding }
+                .distinctUntilChanged()
+                .collect { savingsMoves.reload() }
+        }
         walletManager.walletBoundaryResumeHandler = onchainRail::resumeAfterFailedBoundary
         npcService.quoteClaimHandler = walletManager
         settingsManager.sentryService = sentryService

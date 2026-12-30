@@ -33,6 +33,9 @@ data class MintInfo(
     // fetch reports it, so records persisted before this landed stay unknown
     // rather than reading as "unsupported".
     val bolt11Sat: Bolt11SatCapability? = null,
+    // The (onchain, sat) amount limits under NUT-04 and NUT-05. Null until a
+    // live fetch reads them; a null bound means the mint sets none.
+    val onchainSat: OnchainSatLimits? = null,
     // NUT-06 self-reported metadata (contact / terms / software). Empty or null
     // when the mint did not report it — the UI never invents placeholders.
     val contacts: List<MintContact> = emptyList(),

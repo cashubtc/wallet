@@ -11,6 +11,7 @@ import com.cashu.me.model.CashuRequest
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.MintQuoteScheduleRecord
 import com.cashu.me.model.MintTransferRecord
+import com.cashu.me.model.SavingsMoveRecord
 import com.cashu.me.model.PendingReceiveToken
 import com.cashu.me.model.WalletTransaction
 import com.cashu.me.requests.CashuRequestPersistence
@@ -97,6 +98,15 @@ class WalletStore(
         loadList(StorageKeys.walletMintTransfers, MintTransferRecord.serializer())
     fun saveMintTransfers(records: List<MintTransferRecord>) =
         saveList(StorageKeys.walletMintTransfers, MintTransferRecord.serializer(), records)
+
+    /**
+     * Moves between Savings and Spending: each links a mint quote or melt
+     * quote to its Savings transaction.
+     */
+    fun loadSavingsMoves(): List<SavingsMoveRecord> =
+        loadList(StorageKeys.walletSavingsMoves, SavingsMoveRecord.serializer())
+    fun saveSavingsMoves(records: List<SavingsMoveRecord>) =
+        saveList(StorageKeys.walletSavingsMoves, SavingsMoveRecord.serializer(), records)
 
     fun loadProcessedNPCQuotes(): List<String> = loadList(StorageKeys.walletProcessedNPCQuotes, String.serializer())
     fun saveProcessedNPCQuotes(quotes: List<String>) =
