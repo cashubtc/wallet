@@ -76,7 +76,7 @@ data class SettingsState(
     val receivePrivacyPreference: PaymentPrivacy = PaymentPrivacy.Private,
     /** Network raw name → encoded custom server (Settings → Savings → Server). */
     val onchainServers: Map<String, String> = emptyMap(),
-    /** User preference from Settings → Savings → "Enable savings" (null = automatic). */
+    /** The Settings → Savings switch (null = never touched, which means on). */
     val onchainSavingsEnabled: Boolean? = null,
     /** Debug builds only: developer network override. */
     val onchainNetworkOverride: String? = null,

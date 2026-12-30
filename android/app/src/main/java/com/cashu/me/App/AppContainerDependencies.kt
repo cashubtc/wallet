@@ -35,6 +35,12 @@ data class UiRuntimePolicy(
      * backend pays every on-chain quote, so a probe would fund the wallet.
      */
     val detectOnchainMintNetworks: Boolean = true,
+    /**
+     * What an untouched Savings switch means. On in the app; off in
+     * deterministic UI tests, so they never reach a real chain server. A test
+     * opts in by setting the switch or with its own policy.
+     */
+    val savingsOnByDefault: Boolean = true,
 ) {
     companion object {
         val Production = production(debugBuild = com.cashu.me.BuildConfig.DEBUG)
@@ -55,6 +61,7 @@ data class UiRuntimePolicy(
             allowCleartextLocalTestMints = true,
             useDeterministicCameraPermission = true,
             syncOnchainRail = false,
+            savingsOnByDefault = false,
         )
     }
 }

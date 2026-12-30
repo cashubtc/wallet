@@ -35,6 +35,7 @@ class OnchainRailActivationTest {
         mints: List<MintInfo>,
         ready: Boolean = true,
         savingsEnabled: Boolean? = null,
+        onByDefault: Boolean = true,
         networks: Map<String, OnchainNetwork> = detected,
         override: OnchainNetwork? = null,
         defaultNetwork: OnchainNetwork = OnchainNetwork.Bitcoin,
@@ -46,6 +47,7 @@ class OnchainRailActivationTest {
         OnchainRailActivation.Input(
             walletReady = ready,
             savingsEnabled = savingsEnabled,
+            savingsOnByDefault = onByDefault,
             mints = mints,
             mintNetworks = networks.mapKeys { OnchainRailActivation.mintKey(it.key) },
             networkOverride = override,
@@ -58,14 +60,46 @@ class OnchainRailActivationTest {
     )
 
     @Test
-    fun `a Cashu-only wallet has no on-chain rail`() {
+    fun `a fresh install without an on-chain mint has Savings on mainnet`() {
         val decision = decide(listOf(lightningMint))
+        assertTrue(decision.isAvailable)
+        assertEquals(Reason.DefaultOn, decision.reason)
+        assertEquals(OnchainNetwork.Bitcoin, decision.network)
+        assertEquals(OnchainNetwork.Bitcoin.defaultServer, decision.server)
+        assertEquals(OnchainNetwork.Bitcoin, decide(emptyList()).network)
+        // Debug builds keep their configurable default.
+        assertEquals(OnchainNetwork.Signet, decide(emptyList(), defaultNetwork = OnchainNetwork.Signet).network)
+    }
+
+    @Test
+    fun `turned off, Savings stays off`() {
+        val decision = decide(listOf(lightningMint), savingsEnabled = false)
         assertFalse(decision.isAvailable)
-        assertEquals(Reason.NoOnchainMint, decision.reason)
+        assertEquals(Reason.Disabled, decision.reason)
         // No network means no wallet opens and no server is contacted.
         assertNull(decision.network)
         assertNull(decision.server)
-        assertFalse(decide(emptyList()).isAvailable)
+        // History alone doesn't keep it on.
+        assertFalse(decide(emptyList(), savingsEnabled = false, retained = setOf(OnchainNetwork.Bitcoin)).isAvailable)
+    }
+
+    @Test
+    fun `turned off but funded, Savings stays on`() {
+        val decision = decide(emptyList(), savingsEnabled = false, funded = setOf(OnchainNetwork.Bitcoin))
+        assertTrue(decision.isAvailable)
+        assertEquals(Reason.RetainedFunds, decision.reason)
+        assertEquals(OnchainNetwork.Bitcoin, decision.network)
+    }
+
+    @Test
+    fun `a Cashu-only wallet has no on-chain rail when tests start Savings off`() {
+        val decision = decide(listOf(lightningMint), onByDefault = false)
+        assertFalse(decision.isAvailable)
+        assertEquals(Reason.NoOnchainMint, decision.reason)
+        assertNull(decision.network)
+        assertNull(decision.server)
+        assertEquals(Reason.UserEnabled, decide(emptyList(), savingsEnabled = true, onByDefault = false).reason)
+        assertEquals(Reason.OnchainMint, decide(listOf(signetOnchainMint), onByDefault = false).reason)
     }
 
     @Test
@@ -86,7 +120,8 @@ class OnchainRailActivationTest {
 
     @Test
     fun `mints never fetched are not on-chain mints`() {
-        assertFalse(decide(listOf(MintInfo(url = "https://mint.example"))).isAvailable)
+        assertFalse(decide(listOf(MintInfo(url = "https://mint.example")), onByDefault = false).isAvailable)
+        assertEquals(Reason.DefaultOn, decide(listOf(MintInfo(url = "https://mint.example"))).reason)
     }
 
     @Test
@@ -217,8 +252,13 @@ class OnchainRailActivationTest {
     }
 
     @Test
-    fun `an on-chain mint whose network isn't known yet doesn't turn the rail on`() {
-        val decision = decide(listOf(signetOnchainMint), networks = emptyMap())
+    fun `an on-chain mint whose network isn't known yet doesn't set the network`() {
+        // On by default: the default network until the mint's is read.
+        val byDefault = decide(listOf(signetOnchainMint), networks = emptyMap())
+        assertEquals(Reason.DefaultOn, byDefault.reason)
+        assertEquals(OnchainNetwork.Bitcoin, byDefault.network)
+
+        val decision = decide(listOf(signetOnchainMint), networks = emptyMap(), onByDefault = false)
         assertFalse(decision.isAvailable)
         assertEquals(Reason.DetectingNetwork, decision.reason)
         assertNull(decision.network)

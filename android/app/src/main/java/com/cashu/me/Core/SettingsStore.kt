@@ -154,7 +154,7 @@ class SettingsStore(
         if (encoded == null) store.remove(key) else store.putString(key, encoded)
     }
 
-    /** User preference from Settings → Savings → "Enable savings"; null = default/automatic. */
+    /** The Settings → Savings switch; null = never touched, which means on. */
     var onchainSavingsEnabled: Boolean?
         get() = when (store.string(StorageKeys.settingsOnchainSavingsEnabled)) {
             "true" -> true

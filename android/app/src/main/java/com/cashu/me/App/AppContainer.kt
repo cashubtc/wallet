@@ -108,9 +108,9 @@ class AppContainer(
         secureStorage = secureStorage,
     )
 
-    // Payment rails (docs/product/onchain-wallet.md §3). The on-chain rail
-    // stays idle, with no wallet open and no server contacted, until a mint
-    // advertises the on-chain method.
+    // Payment rails (docs/product/onchain-wallet.md §3). Savings, the on-chain
+    // rail, is on by default; turned off, it stays idle, with no wallet open
+    // and no server contacted.
     private val railScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val onchainRail = OnchainPaymentRail(
         walletState = walletManager.state,
@@ -132,6 +132,7 @@ class AppContainer(
             com.cashu.me.Core.Rails.Onchain.OnchainNetwork.Bitcoin
         },
         syncEnabled = runtimePolicy.syncOnchainRail,
+        savingsOnByDefault = runtimePolicy.savingsOnByDefault,
         recordFunds = { network, funded -> settingsManager.setOnchainNetworkFunded(network.raw, funded) },
         // The network comes from the mint's own deposit address, never its hostname.
         networkDetector = if (runtimePolicy.detectOnchainMintNetworks) {

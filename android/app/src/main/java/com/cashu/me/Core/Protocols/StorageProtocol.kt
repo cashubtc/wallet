@@ -106,7 +106,7 @@ object StorageKeys {
     const val settingsPrivatePaymentsDefault = "settings.privatePaymentsDefault"
     /** Per network: "esplora|url" or "electrum|url" (`OnchainChainServer.encoded`). */
     const val settingsOnchainServerPrefix = "settings.onchain.server."
-    /** User preference from Settings → Savings → "Enable savings" ("true" | "false"; absent = automatic). */
+    /** The Settings → Savings switch ("true" | "false"; absent = never touched, which means on). */
     const val settingsOnchainSavingsEnabled = "settings.onchain.savingsEnabled"
     /** Debug builds only: developer network override in Settings → Savings → Developer. */
     const val settingsOnchainNetworkOverride = "settings.onchain.networkOverride"

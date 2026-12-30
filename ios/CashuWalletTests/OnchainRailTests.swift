@@ -9,6 +9,7 @@ final class OnchainRailActivationTests: XCTestCase {
     private func input(
         ready: Bool = true,
         savingsEnabled: Bool? = nil,
+        onByDefault: Bool = true,
         mints: KeyValuePairs<String, OnchainNetwork?> = [:],
         override: OnchainNetwork? = nil,
         defaultNetwork: OnchainNetwork = .bitcoin,
@@ -19,6 +20,7 @@ final class OnchainRailActivationTests: XCTestCase {
         OnchainRailActivation.Input(
             isWalletReady: ready,
             savingsEnabled: savingsEnabled,
+            savingsOnByDefault: onByDefault,
             onchainMintURLs: mints.map(\.key),
             mintNetworks: Dictionary(uniqueKeysWithValues: mints.compactMap { url, network in
                 network.map { (MintURLIdentity.normalized(url), $0) }
@@ -31,8 +33,45 @@ final class OnchainRailActivationTests: XCTestCase {
         )
     }
 
-    func testUnavailableWithoutAnOnchainMintOrFunds() {
-        XCTAssertNil(OnchainRailActivation.resolve(input()))
+    func testAFreshInstallWithoutAnOnchainMintIsOnMainnet() {
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input()),
+            .init(network: .bitcoin, reason: .defaultOn)
+        )
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(defaultNetwork: .signet)),
+            .init(network: .signet, reason: .defaultOn),
+            "debug builds keep their configurable default"
+        )
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(override: .testnet)),
+            .init(network: .testnet, reason: .defaultOn)
+        )
+    }
+
+    func testTurnedOffSavingsStaysOff() {
+        XCTAssertNil(OnchainRailActivation.resolve(input(savingsEnabled: false)))
+        XCTAssertNil(OnchainRailActivation.resolve(input(savingsEnabled: false, retained: [.bitcoin])),
+                     "history alone doesn't keep it on")
+    }
+
+    func testTurnedOffButFundedStaysOn() {
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(savingsEnabled: false, funded: [.bitcoin])),
+            .init(network: .bitcoin, reason: .retainedFunds)
+        )
+    }
+
+    func testDefaultOffWhenTestsAskForIt() {
+        XCTAssertNil(OnchainRailActivation.resolve(input(onByDefault: false)))
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(savingsEnabled: true, onByDefault: false)),
+            .init(network: .bitcoin, reason: .userEnabled)
+        )
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(onByDefault: false, mints: ["https://mint.example.com": .bitcoin])),
+            .init(network: .bitcoin, reason: .mint)
+        )
     }
 
     func testEnableSavingsActivatesMainnetByDefaultAndRespectsDeveloperDefault() {
@@ -85,12 +124,16 @@ final class OnchainRailActivationTests: XCTestCase {
         )
     }
 
-    func testAMintStaysOffUntilItsNetworkIsKnown() {
+    func testAMintDoesNotSetTheNetworkUntilItIsKnown() {
         XCTAssertNil(
-            OnchainRailActivation.resolve(input(mints: ["http://127.0.0.1:3338": nil])),
+            OnchainRailActivation.resolve(input(onByDefault: false, mints: ["http://127.0.0.1:3338": nil])),
             "no guessing from the hostname"
         )
-        XCTAssertNil(OnchainRailActivation.resolve(input(mints: ["https://onchain.cashudevkit.org": nil])))
+        XCTAssertEqual(
+            OnchainRailActivation.resolve(input(mints: ["https://onchain.cashudevkit.org": nil])),
+            .init(network: .bitcoin, reason: .defaultOn),
+            "on by default: the default network until the mint's is read"
+        )
     }
 
     func testTheFirstMintWithAKnownNetworkWins() {

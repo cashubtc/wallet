@@ -90,6 +90,7 @@ final class PaymentRailRegistry: ObservableObject, WalletBoundaryParticipant {
         return OnchainRailActivation.Input(
             isWalletReady: manager.map { $0.isRuntimeReady && !$0.needsOnboarding && $0.mnemonic != nil } ?? false,
             savingsEnabled: settings.savingsEnabled,
+            savingsOnByDefault: settings.savingsOnByDefault,
             onchainMintURLs: OnchainRailActivation.onchainMintURLs(
                 mints: manager?.mints ?? [],
                 activeMintURL: manager?.activeMint?.url

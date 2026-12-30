@@ -2,12 +2,15 @@ import Foundation
 
 /// Pure policy: is the Savings (on-chain) rail available, and on which network?
 ///
-/// - Off by default on a fresh Cashu-only install until the user flips
-///   "Enable savings" on in Settings → Savings (which opens Bitcoin mainnet by
-///   default) or adds a mint advertising NUT-04/05 `onchain` (auto-enabling on
-///   that mint's detected network).
-/// - Funds are never hidden: while any network holds a balance (`fundedNetworks`),
-///   Savings stays available even if the user disables the toggle or removes the mint.
+/// - On by default, even without an on-chain mint: until the user turns the
+///   Savings switch off, Savings opens on `defaultNetwork` (Bitcoin mainnet in
+///   release), or on the detected network of a held mint advertising
+///   NUT-04/05 `onchain`.
+/// - Turned off in Settings → Savings, it stays off, except that funds are
+///   never hidden: while any network holds a balance (`fundedNetworks`),
+///   Savings stays available.
+/// - Deterministic UI tests start with `savingsOnByDefault == false`, so an
+///   untouched switch behaves as before (only a mint or funds turn it on).
 /// - Developers in DEBUG builds can configure `defaultNetwork` (e.g. Signet /
 ///   mutinynet) via launch/environment config or the DEBUG-only Network picker,
 ///   or force availability via `-onchainDebugForceNetwork`.
@@ -15,10 +18,13 @@ enum OnchainRailActivation {
     struct Input: Equatable, Sendable {
         /// A wallet exists and its runtime is ready (not onboarding).
         var isWalletReady: Bool
-        /// User preference from Settings → Savings → "Enable savings".
-        /// `nil` = default (off until enabled or an on-chain mint is added);
-        /// `true` = explicitly enabled; `false` = explicitly disabled (ignored while funded).
+        /// User preference from the Settings → Savings switch.
+        /// `nil` = never touched (follows `savingsOnByDefault`);
+        /// `true` = explicitly on; `false` = explicitly off (ignored while funded).
         var savingsEnabled: Bool? = nil
+        /// What an untouched switch means. Always true in the app; deterministic
+        /// UI tests set it false so they never reach a real chain server.
+        var savingsOnByDefault: Bool = true
         /// URLs of mints advertising on-chain minting or melting, preferred first.
         var onchainMintURLs: [String]
         /// Each on-chain mint's network, once read from its deposit address
@@ -39,6 +45,8 @@ enum OnchainRailActivation {
     enum Reason: Equatable, Sendable {
         case mint
         case userEnabled
+        /// The switch was never touched and Savings is on by default.
+        case defaultOn
         case retainedFunds
         case debugForced
     }
@@ -63,7 +71,12 @@ enum OnchainRailActivation {
             }
             return Decision(network: preferred(funded), reason: .retainedFunds)
         }
-        let hasActiveSource = input.savingsEnabled == true
+        let switchedOn: Reason? = switch input.savingsEnabled {
+        case true?: .userEnabled
+        case nil where input.savingsOnByDefault: .defaultOn
+        default: nil
+        }
+        let hasActiveSource = switchedOn != nil
             || !input.onchainMintURLs.isEmpty
             || !funded.isEmpty
             || !input.retainedNetworks.isEmpty
@@ -71,7 +84,7 @@ enum OnchainRailActivation {
         if hasActiveSource, let override = input.networkOverride {
             let reason: Reason = !input.onchainMintURLs.isEmpty
                 ? .mint
-                : (input.savingsEnabled == true ? .userEnabled : .retainedFunds)
+                : (switchedOn ?? .retainedFunds)
             return Decision(network: override, reason: reason)
         }
         let detected = input.onchainMintURLs.lazy
@@ -92,8 +105,8 @@ enum OnchainRailActivation {
         if !input.retainedNetworks.isEmpty {
             return Decision(network: preferred(input.retainedNetworks), reason: .retainedFunds)
         }
-        if input.savingsEnabled == true {
-            return Decision(network: input.defaultNetwork, reason: .userEnabled)
+        if let switchedOn {
+            return Decision(network: input.defaultNetwork, reason: switchedOn)
         }
         return nil
     }

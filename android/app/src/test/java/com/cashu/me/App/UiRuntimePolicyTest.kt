@@ -41,4 +41,12 @@ class UiRuntimePolicyTest {
     fun `the shipped policy follows the build type`() {
         assertEquals(com.cashu.me.BuildConfig.DEBUG, UiRuntimePolicy.Production.allowCleartextLocalTestMints)
     }
+
+    @Test
+    fun `Savings is on by default in the app and off in deterministic UI tests`() {
+        assertTrue(UiRuntimePolicy.production(debugBuild = false).savingsOnByDefault)
+        assertTrue(UiRuntimePolicy.production(debugBuild = true).savingsOnByDefault)
+        assertFalse(UiRuntimePolicy.DeterministicTest.savingsOnByDefault)
+        assertFalse(UiRuntimePolicy.DeterministicTest.syncOnchainRail)
+    }
 }

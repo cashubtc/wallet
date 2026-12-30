@@ -96,13 +96,25 @@ class OnchainPaymentRailTest {
     }
 
     @Test
-    fun `a Cashu-only wallet never opens an on-chain wallet or contacts a server`() = runBlocking {
+    fun `Savings turned off never opens an on-chain wallet or contacts a server`() = runBlocking {
         val h = harness(listOf(lightningMint))
+        h.settings.value = h.settings.value.copy(onchainSavingsEnabled = false)
         settle()
         assertTrue(h.factory.created.isEmpty())
         assertFalse(h.rail.isAvailable.value)
         assertFalse(h.rail.canReceive(ReceiveKind.Onchain))
         assertFalse(h.rail.canPay(PaymentDestination.BitcoinAddress("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx")))
+        h.scope.cancel()
+    }
+
+    @Test
+    fun `a Cashu-only wallet opens Savings on mainnet by default and full scans it`() = runBlocking {
+        val h = harness(listOf(lightningMint))
+        val state = h.awaitReady()
+        assertEquals(OnchainNetwork.Bitcoin, state.network)
+        assertEquals(OnchainRailActivation.Reason.DefaultOn, state.decision.reason)
+        assertEquals(listOf(true), h.service.syncCalls)
+        assertTrue(h.rail.canReceive(ReceiveKind.Onchain))
         h.scope.cancel()
     }
 
@@ -335,6 +347,8 @@ class OnchainPaymentRailTest {
                 },
             ),
             unconfirmedPollMillis = 60_000,
+            // Tests' default-off Savings: only the mint can turn it on.
+            savingsOnByDefault = false,
         )
         settle()
         assertFalse(rail.isAvailable.value)

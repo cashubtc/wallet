@@ -82,8 +82,8 @@ final class OnchainRailSettings {
 
     // MARK: Savings preference
 
-    /// User preference from Settings → Savings → "Enable savings".
-    /// `nil` means default (off unless an on-chain mint or retained funds activate it);
+    /// User preference from the Settings → Savings switch.
+    /// `nil` means never touched: on (see `savingsOnByDefault`);
     /// `true` turns Savings on without an on-chain mint (on `defaultNetwork`);
     /// `false` turns Savings off when it holds no balance.
     var savingsEnabled: Bool? {
@@ -91,9 +91,24 @@ final class OnchainRailSettings {
         set { storage.saveOptionalValue(newValue, forKey: Keys.savingsEnabled) }
     }
 
+    /// What an untouched Savings switch means: on. Debug UI tests and unit
+    /// test hosts start with it off, so they never reach a real chain server;
+    /// a UI test opts in with `UITEST_SAVINGS_DEFAULT_ON=1` (or forces the
+    /// rail with `-onchainDebugForceNetwork`).
+    var savingsOnByDefault: Bool {
+        #if DEBUG
+        let environment = ProcessInfo.processInfo.environment
+        if IntegrationTestConfig.shouldUseDeterministicUIRuntime {
+            return environment["UITEST_SAVINGS_DEFAULT_ON"] == "1"
+        }
+        if environment["XCTestConfigurationFilePath"] != nil { return false }
+        #endif
+        return true
+    }
+
     // MARK: Developer network configuration (DEBUG only)
 
-    /// Default network when Savings is enabled without an on-chain mint.
+    /// Savings' network without an on-chain mint.
     /// Always Bitcoin mainnet in release builds; configurable in DEBUG via
     /// `-onchainDefaultNetwork signet` or `ONCHAIN_DEFAULT_NETWORK=signet`.
     var defaultNetwork: OnchainNetwork {

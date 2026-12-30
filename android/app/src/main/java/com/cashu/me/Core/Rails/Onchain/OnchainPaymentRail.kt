@@ -106,8 +106,8 @@ data class OnchainQuoteDetail(
  * The on-chain rail (§3, §7): a [ReceivingRail] that quotes and pays over
  * [OnchainWalletService]. It decides availability with
  * [OnchainRailActivation], opens one BDK wallet per network, and keeps
- * [state] current. Without an on-chain mint it stays idle: no wallet opens and
- * no chain server is contacted.
+ * [state] current. Savings is on by default; turned off (and empty) it stays
+ * idle: no wallet opens and no chain server is contacted.
  */
 class OnchainPaymentRail(
     private val walletState: StateFlow<WalletState>,
@@ -119,8 +119,10 @@ class OnchainPaymentRail(
     private val scope: CoroutineScope,
     /** Debug builds only: honours developer network overrides and cleartext servers. */
     private val allowDebugForce: Boolean = false,
-    /** Default network when Savings is enabled without an on-chain mint (mainnet in release). */
+    /** Savings' network without an on-chain mint (mainnet in release). */
     private val defaultNetwork: OnchainNetwork = OnchainNetwork.Bitcoin,
+    /** What an untouched Savings switch means: on, except in deterministic UI tests. */
+    private val savingsOnByDefault: Boolean = true,
     /** False in deterministic UI tests: the wallet opens but never reaches a server. */
     private val syncEnabled: Boolean = true,
     private val now: () -> Long = System::currentTimeMillis,
@@ -223,6 +225,7 @@ class OnchainPaymentRail(
     private fun activationInput(wallet: WalletState, prefs: SettingsState) = OnchainRailActivation.Input(
         walletReady = true,
         savingsEnabled = prefs.onchainSavingsEnabled,
+        savingsOnByDefault = savingsOnByDefault,
         // Only what activation reads, so balance refreshes don't re-decide.
         mints = wallet.mints.filter(OnchainRailActivation::isOnchainMint).map {
             MintInfo(
