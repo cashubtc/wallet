@@ -41,6 +41,10 @@ func meltOptionsForLightningRequest(
 enum MeltProofSelection: Equatable {
     /// CDK picks the proofs, swapping first when it needs exact inputs.
     case automatic
+    /// As `.automatic`, but the melt stops before anything is sent when its
+    /// input and swap fees differ from the ones the user reviewed
+    /// (`LightningService.reviewMeltPreparation`).
+    case reviewed(MeltPreparationFees)
     /// Every unspent proof goes in directly, with no pre-melt swap. A max
     /// cross-mint quote sizes its amount on the input fee of exactly this proof
     /// set, so a swap would charge a second fee the balance no longer covers.
@@ -52,6 +56,33 @@ enum MeltProofSelection: Equatable {
 struct MeltInputFeeChanged: Error, Equatable {
     let expected: UInt64
     let actual: UInt64
+
+    /// The change a reviewed melt's preparation shows, or nil when it charges
+    /// what was reviewed. Android `reviewedFeeChange` parity.
+    static func reviewed(_ reviewed: MeltPreparationFees, actual: MeltPreparationFees) -> MeltInputFeeChanged? {
+        reviewed == actual ? nil : MeltInputFeeChanged(expected: reviewed.total, actual: actual.total)
+    }
+}
+
+extension MeltPreparationFees {
+    init(_ melt: PreparedMelt) {
+        self.init(input: melt.inputFee().value, swap: melt.swapFee().value)
+    }
+}
+
+/// Shown when the mint's on-chain quote is for another address or amount than the one asked for.
+let onchainQuoteMismatchMessage = "The mint quote doesn't match the requested Bitcoin payout."
+
+/// Whether an on-chain melt quote pays `address` exactly `amount`. Bech32
+/// addresses are case-insensitive, so a mint that answers in the other case
+/// still matches; base58 addresses must match exactly. Android
+/// `onchainQuoteMatches` parity.
+func onchainQuoteMatches(request: String?, amount quoteAmount: UInt64, address: String, amount: UInt64) -> Bool {
+    guard let request, quoteAmount == amount else { return false }
+    if request == address { return true }
+    let lowered = address.lowercased()
+    let bech32 = ["bc1", "tb1", "bcrt1"].contains { lowered.hasPrefix($0) }
+    return bech32 && request.lowercased() == lowered
 }
 
 /// A destination mint quote and the source melt quote that pays it.
@@ -710,6 +741,13 @@ class LightningService: ObservableObject {
                 maxFeeAmount: nil
             )
 
+            // Pay only what was asked for: every option, and the quote the
+            // mint selects, must be for this address and amount.
+            guard quoteOptions.allSatisfy({
+                onchainQuoteMatches(request: $0.request, amount: $0.amount.value, address: normalizedAddress, amount: amount)
+            }) else {
+                throw WalletError.networkError(onchainQuoteMismatchMessage)
+            }
             guard let firstOption = quoteOptions.first else {
                 throw WalletError.networkError("Mint returned no on-chain melt fee options.")
             }
@@ -722,6 +760,9 @@ class LightningService: ObservableObject {
             } ?? firstOption
 
             let quote = try await wallet.selectOnchainMeltQuote(quote: quoteOption)
+            guard onchainQuoteMatches(request: quote.request, amount: quote.amount.value, address: normalizedAddress, amount: amount) else {
+                throw WalletError.networkError(onchainQuoteMismatchMessage)
+            }
             var info = meltQuoteInfo(from: quote, paymentMethod: .onchain, fallbackMintUrl: mint.url)
             info.estimatedBlocks = quote.estimatedBlocks ?? quoteOption.estimatedBlocks
             info.onchainFeeOptions = quoteOptions.compactMap { option in
@@ -989,6 +1030,64 @@ class LightningService: ObservableObject {
         )
     }
 
+    /// CDK can persist a reservation before preparation returns its handle.
+    /// Hands that reservation to recovery and returns its owner, or nil when
+    /// the quote isn't reserved. A failed read can't establish that no
+    /// reservation was left, so it is unresolved.
+    private func recoverMeltPreparation(wallet: Wallet, quoteID: String, mintURL: String) async throws -> String? {
+        let owner: String?
+        do {
+            guard let database = walletDatabase() else { throw WalletError.notInitialized }
+            owner = try await database.getMeltQuote(quoteId: quoteID)?.usedByOperation
+        } catch {
+            throw MeltPaymentRecoveryError.unresolved(quoteID: quoteID, mintURL: mintURL, operationID: "unknown")
+        }
+        guard let owner else { return nil }
+        try await recoverMeltReservation(wallet: wallet, operationID: owner)
+        return owner
+    }
+
+    private func recoverMeltReservation(wallet: Wallet, operationID: String) async throws {
+        abandonedReservationOwners.insert(operationID)
+        do {
+            _ = try await recoverAbandonedReservations(wallet: wallet)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // The foreground sweep retries owners that remain reserved.
+        }
+    }
+
+    /// Prepare `quoteId`'s melt to learn the input and swap fees it adds on
+    /// top of the fee reserve, then release it again. Nothing is sent. A
+    /// reservation a failed preparation (or a failed release) left behind is
+    /// handed to recovery before the failure is thrown.
+    func reviewMeltPreparation(quoteId: String, mintUrl preferredMintUrl: String? = nil) async throws -> MeltPreparationFees {
+        guard let repo = walletRepository() else {
+            throw WalletError.notInitialized
+        }
+        let storedMeltQuote = try await walletDatabase()?.getMeltQuote(quoteId: quoteId)
+        guard let mintURLString = preferredMintUrl ?? storedMeltQuote?.mintUrl?.url ?? getActiveMint()?.url else {
+            throw WalletError.notInitialized
+        }
+        let wallet = try await repo.getWallet(mintUrl: MintUrl(url: mintURLString), unit: .sat)
+        let prepared: PreparedMelt
+        do {
+            prepared = try await wallet.prepareMelt(quoteId: quoteId)
+        } catch {
+            _ = try await recoverMeltPreparation(wallet: wallet, quoteID: quoteId, mintURL: mintURLString)
+            throw error
+        }
+        let fees = MeltPreparationFees(prepared)
+        do {
+            try await prepared.cancel()
+        } catch {
+            try await recoverMeltReservation(wallet: wallet, operationID: prepared.operationId())
+            throw error
+        }
+        return fees
+    }
+
     /// Pay a Lightning invoice or on-chain address (melt tokens)
     /// - Parameter quoteId: The quote ID to melt
     /// - Returns: Melt confirmation, including whether settlement is pending.
@@ -1014,7 +1113,7 @@ class LightningService: ObservableObject {
         let preparedMelt: PreparedMelt
         do {
             switch selection {
-            case .automatic:
+            case .automatic, .reviewed:
                 preparedMelt = try await wallet.prepareMelt(quoteId: quoteId)
             case .allUnspentSkippingSwap:
                 let proofs = try await wallet.getProofsByStates(states: [.unspent])
@@ -1024,34 +1123,13 @@ class LightningService: ObservableObject {
             // Preparation can reserve proofs before its native future reports an
             // error. If CDK persisted an operation, resolve it exactly like an
             // interrupted confirmation instead of treating the quote as reusable.
-            guard let database = walletDatabase() else {
-                throw MeltPaymentRecoveryError.unresolved(
-                    quoteID: quoteId,
-                    mintURL: mintURLString,
-                    operationID: "unknown"
-                )
-            }
-            var reservedOperationID: String?
-            do {
-                let reservedQuote = try await database.getMeltQuote(quoteId: quoteId)
-                reservedOperationID = reservedQuote?.usedByOperation
-            } catch {
-                // A failed read cannot establish that prepareMelt left no
-                // reservation. Keep the outcome ambiguous and block a
-                // potentially duplicate retry until status can be checked.
-                throw MeltPaymentRecoveryError.unresolved(
-                    quoteID: quoteId,
-                    mintURL: mintURLString,
-                    operationID: "unknown"
-                )
-            }
-            guard let operationID = reservedOperationID else {
+            guard let operationID = try await recoverMeltPreparation(
+                wallet: wallet,
+                quoteID: quoteId,
+                mintURL: mintURLString
+            ) else {
                 throw error
             }
-            abandonedReservationOwners.insert(operationID)
-            do {
-                _ = try await recoverAbandonedReservations(wallet: wallet)
-            } catch is CancellationError { throw CancellationError() } catch { }
             return try await resolveMeltAfterAmbiguousFailure(
                 wallet: wallet,
                 quoteId: quoteId,
@@ -1063,39 +1141,46 @@ class LightningService: ObservableObject {
 
         let swapFee: UInt64
         let preparationFee: UInt64
+        let feeChange: MeltInputFeeChanged?
         switch selection {
-        case .automatic:
+        case .automatic, .reviewed:
             swapFee = preparedMelt.swapFee().value
             preparationFee = preparedMelt.totalFee().value
+            // The proofs on hand can cost more than when the user reviewed the
+            // payment (new keyset fees, different proofs): ask again, spend nothing.
+            if case .reviewed(let reviewed) = selection {
+                feeChange = MeltInputFeeChanged.reviewed(reviewed, actual: MeltPreparationFees(preparedMelt))
+            } else {
+                feeChange = nil
+            }
         case .allUnspentSkippingSwap(let inputFee):
             swapFee = 0
             preparationFee = inputFee
+            let actual = preparedMelt.inputFeeWithoutSwap().value
+            feeChange = actual == inputFee ? nil : MeltInputFeeChanged(expected: inputFee, actual: actual)
         }
         let operationID = preparedMelt.operationId()
         AppLogger.wallet.info(
             "wallet-op melt prepared operation=\(WalletOperationCoordinator.privacySafeIdentifier(operationID), privacy: .public) quote=\(WalletOperationCoordinator.privacySafeIdentifier(quoteId), privacy: .public)"
         )
 
-        if case .allUnspentSkippingSwap(let expectedInputFee) = selection {
-            let inputFee = preparedMelt.inputFeeWithoutSwap().value
-            if inputFee != expectedInputFee {
-                do {
-                    try await preparedMelt.cancel()
-                } catch {
-                    // The reservation outlived a failed cancel, so the quote is
-                    // not reusable until recovery has released it.
-                    return try await resolveMeltAfterAmbiguousFailure(
-                        wallet: wallet,
-                        quoteId: quoteId,
-                        mintURLString: mintURLString,
-                        operationID: operationID,
-                        fallbackQuote: storedMeltQuote,
-                        swapFee: swapFee,
-                        preparationFee: preparationFee
-                    )
-                }
-                throw MeltInputFeeChanged(expected: expectedInputFee, actual: inputFee)
+        if let feeChange {
+            do {
+                try await preparedMelt.cancel()
+            } catch {
+                // The reservation outlived a failed cancel, so the quote is
+                // not reusable until recovery has released it.
+                return try await resolveMeltAfterAmbiguousFailure(
+                    wallet: wallet,
+                    quoteId: quoteId,
+                    mintURLString: mintURLString,
+                    operationID: operationID,
+                    fallbackQuote: storedMeltQuote,
+                    swapFee: swapFee,
+                    preparationFee: preparationFee
+                )
             }
+            throw feeChange
         }
 
         do {

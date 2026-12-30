@@ -529,6 +529,134 @@ final class WalletAuditRegressionTests: XCTestCase {
         XCTAssertEqual(written.amount?.value, 1_000)
     }
 
+    // MARK: Melt preparation hardening
+
+    /// A preparation interrupted before it returned (the app killed between
+    /// prepare and confirm, or a lost response) leaves its owner on the quote.
+    /// Reviewing hands that reservation to recovery instead of leaving the
+    /// proofs stuck, and still reports the failure.
+    func testInterruptedReviewPreparationRetainsOwnerForRecovery() async throws {
+        let database = try WalletSqliteDatabase.newInMemory()
+        let wallet = try OnchainStatusWallet(database: database)
+        let repository = try OnchainStatusRepository(wallet: wallet, database: database)
+        let mint = onchainMeltMint(balance: 10_100)
+        let service = LightningService(walletRepository: { repository }, walletDatabase: { database }, getActiveMint: { mint })
+        let owner = UUID().uuidString.lowercased()
+        try await database.addMeltQuote(quote: onchainMeltQuote(usedByOperation: owner))
+        do {
+            _ = try await service.reviewMeltPreparation(quoteId: "onchain-melt", mintUrl: mint.url)
+            XCTFail("Expected interrupted preparation")
+        } catch URLError.networkConnectionLost {}
+        XCTAssertTrue(service.abandonedReservationOwners.contains(owner))
+    }
+
+    func testUnreservedReviewPreparationFailureIsRethrownWithoutRecovery() async throws {
+        let database = try WalletSqliteDatabase.newInMemory()
+        let wallet = try OnchainStatusWallet(database: database)
+        let repository = try OnchainStatusRepository(wallet: wallet, database: database)
+        let mint = onchainMeltMint(balance: 10_100)
+        let service = LightningService(walletRepository: { repository }, walletDatabase: { database }, getActiveMint: { mint })
+        try await database.addMeltQuote(quote: onchainMeltQuote(usedByOperation: nil))
+        do {
+            _ = try await service.reviewMeltPreparation(quoteId: "onchain-melt", mintUrl: mint.url)
+            XCTFail("Expected the preparation failure")
+        } catch URLError.networkConnectionLost {}
+        XCTAssertTrue(service.abandonedReservationOwners.isEmpty)
+    }
+
+    func testUnreadableReservationAfterFailedPreparationIsUnresolved() async throws {
+        let database = try WalletSqliteDatabase.newInMemory()
+        let wallet = try OnchainStatusWallet(database: database)
+        let repository = try OnchainStatusRepository(wallet: wallet, database: database)
+        let mint = onchainMeltMint(balance: 10_100)
+        // The quote's owner can't be read, so nothing shows the quote is free.
+        let service = LightningService(walletRepository: { repository }, walletDatabase: { nil }, getActiveMint: { mint })
+        do {
+            _ = try await service.reviewMeltPreparation(quoteId: "onchain-melt", mintUrl: mint.url)
+            XCTFail("Expected an unresolved preparation")
+        } catch MeltPaymentRecoveryError.unresolved(let quoteID, let mintURL, _) {
+            XCTAssertEqual(quoteID, "onchain-melt")
+            XCTAssertEqual(mintURL, mint.url)
+        }
+    }
+
+    func testOnchainMeltQuoteMustMatchTheRequestedPayout() async throws {
+        let database = try WalletSqliteDatabase.newInMemory()
+        let wallet = try OnchainStatusWallet(database: database)
+        let repository = try OnchainStatusRepository(wallet: wallet, database: database)
+        let mint = onchainMeltMint(balance: 10_100)
+        let service = LightningService(walletRepository: { repository }, walletDatabase: { database }, getActiveMint: { mint })
+        let address = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"
+
+        let quote = try await service.createOnchainMeltQuote(address: address, amount: 1_000, preferredMintURL: mint.url)
+        XCTAssertEqual(quote.amount, 1_000)
+        XCTAssertEqual(wallet.selectedMeltFeeIndex, 0)
+
+        for tamper in [
+            OnchainStatusWallet.QuoteTamper.request("tb1qattacker00000000000000000000000000000000"),
+            .amount(1_001),
+            .selectedRequest("tb1qattacker00000000000000000000000000000000"),
+        ] {
+            wallet.quoteTamper = tamper
+            do {
+                _ = try await service.createOnchainMeltQuote(address: address, amount: 1_000, preferredMintURL: mint.url)
+                XCTFail("Expected a mismatch for \(tamper)")
+            } catch {
+                XCTAssertEqual(error.userFacingWalletMessage, "The mint quote doesn't match the requested Bitcoin payout.")
+            }
+        }
+    }
+
+    func testOnchainQuoteMatchingIgnoresOnlyBech32Case() {
+        let address = "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"
+        XCTAssertTrue(onchainQuoteMatches(request: address, amount: 1_000, address: address, amount: 1_000))
+        XCTAssertTrue(onchainQuoteMatches(request: address.uppercased(), amount: 1_000, address: address, amount: 1_000))
+        XCTAssertFalse(onchainQuoteMatches(request: address, amount: 999, address: address, amount: 1_000))
+        XCTAssertFalse(onchainQuoteMatches(request: nil, amount: 1_000, address: address, amount: 1_000))
+        let legacy = "mipcBbFg9gMiCh81Kj8tqqdgoZub1ZJRfn"
+        XCTAssertTrue(onchainQuoteMatches(request: legacy, amount: 1_000, address: legacy, amount: 1_000))
+        XCTAssertFalse(onchainQuoteMatches(request: legacy.lowercased(), amount: 1_000, address: legacy, amount: 1_000))
+    }
+
+    func testOnlyAPreparationThatChargesOtherFeesThanReviewedIsAChange() {
+        let reviewed = MeltPreparationFees(input: 2, swap: 1)
+        XCTAssertNil(MeltInputFeeChanged.reviewed(reviewed, actual: MeltPreparationFees(input: 2, swap: 1)))
+        XCTAssertEqual(
+            MeltInputFeeChanged.reviewed(reviewed, actual: MeltPreparationFees(input: 3, swap: 1)),
+            MeltInputFeeChanged(expected: 3, actual: 4)
+        )
+        // A different split is a different preparation, even at the same total.
+        XCTAssertNotNil(MeltInputFeeChanged.reviewed(reviewed, actual: MeltPreparationFees(input: 3, swap: 0)))
+        XCTAssertEqual(MeltProofSelection.reviewed(reviewed), .reviewed(MeltPreparationFees(input: 2, swap: 1)))
+    }
+
+    func testReviewedPreparationFeesRaiseTheMaximumFee() {
+        var quote = MeltQuoteInfo(id: "q", mintUrl: "https://mint.example", amount: 1_000, feeReserve: 500,
+                                  paymentMethod: .onchain, state: .unpaid, expiry: nil)
+        XCTAssertEqual(quote.maximumFee, 500)
+        quote.preparationFees = MeltPreparationFees(input: 3, swap: 2)
+        XCTAssertEqual(quote.maximumFee, 505)
+        XCTAssertEqual(quote.totalAmount, 1_500)
+        quote.preparationFees = MeltPreparationFees(input: .max, swap: 1)
+        XCTAssertEqual(quote.maximumFee, .max)
+    }
+
+    func testAChangedFeeAsksForTheReviewAgainInPlainWords() {
+        XCTAssertEqual(CashuPaymentRail.feeChangedMessage, "The fee changed. Review the payment again.")
+    }
+
+    private func onchainMeltMint(balance: UInt64) -> CashuWallet.MintInfo {
+        CashuWallet.MintInfo(url: "https://mint.example", name: "Test mint", isActive: true, balance: balance,
+                 supportedMeltMethods: [.onchain])
+    }
+
+    private func onchainMeltQuote(usedByOperation: String?) -> MeltQuote {
+        MeltQuote(id: "onchain-melt", mintUrl: MintUrl(url: "https://mint.example"), amount: Amount(value: 1_000),
+                  unit: .sat, request: "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl", feeReserve: Amount(value: 500),
+                  state: .unpaid, expiry: 0, paymentProof: nil, estimatedBlocks: nil, feeIndex: 0,
+                  paymentMethod: .onchain, usedByOperation: usedByOperation, version: 0)
+    }
+
     func testEmptyRestoredAccountCannotIssueIfCounterScanFails() async throws {
         let database = try WalletSqliteDatabase.newInMemory()
         let original = onchainQuote()
@@ -827,13 +955,22 @@ final class WalletAuditRegressionTests: XCTestCase {
     }
 }
 
-/// Emulates CDK's persisted status result over its real SQLite backend.
+/// Emulates CDK's on-chain quotes and persisted status over its real SQLite backend.
 private final class OnchainStatusWallet: Wallet, @unchecked Sendable {
+    /// How a test mint answers with a quote for something other than the request.
+    enum QuoteTamper {
+        case request(String)
+        case amount(UInt64)
+        case selectedRequest(String)
+    }
+
     private let database: WalletSqliteDatabase
     private(set) var mintCalls = 0
     private(set) var restoreCalls = 0
+    private(set) var selectedMeltFeeIndex: UInt32?
     var failRestore = false
     var failStatus = false
+    var quoteTamper: QuoteTamper?
 
     init(database: WalletSqliteDatabase) throws {
         self.database = database
@@ -846,6 +983,36 @@ private final class OnchainStatusWallet: Wallet, @unchecked Sendable {
     }
 
     required init(unsafeFromHandle handle: UInt64) { fatalError("Test double only") }
+
+    override func quoteOnchainMeltOptions(address: String, amount: Amount, maxFeeAmount: Amount?) async throws -> [MeltQuote] {
+        [500, 300].enumerated().map { index, fee in
+            var request = address
+            var quoted = amount
+            switch quoteTamper {
+            case .request(let other) where index == 1: request = other
+            case .amount(let other): quoted = Amount(value: other)
+            default: break
+            }
+            return meltQuote(index: UInt32(index), request: request, amount: quoted, fee: UInt64(fee))
+        }
+    }
+
+    override func selectOnchainMeltQuote(quote: MeltQuote) async throws -> MeltQuote {
+        selectedMeltFeeIndex = quote.feeIndex
+        guard case .selectedRequest(let other) = quoteTamper else { return quote }
+        return meltQuote(index: quote.feeIndex ?? 0, request: other, amount: quote.amount, fee: quote.feeReserve.value)
+    }
+
+    override func prepareMelt(quoteId: String) async throws -> PreparedMelt {
+        throw URLError(.networkConnectionLost)
+    }
+
+    private func meltQuote(index: UInt32, request: String, amount: Amount, fee: UInt64) -> MeltQuote {
+        MeltQuote(id: "onchain-melt", mintUrl: nil, amount: amount, unit: .sat, request: request,
+                  feeReserve: Amount(value: fee), state: .unpaid, expiry: 0, paymentProof: nil,
+                  estimatedBlocks: nil, feeIndex: index, paymentMethod: .onchain,
+                  usedByOperation: nil, version: 0)
+    }
 
     override func restore() async throws -> Restored {
         restoreCalls += 1

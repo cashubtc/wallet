@@ -205,7 +205,7 @@ final class CashuPaymentRail: SendingRail {
            request.options.mintFeeTier == nil
             || cached.quote.estimatedBlocks.map(FeeTier.init(estimatedBlocks:)) == request.options.mintFeeTier {
             cachedMaxQuote = nil
-            return result(for: cached.quote, request: request)
+            return await result(for: cached.quote, request: request)
         }
         do {
             let quote = try await meltQuote(
@@ -215,7 +215,7 @@ final class CashuPaymentRail: SendingRail {
                 mintURL: mint.url,
                 feeTier: request.options.mintFeeTier
             )
-            return result(for: quote, request: request)
+            return await result(for: quote, request: request)
         } catch {
             if error.isInsufficientBalanceError {
                 // The mint refused the quote for balance: the same shortfall
@@ -231,22 +231,53 @@ final class CashuPaymentRail: SendingRail {
     }
 
     /// A landed quote the paying mint can't cover is a shortfall, not a price.
-    private func result(for quote: MeltQuoteInfo, request: RailQuoteRequest) -> RailQuoteResult {
-        if let balance = mint(url: quote.mintUrl)?.balance, balance < quote.totalAmount {
+    /// An on-chain melt is prepared once for review, so the fee shown includes
+    /// the input and swap fees of the proofs it will spend, and paying can
+    /// check that they haven't changed.
+    private func result(for quote: MeltQuoteInfo, request: RailQuoteRequest) async -> RailQuoteResult {
+        let balance = mint(url: quote.mintUrl)?.balance
+        if let balance, balance < quote.totalAmount {
             return .unaffordable(
                 availableSat: balance,
                 neededSat: quote.totalAmount,
                 detail: RailShortfallDetail(payload: .ecashMelt(quote))
             )
         }
+        var reviewed = quote
+        if quote.paymentMethod == .onchain {
+            do {
+                guard let walletManager else { throw WalletError.notInitialized }
+                reviewed.preparationFees = try await walletManager.reviewMeltPreparation(
+                    quoteId: quote.id,
+                    mintUrl: quote.mintUrl
+                )
+            } catch {
+                if error.isInsufficientBalanceError {
+                    return .unaffordable(
+                        availableSat: balance ?? 0,
+                        neededSat: quote.totalAmount,
+                        detail: RailShortfallDetail(message: error.walletMessage.text)
+                    )
+                }
+                return .failed(RailQuoteFailure(error: error))
+            }
+        }
+        let maximumTotal = reviewed.amount.saturatingAdd(reviewed.maximumFee)
+        if let balance, balance < maximumTotal {
+            return .unaffordable(
+                availableSat: balance,
+                neededSat: maximumTotal,
+                detail: RailShortfallDetail(payload: .ecashMelt(reviewed))
+            )
+        }
         return .quoted(RailQuote(
             railID: id,
             privacy: privacy,
             request: request,
-            amountSat: quote.amount,
-            feeSat: quote.feeReserve,
+            amountSat: reviewed.amount,
+            feeSat: reviewed.maximumFee,
             feeKind: .upTo,
-            payload: .ecashMelt(quote)
+            payload: .ecashMelt(reviewed)
         ))
     }
 
@@ -301,8 +332,9 @@ final class CashuPaymentRail: SendingRail {
         }
         // Mints keep melt quotes briefly (often a minute). A quote that ran
         // out while the user read the review is priced again at the same
-        // mint and speed; it is paid only if it costs no more than what was
-        // reviewed, otherwise the review shows the new price.
+        // mint and speed (and prepared again when the review was); it is paid
+        // only if it costs no more than what was reviewed, otherwise the
+        // review shows the new price.
         if Self.needsFreshQuote(melt) {
             var pinnedRequest = quote.request.pinningMint(melt.mintUrl)
             if melt.paymentMethod == .onchain,
@@ -316,7 +348,8 @@ final class CashuPaymentRail: SendingRail {
                       MintURLIdentity.normalized(freshMelt.mintUrl) == MintURLIdentity.normalized(melt.mintUrl),
                       freshMelt.paymentMethod == melt.paymentMethod,
                       freshMelt.amount == melt.amount,
-                      freshMelt.feeReserve <= melt.feeReserve else {
+                      (freshMelt.preparationFees == nil) == (melt.preparationFees == nil),
+                      freshMelt.maximumFee <= melt.maximumFee else {
                     return .failed(RailPaymentFailure(
                         error: WalletError.networkError(Self.priceChangedMessage),
                         message: Self.priceChangedMessage,
@@ -335,7 +368,11 @@ final class CashuPaymentRail: SendingRail {
             }
         }
         do {
-            let result = try await walletManager.meltTokens(quoteId: melt.id, mintUrl: melt.mintUrl)
+            let result = try await walletManager.meltTokens(
+                quoteId: melt.id,
+                mintUrl: melt.mintUrl,
+                selection: melt.preparationFees.map { .reviewed($0) } ?? .automatic
+            )
             let receipt = RailPaymentReceipt(
                 railID: id,
                 reference: result.preimage,
@@ -350,6 +387,14 @@ final class CashuPaymentRail: SendingRail {
                 return .pending(RailPendingPayment(kind: .processing, railID: id, reference: nil, receipt: receipt))
             }
             return .settled(receipt)
+        } catch let change as MeltInputFeeChanged {
+            // Nothing was sent: the review asks for the payment again at the new fee.
+            return .failed(RailPaymentFailure(
+                error: change,
+                message: Self.feeChangedMessage,
+                severity: .caution,
+                requiresFreshQuote: true
+            ))
         } catch {
             let message = error.walletMessage
             return .failed(RailPaymentFailure(
@@ -416,6 +461,10 @@ extension CashuPaymentRail {
     /// What the review shows when a quote ran out and the mint's new price is
     /// higher than the one reviewed (or the mint couldn't price it again).
     nonisolated static let priceChangedMessage = "The mint's fee changed. Check it and send again."
+
+    /// What the review shows when the proofs a reviewed melt spends would now
+    /// cost other input or swap fees. Nothing was sent.
+    nonisolated static let feeChangedMessage = "The fee changed. Review the payment again."
 
     /// A melt quote that has expired, or will within a few seconds (the time a
     /// melt request takes to reach the mint).

@@ -34,6 +34,7 @@ import com.cashu.me.Core.PaymentRequestDecoder
 import com.cashu.me.Core.PaymentRequestParser
 import com.cashu.me.Models.MeltFeeAccounting
 import com.cashu.me.Models.MeltPaymentResult
+import com.cashu.me.Models.MeltPreparationFees
 import com.cashu.me.Models.MeltQuoteInfo
 import com.cashu.me.Models.MeltQuoteState
 import com.cashu.me.Models.MeltSettlement
@@ -551,6 +552,9 @@ class CdkWalletGatewayImpl internal constructor(
                     amount = amount.toCdkAmount(),
                     maxFeeAmount = null,
                 )
+                // Pay only what was asked for: every option, and the quote the
+                // mint selects, must be for this address and amount.
+                requireMatchingOnchainQuotes(options, decoded.address, amount, { it.request }, { it.amount.value.toLong() })
                 // Every option the mint offered, for Review's Speed tiers (§8).
                 val offered = options.map {
                     com.cashu.me.Models.OnchainMeltFeeOption(
@@ -560,7 +564,9 @@ class CdkWalletGatewayImpl internal constructor(
                 }
                 val index = com.cashu.me.Core.Rails.Cashu.MintOnchainFeeTiers.selectIndex(offered, onchainFeeTier)
                     ?: throw CdkGatewayUnavailable("Mint returned no on-chain fee options.")
-                return@cdkCall wallet.selectOnchainMeltQuote(options[index])
+                val selected = wallet.selectOnchainMeltQuote(options[index])
+                requireMatchingOnchainQuotes(listOf(selected), decoded.address, amount, { it.request }, { it.amount.value.toLong() })
+                return@cdkCall selected
                     .toDomain(fallbackMethod = PaymentMethodKind.Onchain)
                     .copy(estimatedBlocks = offered[index].estimatedBlocks, onchainFeeOptions = offered)
             }
@@ -584,20 +590,50 @@ class CdkWalletGatewayImpl internal constructor(
         }
     }
 
-    override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltConfirmation = cdkCall {
+    override suspend fun reviewMeltPreparation(quoteId: String, mintUrl: String?): MeltPreparationFees = cdkCall {
+        val wallet = walletFor(mintUrl ?: database?.getMeltQuote(quoteId)?.mintUrl?.url ?: firstWallet().mintUrl().url)
+        previewMeltPreparation(
+            quoteId = quoteId,
+            prepare = { wallet.prepareMelt(quoteId) },
+            fees = { it.preparationFees() },
+            operationId = { it.operationId() },
+            release = { withContext(NonCancellable) { it.cancel() } },
+            reservationOwner = { checkNotNull(database).getMeltQuote(quoteId)?.usedByOperation },
+            recoverReservation = { recoverFailedPreparation(wallet, it) },
+        )
+    }
+
+    override suspend fun meltTokens(
+        quoteId: String,
+        mintUrl: String?,
+        reviewedFees: MeltPreparationFees?,
+    ): MeltConfirmation = cdkCall {
         val quote = database?.getMeltQuote(quoteId)
         val wallet = walletFor(mintUrl ?: quote?.mintUrl?.url ?: firstWallet().mintUrl().url)
         val prepared = try { wallet.prepareMelt(quoteId) } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            val stored = try { checkNotNull(database).getMeltQuote(quoteId) }
-                catch (_: Exception) { throw MeltPaymentRecoveryException(quoteId, null, unresolved = true) }
-            val operation = stored?.usedByOperation ?: throw failure
-            recoverFailedPreparation(wallet, operation)
+            val operation = recoverInterruptedMeltPreparation(
+                quoteId = quoteId,
+                reservationOwner = { checkNotNull(database).getMeltQuote(quoteId)?.usedByOperation },
+                recoverReservation = { recoverFailedPreparation(wallet, it) },
+            ) ?: throw failure
             return@cdkCall resolveMeltFailure(wallet, quoteId, operation)
         }
         val swapFee = prepared.swapFee().value.toLong()
         val preparationFee = prepared.totalFee().value.toLong()
+        // The proofs on hand can cost more than when the user reviewed the
+        // payment (new keyset fees, different proofs): ask again, spend nothing.
+        reviewedFeeChange(reviewedFees, prepared.preparationFees())?.let { change ->
+            try {
+                withContext(NonCancellable) { prepared.cancel() }
+            } catch (_: Exception) {
+                // The reservation outlived a failed cancel, so the quote is not
+                // reusable until recovery has released it.
+                return@cdkCall resolveMeltFailure(wallet, quoteId, prepared.operationId(), swapFee, preparationFee)
+            }
+            throw change
+        }
         try {
             // `respond-async` lets the mint accept the payment and pay out in the
             // background (NUT-05) instead of holding the request open — the usual
@@ -734,10 +770,11 @@ class CdkWalletGatewayImpl internal constructor(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            val stored = try { checkNotNull(database).getMeltQuote(quoteId) }
-                catch (_: Exception) { throw MeltPaymentRecoveryException(quoteId, null, unresolved = true) }
-            val operation = stored?.usedByOperation ?: throw failure
-            recoverFailedPreparation(wallet, operation)
+            val operation = recoverInterruptedMeltPreparation(
+                quoteId = quoteId,
+                reservationOwner = { checkNotNull(database).getMeltQuote(quoteId)?.usedByOperation },
+                recoverReservation = { recoverFailedPreparation(wallet, it) },
+            ) ?: throw failure
             return@cdkCall resolveMeltFailure(wallet, quoteId, operation)
         }
         val inputFee = prepared.inputFeeWithoutSwap().value.toLong()
@@ -877,6 +914,11 @@ class CdkWalletGatewayImpl internal constructor(
         val report = walletFor(candidate.mintUrl, unit).recoverIncompleteSagas()
         SagaRecoveryReport(report.recovered.toLong(), report.compensated.toLong(), report.skipped.toLong(), report.failed.toLong())
     }
+
+    private fun org.cashudevkit.PreparedMelt.preparationFees() = MeltPreparationFees(
+        input = inputFee().value.toLong(),
+        swap = swapFee().value.toLong(),
+    )
 
     private suspend fun recoverFailedPreparation(wallet: CdkWallet, operation: String) {
         abandonedOwners = abandonedOwners + operation

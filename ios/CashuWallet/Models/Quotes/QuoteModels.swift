@@ -309,15 +309,38 @@ struct MeltQuoteInfo: Identifiable, Equatable {
     /// On-chain melts: every fee option the mint offered, one per
     /// confirmation target (NUT-05 on-chain `fee_options`).
     var onchainFeeOptions: [OnchainMeltFeeOption] = []
+    /// The input and swap fees this wallet's proofs add to the melt, learned
+    /// when the quote was reviewed; nil when the melt wasn't prepared for review.
+    var preparationFees: MeltPreparationFees? = nil
     
     var totalAmount: UInt64 {
         let total = amount.addingReportingOverflow(feeReserve)
         return total.overflow ? UInt64.max : total.partialValue
     }
+
+    /// The most the melt can cost on top of `amount`: the fee reserve plus
+    /// any reviewed preparation fees.
+    var maximumFee: UInt64 {
+        let fee = feeReserve.addingReportingOverflow(preparationFees?.total ?? 0)
+        return fee.overflow ? UInt64.max : fee.partialValue
+    }
     
     var isExpired: Bool {
         guard let expiry = expiry, expiry > 0 else { return false }
         return Date().timeIntervalSince1970 > Double(expiry)
+    }
+}
+
+/// The fees a prepared melt charges on top of its quote: the mint's input fee
+/// on the proofs it spends, and the fee of a swap that makes exact change first.
+/// Android `MeltPreparationFees` parity.
+struct MeltPreparationFees: Equatable, Hashable, Sendable {
+    let input: UInt64
+    let swap: UInt64
+
+    var total: UInt64 {
+        let total = input.addingReportingOverflow(swap)
+        return total.overflow ? UInt64.max : total.partialValue
     }
 }
 

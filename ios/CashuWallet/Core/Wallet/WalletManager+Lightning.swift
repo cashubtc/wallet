@@ -167,6 +167,19 @@ extension WalletManager {
         }
     }
 
+    /// The input and swap fees melting `quoteId` would charge on top of its fee
+    /// reserve, learned by preparing the melt and releasing it again; nothing
+    /// is sent. Pass them back as `.reviewed` so the melt pays only what was reviewed.
+    func reviewMeltPreparation(quoteId: String, mintUrl: String? = nil) async throws -> MeltPreparationFees {
+        try await operationCoordinator.perform(
+            kind: .melt,
+            resourceID: quoteId,
+            protectsBackgroundExecution: true
+        ) {
+            try await self.lightningService.reviewMeltPreparation(quoteId: quoteId, mintUrl: mintUrl)
+        }
+    }
+
     func subscribeToMintQuote(
         quoteId: String,
         paymentMethod: PaymentMethodKind

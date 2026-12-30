@@ -318,7 +318,11 @@ class FakeWalletGateway(
 
     override suspend fun listMeltQuotes(): List<MeltQuoteInfo> = meltQuotes.values.toList()
 
-    override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltConfirmation {
+    override suspend fun meltTokens(
+        quoteId: String,
+        mintUrl: String?,
+        reviewedFees: com.cashu.me.Models.MeltPreparationFees?,
+    ): MeltConfirmation {
         beforeMeltPayment()
         failIfRequested()
         val quote = checkNotNull(meltQuotes[quoteId]) { "Unknown fake melt quote $quoteId" }

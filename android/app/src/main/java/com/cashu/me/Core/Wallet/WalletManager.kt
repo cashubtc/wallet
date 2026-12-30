@@ -1116,10 +1116,22 @@ class WalletManager(
     ): MeltQuoteInfo =
         withLoadingResult { gateway.createOnchainMeltQuote(request, amountSats, preferredMintURL, feeTier) }
 
-    suspend fun meltTokens(quoteId: String, mintUrl: String? = null): MeltPaymentResult =
+    /**
+     * The input and swap fees melting [quoteId] would charge on top of its fee
+     * reserve, learned by preparing the melt and releasing it again; nothing
+     * is sent. Pass them back to [meltTokens] so it pays only what was reviewed.
+     */
+    suspend fun reviewMeltPreparation(quoteId: String, mintUrl: String?): com.cashu.me.Models.MeltPreparationFees =
+        withLoadingResult { gateway.reviewMeltPreparation(quoteId, mintUrl) }
+
+    suspend fun meltTokens(
+        quoteId: String,
+        mintUrl: String? = null,
+        reviewedFees: com.cashu.me.Models.MeltPreparationFees? = null,
+    ): MeltPaymentResult =
         withLoadingResult {
             val confirmation = try {
-                gateway.meltTokens(quoteId, mintUrl)
+                gateway.meltTokens(quoteId, mintUrl, reviewedFees)
             } catch (failure: com.cashu.me.Core.CDK.MeltPaymentRecoveryException) {
                 refreshBalance()
                 loadTransactions(includeRemoteObservations = false)

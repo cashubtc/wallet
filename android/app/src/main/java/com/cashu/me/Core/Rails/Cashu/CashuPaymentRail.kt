@@ -25,7 +25,9 @@ import com.cashu.me.Core.Wallet.userFacingWalletMessage
 import com.cashu.me.Core.WalletManager
 import com.cashu.me.Core.WalletState
 import com.cashu.me.Core.selectMintForMeltPayment
+import com.cashu.me.Core.CDK.MeltInputFeeChangedException
 import com.cashu.me.Models.MeltPaymentResult
+import com.cashu.me.Models.MeltPreparationFees
 import com.cashu.me.Models.MeltQuoteInfo
 import com.cashu.me.Models.MeltSettlement
 import com.cashu.me.Models.MintInfo
@@ -50,8 +52,18 @@ interface CashuMeltOperations {
         onchainFeeTier: FeeTier? = null,
     ): MeltQuoteInfo
 
-    /** Throws as the wallet does (pending-melt recovery included); an async melt returns `settlement = Pending`. */
-    suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltPaymentResult
+    /**
+     * Prepares [quote]'s melt and releases it again, to learn the input and
+     * swap fees it adds on top of the fee reserve. Nothing is sent.
+     */
+    suspend fun reviewMeltPreparation(quote: MeltQuoteInfo): MeltPreparationFees
+
+    /**
+     * Throws as the wallet does (pending-melt recovery included); an async melt
+     * returns `settlement = Pending`. With [reviewedFees], a preparation that
+     * would charge other fees throws [MeltInputFeeChangedException] and spends nothing.
+     */
+    suspend fun meltTokens(quoteId: String, mintUrl: String?, reviewedFees: MeltPreparationFees? = null): MeltPaymentResult
 }
 
 /** The ecash rail's quote options: the mint the user picked, and a quote "Max" already fetched. */
@@ -210,19 +222,51 @@ class CashuPaymentRail(
                 RailQuoteResult.Failed(message, base.copy(error = message))
             }
         }
-        val detail = base.copy(meltQuote = meltQuote)
         val total = meltQuote.totalAmount
-        if (total > detail.mintBalance) {
-            return RailQuoteResult.Unaffordable(availableSat = detail.mintBalance, neededSat = total, detail = detail)
+        if (total > base.mintBalance) {
+            return RailQuoteResult.Unaffordable(
+                availableSat = base.mintBalance,
+                neededSat = total,
+                detail = base.copy(meltQuote = meltQuote),
+            )
+        }
+        // An on-chain melt is prepared once for review, so the fee shown
+        // includes the input and swap fees of the proofs it will spend, and
+        // paying can check that they haven't changed.
+        val reviewed = if (method == PaymentMethodKind.Onchain) {
+            try {
+                meltQuote.copy(preparationFees = operations.reviewMeltPreparation(meltQuote))
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Throwable) {
+                val message = failure.userFacingWalletMessage
+                val detail = base.copy(meltQuote = meltQuote, error = message)
+                return if (failure.isInsufficientBalance) {
+                    RailQuoteResult.Unaffordable(
+                        availableSat = base.mintBalance,
+                        neededSat = total,
+                        detail = detail.copy(errorInsufficient = true),
+                    )
+                } else {
+                    RailQuoteResult.Failed(message, detail)
+                }
+            }
+        } else {
+            meltQuote
+        }
+        val detail = base.copy(meltQuote = reviewed)
+        val maximumTotal = reviewed.amount + reviewed.maximumFee
+        if (maximumTotal > detail.mintBalance) {
+            return RailQuoteResult.Unaffordable(availableSat = detail.mintBalance, neededSat = maximumTotal, detail = detail)
         }
         return RailQuoteResult.Quoted(
             RailQuote(
                 railId = id,
                 privacy = privacy,
-                amountSat = meltQuote.amount,
-                feeSat = meltQuote.feeReserve,
+                amountSat = reviewed.amount,
+                feeSat = reviewed.maximumFee,
                 feeIsUpperBound = true,
-                totalSat = total,
+                totalSat = maximumTotal,
                 detail = detail,
             ),
         )
@@ -238,21 +282,27 @@ class CashuPaymentRail(
         }
         // Mints keep melt quotes briefly (often a minute). A quote that ran out
         // while the user read the review is priced again at the same mint and
-        // speed, and paid only if it costs no more than what was reviewed.
+        // speed (and prepared again when the review was), and paid only if it
+        // costs no more than what was reviewed.
         val payable = if (needsFreshMeltQuote(meltQuote)) {
             val fresh = try {
-                operations.createMeltQuote(
+                val quote = operations.createMeltQuote(
                     request = detail.request,
                     amountSats = meltQuote.amount,
                     preferredMintURL = detail.mintUrl,
                     onchainFeeTier = detail.selectedTier.takeIf { meltQuote.paymentMethod == PaymentMethodKind.Onchain },
                 )
+                if (meltQuote.preparationFees == null) {
+                    quote
+                } else {
+                    quote.copy(preparationFees = operations.reviewMeltPreparation(quote))
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (failure: Throwable) {
                 null
             }
-            if (fresh == null || fresh.amount != meltQuote.amount || fresh.feeReserve > meltQuote.feeReserve) {
+            if (fresh == null || fresh.amount != meltQuote.amount || fresh.maximumFee > meltQuote.maximumFee) {
                 return RailPaymentResult.Failed(id, MeltPriceChanged(), requiresFreshQuote = true)
             }
             fresh
@@ -260,7 +310,7 @@ class CashuPaymentRail(
             meltQuote
         }
         return try {
-            val result = operations.meltTokens(payable.id, detail.mintUrl)
+            val result = operations.meltTokens(payable.id, detail.mintUrl, payable.preparationFees)
             if (result.settlement == MeltSettlement.Pending) {
                 RailPaymentResult.Pending(
                     railId = id,
@@ -279,6 +329,9 @@ class CashuPaymentRail(
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
+        } catch (_: MeltInputFeeChangedException) {
+            // Nothing was sent: the review asks for the payment again at the new fee.
+            RailPaymentResult.Failed(id, MeltFeeChanged(), requiresFreshQuote = true)
         } catch (failure: Throwable) {
             RailPaymentResult.Failed(id, failure)
         }
@@ -423,8 +476,11 @@ fun WalletManager.cashuMeltOperations(): CashuMeltOperations {
             wallet.createOnchainMeltQuote(request, amountSats, preferredMintURL, onchainFeeTier)
         }
 
-        override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltPaymentResult =
-            wallet.meltTokens(quoteId, mintUrl)
+        override suspend fun reviewMeltPreparation(quote: MeltQuoteInfo): MeltPreparationFees =
+            wallet.reviewMeltPreparation(quote.id, quote.mintUrl)
+
+        override suspend fun meltTokens(quoteId: String, mintUrl: String?, reviewedFees: MeltPreparationFees?): MeltPaymentResult =
+            wallet.meltTokens(quoteId, mintUrl, reviewedFees)
     }
 }
 
@@ -433,6 +489,12 @@ const val MELT_PRICE_CHANGED_MESSAGE = "The mint's fee changed. Check it and sen
 
 /** A reviewed melt quote expired and couldn't be replaced at the same price; nothing was paid. */
 class MeltPriceChanged : Exception(MELT_PRICE_CHANGED_MESSAGE)
+
+/** Shown when the proofs a reviewed melt spends would now cost other input or swap fees. */
+const val MELT_FEE_CHANGED_MESSAGE = "The fee changed. Review the payment again."
+
+/** A reviewed melt's preparation would charge other fees than the review showed; nothing was paid. */
+class MeltFeeChanged : Exception(MELT_FEE_CHANGED_MESSAGE)
 
 /**
  * A melt quote that has expired, or will within a few seconds (the time a melt

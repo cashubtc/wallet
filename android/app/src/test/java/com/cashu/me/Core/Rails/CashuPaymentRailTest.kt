@@ -7,7 +7,12 @@ import com.cashu.me.Core.Rails.Cashu.CashuMeltPayment
 import com.cashu.me.Core.Rails.Cashu.CashuPaymentRail
 import com.cashu.me.Core.Rails.Cashu.CashuQuoteOptions
 import com.cashu.me.Core.WalletState
+import com.cashu.me.Core.CDK.MeltInputFeeChangedException
+import com.cashu.me.Core.Rails.Cashu.MELT_FEE_CHANGED_MESSAGE
+import com.cashu.me.Core.Rails.Cashu.MeltFeeChanged
+import com.cashu.me.Core.Rails.Cashu.MeltPriceChanged
 import com.cashu.me.Models.MeltPaymentResult
+import com.cashu.me.Models.MeltPreparationFees
 import com.cashu.me.Models.MeltQuoteInfo
 import com.cashu.me.Models.MeltQuoteState
 import com.cashu.me.Models.MeltSettlement
@@ -48,9 +53,14 @@ class CashuPaymentRailTest {
         var quoteFailure: Throwable? = null,
         var settlement: MeltSettlement = MeltSettlement.Settled,
         var meltFailure: Throwable? = null,
+        var preparationFees: MeltPreparationFees = MeltPreparationFees(input = 0, swap = 0),
+        var reviewFailure: Throwable? = null,
+        var expiry: Long? = null,
     ) : CashuMeltOperations {
         val quoted = mutableListOf<Triple<String, Long?, String?>>()
         val melted = mutableListOf<Pair<String, String?>>()
+        val reviewed = mutableListOf<String>()
+        val paidWithFees = mutableListOf<MeltPreparationFees?>()
 
         val tiers = mutableListOf<FeeTier?>()
 
@@ -70,12 +80,19 @@ class CashuPaymentRailTest {
                 feeReserve = feeReserve,
                 paymentMethod = PaymentMethodKind.Onchain,
                 state = MeltQuoteState.Unpaid,
-                expiryEpochSeconds = null,
+                expiryEpochSeconds = expiry,
             )
         }
 
-        override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltPaymentResult {
+        override suspend fun reviewMeltPreparation(quote: MeltQuoteInfo): MeltPreparationFees {
+            reviewed += quote.id
+            reviewFailure?.let { throw it }
+            return preparationFees
+        }
+
+        override suspend fun meltTokens(quoteId: String, mintUrl: String?, reviewedFees: MeltPreparationFees?): MeltPaymentResult {
             melted += quoteId to mintUrl
+            paidWithFees += reviewedFees
             meltFailure?.let { throw it }
             return MeltPaymentResult(preimage = null, amount = 10_000, feePaid = 300, mintUrl = mintUrl.orEmpty(), settlement = settlement)
         }
@@ -197,6 +214,97 @@ class CashuPaymentRailTest {
             RailQuoteRequest(PaymentDestination.LightningInvoice("lnbc1", 1_000), null, options = CashuQuoteOptions(feeTier = FeeTier.Fast)),
         )
         assertEquals(null, melt.tiers.last())
+        scope.cancel()
+    }
+
+    @Test
+    fun `an on-chain review includes the preparation fees and paying holds the melt to them`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob())
+        val fees = MeltPreparationFees(input = 3, swap = 2)
+        val melt = FakeMelt(preparationFees = fees)
+        val rail = rail(melt, scope, big)
+        val quote = (rail.quote(request(10_000)) as RailQuoteResult.Quoted).quote
+        assertEquals(listOf("q1"), melt.reviewed)
+        assertEquals(505L, quote.feeSat)
+        assertTrue(quote.feeIsUpperBound)
+        assertEquals(10_505L, quote.totalSat)
+        assertEquals(fees, (quote.detail as CashuMeltDetail).meltQuote?.preparationFees)
+
+        rail.pay(quote) as RailPaymentResult.Settled
+        assertEquals(listOf<MeltPreparationFees?>(fees), melt.paidWithFees)
+        scope.cancel()
+    }
+
+    @Test
+    fun `a fee that changed after review is sent back to the review, nothing paid`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob())
+        val melt = FakeMelt(preparationFees = MeltPreparationFees(input = 1, swap = 0))
+        val rail = rail(melt, scope, big)
+        val quote = (rail.quote(request(10_000)) as RailQuoteResult.Quoted).quote
+        melt.meltFailure = MeltInputFeeChangedException(expected = 1, actual = 2)
+        val failed = rail.pay(quote) as RailPaymentResult.Failed
+        assertTrue(failed.error is MeltFeeChanged)
+        assertTrue(failed.requiresFreshQuote)
+        assertEquals(
+            MELT_FEE_CHANGED_MESSAGE,
+            com.cashu.me.Core.Wallet.WalletErrorMessages.classify(failed.error).text,
+        )
+        assertEquals("The fee changed. Review the payment again.", MELT_FEE_CHANGED_MESSAGE)
+        scope.cancel()
+    }
+
+    @Test
+    fun `preparation fees the balance can't cover, or a refusal to prepare, are no quote`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob())
+        // 1_500 + 400 fits the small mint's 2_000, the preparation's 200 more doesn't.
+        val melt = FakeMelt(feeReserve = 400, preparationFees = MeltPreparationFees(input = 150, swap = 50))
+        val options = CashuQuoteOptions(selectedMintUrl = small.url)
+        val short = rail(melt, scope, big, small).quote(request(1_500, options)) as RailQuoteResult.Unaffordable
+        assertEquals(2_100L, short.neededSat)
+
+        melt.reviewFailure = IllegalStateException("Insufficient funds")
+        val refused = rail(melt, scope, big).quote(request(10_000)) as RailQuoteResult.Unaffordable
+        assertTrue((refused.detail as CashuMeltDetail).errorInsufficient)
+
+        melt.reviewFailure = IllegalStateException("mint offline")
+        val failed = rail(melt, scope, big).quote(request(10_000)) as RailQuoteResult.Failed
+        assertEquals(failed.message, (failed.detail as CashuMeltDetail).error)
+        scope.cancel()
+    }
+
+    @Test
+    fun `Lightning melts are not prepared for review`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob())
+        val melt = FakeMelt(preparationFees = MeltPreparationFees(input = 5, swap = 0))
+        val rail = rail(melt, scope, big)
+        val quote = (rail.quote(
+            RailQuoteRequest(PaymentDestination.LightningInvoice("lnbc1invoice", amountSat = 1_000), amountSat = null),
+        ) as RailQuoteResult.Quoted).quote
+        assertTrue(melt.reviewed.isEmpty())
+        assertEquals(500L, quote.feeSat)
+        rail.pay(quote)
+        assertEquals(listOf<MeltPreparationFees?>(null), melt.paidWithFees)
+        scope.cancel()
+    }
+
+    @Test
+    fun `an expired quote is prepared again and paid only at no higher preparation fee`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob())
+        val reviewedFees = MeltPreparationFees(input = 2, swap = 0)
+        val melt = FakeMelt(preparationFees = reviewedFees, expiry = 1)
+        val rail = rail(melt, scope, big)
+        val quote = (rail.quote(request(10_000)) as RailQuoteResult.Quoted).quote
+
+        melt.preparationFees = MeltPreparationFees(input = 3, swap = 0)
+        val dearer = rail.pay(quote) as RailPaymentResult.Failed
+        assertTrue(dearer.error is MeltPriceChanged)
+        assertTrue(dearer.requiresFreshQuote)
+        assertTrue(melt.melted.isEmpty())
+
+        melt.preparationFees = reviewedFees
+        rail.pay(quote) as RailPaymentResult.Settled
+        assertEquals(listOf<MeltPreparationFees?>(reviewedFees), melt.paidWithFees)
+        assertEquals(listOf("q1", "q2", "q3"), melt.reviewed)
         scope.cancel()
     }
 
