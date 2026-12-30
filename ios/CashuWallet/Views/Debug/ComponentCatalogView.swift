@@ -21,7 +21,7 @@ struct ComponentCatalogView: View {
     /// Which page to render. Split in two so each fits one screenshot without
     /// scrolling, and so each pairs with its Android counterpart.
     enum Page {
-        case matrix, variants, activity, history, onchainStatus, transfer, awaitingMint, paymentFailed
+        case matrix, variants, activity, history, onchainStatus, transfer, awaitingMint, paymentFailed, payReview
         case sendRecovery(SendRecoveryCatalog.Variant)
         case statusHost(StatusHostCatalog.Host, StatusHostCatalog.Face)
         case receiveEcash(CatalogData), receiveEcashRetry, transferAmount, historyRows(CatalogData), tabs(MainTabView.Tab), tabsWorst
@@ -47,6 +47,7 @@ struct ComponentCatalogView: View {
             case "transfer": self = .transfer
             case "awaiting-mint": self = .awaitingMint
             case "payment-failed": self = .paymentFailed
+            case "pay-review": self = .payReview
             case "send-recovery": self = .sendRecovery(.pending)
             case "send-recovery-multiple": self = .sendRecovery(.multiple)
             case "send-recovery-no-token": self = .sendRecovery(.noToken)
@@ -142,6 +143,7 @@ struct ComponentCatalogView: View {
                 AwaitingMintCatalog()
             case .paymentFailed:
                 AwaitingMintCatalog(error: .compensated(operationID: "catalog-operation"))
+            case .payReview: PayReviewCatalog()
             case .sendRecovery(let variant):
                 SendRecoveryCatalog(variant: variant)
             case .nearby(let variant):
@@ -317,6 +319,35 @@ private struct MintTransferCatalog: View {
                 MintTransferView.catalogAmount = typedAmount
                 showsTransfer = true
             }
+    }
+}
+
+/// The review of a payment, laid out like Send's: the button that changes the
+/// mint is in the hero, and Pay is below the scaffold, which has no footer.
+struct PayReviewCatalog: View {
+    @State private var usesSecondMint = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PayFlowScaffold {
+                AmountEntryMintSelector(
+                    direction: .source,
+                    mint: MintInfo(
+                        url: "https://mint.example",
+                        name: usesSecondMint ? "Harbor Mint" : "Alpine Mint",
+                        isActive: true,
+                        balance: 2_100
+                    ),
+                    onChooseMint: { usesSecondMint.toggle() }
+                )
+            } details: {
+                DetailRowGroup { Text(verbatim: "Network fee") }
+            } footer: {
+                EmptyView()
+            }
+            Button(action: {}) { Text(verbatim: "Pay") }
+                .flatSheetSecondaryButton()
+        }
     }
 }
 
