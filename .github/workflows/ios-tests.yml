@@ -17,6 +17,11 @@ on:
         type: choice
         default: pr
         options: [pr, full]
+      runner:
+        description: Where the tests run
+        type: choice
+        default: github-hosted
+        options: [github-hosted, self-hosted]
 
 concurrency:
   group: ios-tests-${{ github.ref }}
@@ -37,7 +42,18 @@ jobs:
     # cap, fewer runner acquisitions dramatically reduce runner-acquisition
     # timeouts while keeping wall-clock time around 35 minutes.
     name: iOS tests (${{ matrix.group }})
-    runs-on: macos-26
+    #
+    # Self-hosted runs are opt-in: choose it when starting a run by hand, or set
+    # the repository variable IOS_TESTS_SELF_HOSTED to 'true' for pushes and
+    # pull requests from branches of this repository. Pull requests from forks
+    # and the nightly run always use GitHub's runners.
+    runs-on: >-
+      ${{ (inputs.runner == 'self-hosted' ||
+      (vars.IOS_TESTS_SELF_HOSTED == 'true' &&
+      (github.event_name == 'push' ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository))))
+      && 'wallet-ios' || 'macos-26' }}
     timeout-minutes: 55
     strategy:
       fail-fast: false
@@ -52,7 +68,9 @@ jobs:
       SHARDS: ${{ matrix.shards }}
     steps:
     - uses: actions/checkout@v4
+    # The self-hosted image comes with its own Xcode already selected.
     - uses: maxim-lobanov/setup-xcode@v1
+      if: runner.environment == 'github-hosted'
       with:
         xcode-version: '26.5'
     - uses: actions/setup-python@v5
@@ -62,14 +80,14 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ${{ runner.temp }}/SourcePackages
-        key: ios-test-packages-macos-26-arm64-xcode-26.5-${{ hashFiles('ios/CashuWallet.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+        key: ios-test-packages-${{ runner.environment == 'self-hosted' && 'self-hosted' || 'macos-26-arm64-xcode-26.5' }}-${{ hashFiles('ios/CashuWallet.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
     - name: Restore local mint runtimes
       uses: actions/cache@v4
       with:
         path: |
           CI/.nutshell-venv
           CI/.cdk-bin
-        key: ios-test-mints-v2-macos-26-arm64-python-3.11-${{ hashFiles('CI/setup-nutshell.sh', 'CI/nutshell-overrides.txt', 'CI/setup-cdk.sh') }}
+        key: ios-test-mints-v2-${{ runner.environment == 'self-hosted' && 'self-hosted' || 'macos-26-arm64' }}-python-3.11-${{ hashFiles('CI/setup-nutshell.sh', 'CI/nutshell-overrides.txt', 'CI/setup-cdk.sh') }}
     - name: Boot simulator
       run: |
         set -euo pipefail
@@ -78,8 +96,8 @@ jobs:
             jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name == "iPhone 17" and .isAvailable == true)] | last | .udid // empty'
         )"
         if [ -z "$SIMULATOR_UDID" ]; then
-          echo "iPhone 17 simulator is not available"
-          exit 1
+          # Uses the newest installed iOS runtime, and fails if there is none.
+          SIMULATOR_UDID="$(xcrun simctl create "iPhone 17" "iPhone 17")"
         fi
         echo "SIMULATOR_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
         xcrun simctl boot "$SIMULATOR_UDID"
