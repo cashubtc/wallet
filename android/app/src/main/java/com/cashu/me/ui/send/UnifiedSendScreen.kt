@@ -877,10 +877,12 @@ private fun ConfirmFace(
 ) {
     val isMelt = rail is LockedRail.Melt
     // Sat requests read like every other amount (the wallet's formatter and
-    // bitcoin-symbol setting); only another unit keeps the request's own label.
+    // bitcoin-symbol setting); another unit reads as an amount of that currency.
     val cashuAmountLabel = (rail as? LockedRail.Creq)?.decoded?.summary
         ?.takeUnless { it.isSatUnit }
-        ?.let(PaymentRequestDecoder::amountLabel)
+        ?.let { summary ->
+            summary.amount?.let { formatter.mintUnitText(it, summary.unit ?: "sat", display.useBitcoinSymbol) }
+        }
     val amountUnit = (rail as? LockedRail.Creq)?.decoded?.summary?.unit ?: "sat"
     val creqDescription = (rail as? LockedRail.Creq)?.decoded?.summary?.description
     val total = quote?.totalAmount ?: amountSats

@@ -308,9 +308,6 @@ object PaymentRequestDecoder {
         return if (trimmed.length > 16) "${trimmed.take(8)}…${trimmed.takeLast(6)}" else trimmed
     }
 
-    fun amountLabel(summary: CashuPaymentRequestSummary): String? =
-        summary.amount?.let { "$it ${summary.unit ?: "sat"}" }
-
     private fun bitcoinPaymentURI(raw: String): BitcoinPaymentURI? {
         val body = when {
             raw.startsWith("bitcoin://", ignoreCase = true) -> raw.drop("bitcoin://".length)
