@@ -1054,18 +1054,12 @@ struct UnifiedSendView: View {
 
     /// The amount in the request's own unit, never read out as sats.
     private func creqForeignAmount(_ creq: CashuPaymentRequestSummary) -> some View {
-        VStack(spacing: 6) {
-            if let amount = creq.amount {
-                Text(AmountFormatter.grouped(amount))
+        Group {
+            if let amount = creq.amount, let unit = creq.unit {
+                Text(AmountFormatter.mintUnitText(amount, unit: unit, useBitcoinSymbol: settings.useBitcoinSymbol))
                     .cashuAmount(.amountHero, value: Double(amount))
             }
-            if let unit = creq.unit {
-                Text(unit)
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-            }
         }
-        .accessibilityElement(children: .combine)
     }
 
     private func extractMintHost(_ url: String) -> String { URL(string: url)?.host ?? url }
