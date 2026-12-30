@@ -84,6 +84,49 @@ enum OnchainBitcoinReview {
     }
 }
 
+extension OnchainBitcoinReview {
+    /// The rows from the registry's on-chain rail, so a Send screen never
+    /// names the rail itself (§7).
+    @MainActor
+    static func rows(candidate: RouteCandidate?, context: RailReviewContext, rails: PaymentRailRegistry) -> BitcoinReviewRows {
+        rows(candidate: candidate, context: context, rail: rails.onchain)
+    }
+}
+
+/// Savings' own choices one tap under the Speed sheet: a custom fee rate and
+/// coin control. Send's review opens them without naming the rail.
+struct OnchainReviewOptionSheet: View {
+    enum Option {
+        case customFee
+        case coins
+    }
+
+    let option: Option
+    let context: RailReviewContext
+
+    @EnvironmentObject private var rails: PaymentRailRegistry
+
+    var body: some View {
+        switch option {
+        case .customFee:
+            OnchainCustomFeeSheet(
+                estimates: rails.onchain.feeEstimates,
+                initial: {
+                    if case .custom(let rate) = context.options.fee { return rate }
+                    return rails.onchain.feeEstimates?.normal
+                }()
+            ) { rate in
+                context.updateOptions { $0.fee = .custom(satPerVb: rate) }
+            }
+        case .coins:
+            OnchainCoinPickerSheet(rail: rails.onchain, initialSelection: context.options.coins) { selection in
+                guard selection != context.options.coins else { return }
+                context.updateOptions { $0.coins = selection }
+            }
+        }
+    }
+}
+
 // MARK: - Custom fee
 
 struct OnchainCustomFeeSheet: View {

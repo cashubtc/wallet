@@ -552,7 +552,7 @@ struct BitcoinReviewRows: Equatable {
         let kind = candidate.map(RailReviewKind.init) ?? RailReviewKind(railID: pendingRailID ?? .cashu)
         switch kind {
         case .ecash: return EcashBitcoinReview.rows(candidate: candidate, context: context)
-        case .onchain: return OnchainBitcoinReview.rows(candidate: candidate, context: context, rail: rails.onchain)
+        case .onchain: return OnchainBitcoinReview.rows(candidate: candidate, context: context, rails: rails)
         }
     }
 }
@@ -769,27 +769,14 @@ private struct RailReviewSheet: View {
     /// A link in the Speed sheet opens the next sheet in its place.
     let open: (RailReviewAction) -> Void
 
-    @EnvironmentObject private var rails: PaymentRailRegistry
-
     var body: some View {
         switch action {
         case .speed:
             speedSheet
         case .customFee:
-            OnchainCustomFeeSheet(
-                estimates: rails.onchain.feeEstimates,
-                initial: {
-                    if case .custom(let rate) = context.options.fee { return rate }
-                    return rails.onchain.feeEstimates?.normal
-                }()
-            ) { rate in
-                context.updateOptions { $0.fee = .custom(satPerVb: rate) }
-            }
+            OnchainReviewOptionSheet(option: .customFee, context: context)
         case .chooseCoins:
-            OnchainCoinPickerSheet(rail: rails.onchain, initialSelection: context.options.coins) { selection in
-                guard selection != context.options.coins else { return }
-                context.updateOptions { $0.coins = selection }
-            }
+            OnchainReviewOptionSheet(option: .coins, context: context)
         case .chooseMint:
             EmptyView()
         }
