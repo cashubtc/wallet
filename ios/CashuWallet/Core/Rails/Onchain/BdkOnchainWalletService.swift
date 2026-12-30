@@ -25,7 +25,6 @@ actor BdkOnchainWalletService: OnchainWalletService {
         case change
     }
 
-    fileprivate static let stopGap: UInt64 = 20
     fileprivate static let lookahead: UInt32 = 25
     fileprivate static let parallelRequests: UInt64 = 4
     fileprivate static let electrumBatchSize: UInt64 = 10
@@ -197,7 +196,7 @@ actor BdkOnchainWalletService: OnchainWalletService {
         return Self.snapshot(of: wallet, network: network)
     }
 
-    func sync(fullScan: Bool) async throws -> OnchainSyncOutcome {
+    func sync(fullScan: Bool, stopGap: UInt32) async throws -> OnchainSyncOutcome {
         let (wallet, _, _) = try requireWallet()
         let server = try requireServer()
         let requestGeneration = generation
@@ -208,7 +207,7 @@ actor BdkOnchainWalletService: OnchainWalletService {
             if fullScan {
                 let request = try wallet.startFullScan().build()
                 update = try await Self.runBlocking {
-                    try ChainClient.make(server).fullScan(request)
+                    try ChainClient.make(server).fullScan(request, stopGap: UInt64(stopGap))
                 }
             } else {
                 let request = try wallet.startSyncWithRevealedSpks().build()
@@ -982,12 +981,12 @@ private enum ChainClient: Sendable {
         }
     }
 
-    func fullScan(_ request: FullScanRequest) throws -> Update {
+    func fullScan(_ request: FullScanRequest, stopGap: UInt64) throws -> Update {
         switch self {
         case .esplora(let client):
-            return try client.fullScan(request: request, stopGap: Service.stopGap, parallelRequests: Service.parallelRequests)
+            return try client.fullScan(request: request, stopGap: stopGap, parallelRequests: Service.parallelRequests)
         case .electrum(let client):
-            return try client.fullScan(request: request, stopGap: Service.stopGap, batchSize: Service.electrumBatchSize, fetchPrevTxouts: true)
+            return try client.fullScan(request: request, stopGap: stopGap, batchSize: Service.electrumBatchSize, fetchPrevTxouts: true)
         }
     }
 

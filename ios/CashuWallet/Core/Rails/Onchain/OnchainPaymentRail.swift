@@ -122,7 +122,7 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
         await openWallet(network: network)
     }
 
-    private func openWallet(network: OnchainNetwork) async {
+    private func openWallet(network: OnchainNetwork, stopGap: UInt32 = OnchainStopGap.standard) async {
         let provider = mnemonicProvider
         do {
             let mnemonic = try await Task.detached(priority: .userInitiated) { try provider() }.value
@@ -154,7 +154,7 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
             syncError = Self.message(for: error)
             return
         }
-        await syncNow()
+        await syncNow(stopGap: stopGap)
     }
 
     private func closeWallet() async {
@@ -202,8 +202,8 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
     // MARK: - Sync
 
     /// Syncs now, or joins a sync already running. A network's first sync
-    /// is a full scan.
-    func syncNow(forceFullScan: Bool = false) async {
+    /// is a full scan, up to `stopGap` unused addresses.
+    func syncNow(forceFullScan: Bool = false, stopGap: UInt32 = OnchainStopGap.standard) async {
         if let syncTask {
             await syncTask.value
             if !forceFullScan { return }
@@ -211,14 +211,14 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
         guard isLoaded, let network else { return }
         let fullScan = forceFullScan || !settings.fullScanCompletedNetworks.contains(network)
         let task = Task { [weak self] () -> Void in
-            await self?.performSync(fullScan: fullScan, network: network)
+            await self?.performSync(fullScan: fullScan, stopGap: stopGap, network: network)
         }
         syncTask = task
         await task.value
         if syncTask == task { syncTask = nil }
     }
 
-    private func performSync(fullScan: Bool, network: OnchainNetwork) async {
+    private func performSync(fullScan: Bool, stopGap: UInt32, network: OnchainNetwork) async {
         isSyncing = true
         isFullScanning = fullScan
         defer {
@@ -234,7 +234,7 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
             return
         }
         do {
-            let outcome = try await service.sync(fullScan: fullScan)
+            let outcome = try await service.sync(fullScan: fullScan, stopGap: stopGap)
             guard decision?.network == network, isLoaded else { return }
             if fullScan { settings.setFullScanCompleted(true, network: network) }
             publish(outcome.snapshot, network: network)
@@ -710,8 +710,9 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
         await syncNow()
     }
 
-    /// Drops this network's database and scans the chain again.
-    func rescan() async throws {
+    /// Drops this network's database and scans the chain again, up to
+    /// `stopGap` unused addresses (`OnchainStopGap.deep` for a deep rescan).
+    func rescan(stopGap: UInt32 = OnchainStopGap.standard) async throws {
         guard let network else { throw OnchainWalletError.notLoaded }
         await activationTask?.value
         // Never wipe SQLite while an unresolved signed transaction lives only in it.
@@ -728,7 +729,7 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
             await closeWallet()
             try await service.deleteDatabase(network: network)
             settings.setFullScanCompleted(false, network: network)
-            await openWallet(network: network)
+            await openWallet(network: network, stopGap: stopGap)
         }
     }
 

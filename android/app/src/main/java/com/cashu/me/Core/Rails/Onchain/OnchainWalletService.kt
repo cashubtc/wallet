@@ -3,6 +3,16 @@ package com.cashu.me.Core.Rails.Onchain
 import java.io.File
 
 /**
+ * How far a full scan looks past the last used address on each keychain
+ * before it stops: the standard gap, or a deep rescan's wider one for
+ * wallets that skipped many addresses.
+ */
+object OnchainStopGap {
+    const val Standard = 20
+    const val Deep = 100
+}
+
+/**
  * The BDK-agnostic on-chain wallet (docs/product/onchain-wallet.md §4). The
  * on-chain rail and the Bitcoin settings screens see only this; the only
  * implementation that talks to BDK is [BdkOnchainWalletService].
@@ -21,8 +31,11 @@ interface OnchainWalletService {
      */
     suspend fun open(): Boolean
 
-    /** Full scan (stop gap 20) when [fullScan], otherwise a sync of revealed scripts. */
-    suspend fun sync(fullScan: Boolean): OnchainSyncReport
+    /**
+     * Full scan up to [stopGap] unused addresses when [fullScan], otherwise a
+     * sync of revealed scripts.
+     */
+    suspend fun sync(fullScan: Boolean, stopGap: Int = OnchainStopGap.Standard): OnchainSyncReport
 
     suspend fun balance(): OnchainBalance
 
@@ -83,8 +96,8 @@ interface OnchainWalletService {
     /** Watch-only descriptors: no private key material. */
     suspend fun publicDescriptors(): OnchainPublicDescriptors
 
-    /** Drops this network's database and scans the chain from scratch. */
-    suspend fun rescan(): OnchainSyncReport
+    /** Drops this network's database and scans the chain from scratch, up to [stopGap]. */
+    suspend fun rescan(stopGap: Int = OnchainStopGap.Standard): OnchainSyncReport
 
     /** Releases the wallet, its database connection and any server connection. */
     suspend fun close()

@@ -286,9 +286,10 @@ protocol OnchainWalletService: AnyObject, Sendable {
     func unload() async
     /// Local state only; no network.
     func snapshot() async throws -> OnchainWalletSnapshot
-    /// Full scan (first load, restore, rescan) or incremental sync of revealed
-    /// scripts. Applies the update, persists, and reports what changed.
-    func sync(fullScan: Bool) async throws -> OnchainSyncOutcome
+    /// Full scan (first load, restore, rescan) up to `stopGap` unused
+    /// addresses, or incremental sync of revealed scripts. Applies the
+    /// update, persists, and reports what changed.
+    func sync(fullScan: Bool, stopGap: UInt32) async throws -> OnchainSyncOutcome
     /// The lowest unused receive address (revealed and persisted).
     func nextReceiveAddress() async throws -> String
     func isValidAddress(_ address: String, network: OnchainNetwork) async -> Bool
@@ -322,7 +323,19 @@ protocol OnchainWalletService: AnyObject, Sendable {
     func deleteAllDatabases() async throws
 }
 
+/// How far a full scan looks past the last used address on each keychain
+/// before it stops: the standard gap, or a deep rescan's wider one for
+/// wallets that skipped many addresses.
+enum OnchainStopGap {
+    static let standard: UInt32 = 20
+    static let deep: UInt32 = 100
+}
+
 extension OnchainWalletService {
+    func sync(fullScan: Bool) async throws -> OnchainSyncOutcome {
+        try await sync(fullScan: fullScan, stopGap: OnchainStopGap.standard)
+    }
+
     func speedUp(txid: String, feeRateSatPerVb: UInt64) async throws -> String {
         try await speedUp(txid: txid, feeRateSatPerVb: feeRateSatPerVb, maxFeeSat: nil)
     }

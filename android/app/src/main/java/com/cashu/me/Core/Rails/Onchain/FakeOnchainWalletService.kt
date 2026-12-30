@@ -23,6 +23,8 @@ class FakeOnchainWalletService(
     var failSync: OnchainWalletException? = null,
 ) : OnchainWalletService {
     val syncCalls = mutableListOf<Boolean>()
+    /** The stop gap of each full scan, rescans included. */
+    val fullScanStopGaps = mutableListOf<Int>()
     val sentDrafts = mutableListOf<OnchainSendDraft>()
     val frozen = mutableSetOf<String>()
     var closed = false
@@ -36,10 +38,11 @@ class FakeOnchainWalletService(
         return neverSynced
     }
 
-    override suspend fun sync(fullScan: Boolean): OnchainSyncReport {
+    override suspend fun sync(fullScan: Boolean, stopGap: Int): OnchainSyncReport {
         if (closed) throw OnchainWalletException.Closed()
         failSync?.let { throw it }
         syncCalls += fullScan
+        if (fullScan) fullScanStopGaps += stopGap
         neverSynced = false
         val events = pendingEvents
         pendingEvents = emptyList()
@@ -210,7 +213,7 @@ class FakeOnchainWalletService(
         change = "wpkh([00000000/84'/1'/0']tpubFAKE/1/*)#fakechk1",
     )
 
-    override suspend fun rescan(): OnchainSyncReport = sync(fullScan = true)
+    override suspend fun rescan(stopGap: Int): OnchainSyncReport = sync(fullScan = true, stopGap = stopGap)
 
     override suspend fun close() {
         closed = true

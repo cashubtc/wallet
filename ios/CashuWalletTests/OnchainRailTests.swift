@@ -990,6 +990,22 @@ final class OnchainPaymentRailTests: XCTestCase {
         XCTAssertTrue(rail.isLoaded)
     }
 
+    func testRescanUsesTheStandardStopGapAndDeepRescanTheWiderOne() async throws {
+        let service = FakeOnchainWalletService()
+        let rail = makeRail(service)
+        rail.apply(.init(network: .signet, reason: .mint))
+        await rail.waitForActivation()
+
+        try await rail.rescan()
+        try await rail.rescan(stopGap: OnchainStopGap.deep)
+
+        let gaps = await service.fullScanStopGaps
+        XCTAssertEqual(gaps, [OnchainStopGap.standard, OnchainStopGap.standard, OnchainStopGap.deep])
+        XCTAssertEqual(OnchainStopGap.standard, 20)
+        XCTAssertEqual(OnchainStopGap.deep, 100)
+        XCTAssertTrue(rail.isLoaded)
+    }
+
     func testRescanRefusesAndSyncDefersWhilePendingBroadcastUnresolved() async throws {
         let service = FakeOnchainWalletService(
             snapshot: OnchainWalletSnapshot(

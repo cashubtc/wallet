@@ -23,6 +23,8 @@ actor FakeOnchainWalletService: OnchainWalletService {
     private(set) var loadedNetwork: OnchainNetwork?
     private(set) var server: OnchainChainServer?
     private(set) var syncCalls: [Bool] = []
+    /// The stop gap of each full scan, rescans included.
+    private(set) var fullScanStopGaps: [UInt32] = []
     private(set) var sentDrafts: [OnchainSendDraft] = []
     private(set) var reviewedPreviews: [OnchainSendPreview] = []
     private(set) var confirmCalls: [String] = []
@@ -85,10 +87,11 @@ actor FakeOnchainWalletService: OnchainWalletService {
         return snapshotValue
     }
 
-    func sync(fullScan: Bool) async throws -> OnchainSyncOutcome {
+    func sync(fullScan: Bool, stopGap: UInt32) async throws -> OnchainSyncOutcome {
         try check()
         guard loadedNetwork != nil else { throw OnchainWalletError.notLoaded }
         syncCalls.append(fullScan)
+        if fullScan { fullScanStopGaps.append(stopGap) }
         let events = pendingEvents
         pendingEvents = []
         return OnchainSyncOutcome(events: events, wasFullScan: fullScan, snapshot: snapshotValue)

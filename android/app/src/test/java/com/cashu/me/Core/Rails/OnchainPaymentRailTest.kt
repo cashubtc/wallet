@@ -9,6 +9,7 @@ import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
 import com.cashu.me.Core.Rails.Onchain.OnchainQuoteDetail
 import com.cashu.me.Core.Rails.Onchain.OnchainQuoteOptions
 import com.cashu.me.Core.Rails.Onchain.OnchainRailActivation
+import com.cashu.me.Core.Rails.Onchain.OnchainStopGap
 import com.cashu.me.Core.Rails.Onchain.OnchainRailState
 import com.cashu.me.Core.Rails.Onchain.OnchainWalletEvent
 import com.cashu.me.Core.Rails.Onchain.OnchainWalletException
@@ -129,6 +130,22 @@ class OnchainPaymentRailTest {
         assertTrue(h.rail.canPay(PaymentDestination.BitcoinAddress("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx")))
         assertFalse(h.rail.canPay(PaymentDestination.BitcoinAddress("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu")))
         assertFalse(h.rail.canPay(PaymentDestination.LightningInvoice("lnbc1")))
+        h.scope.cancel()
+    }
+
+    @Test
+    fun `rescan scans with the standard stop gap, deep rescan with the wider one`() = runBlocking {
+        val h = harness(listOf(signetMint))
+        h.awaitReady()
+        assertEquals(listOf(OnchainStopGap.Standard), h.service.fullScanStopGaps)
+        h.rail.rescan()
+        h.rail.rescan(stopGap = OnchainStopGap.Deep)
+        assertEquals(
+            listOf(OnchainStopGap.Standard, OnchainStopGap.Standard, OnchainStopGap.Deep),
+            h.service.fullScanStopGaps,
+        )
+        assertEquals(20, OnchainStopGap.Standard)
+        assertEquals(100, OnchainStopGap.Deep)
         h.scope.cancel()
     }
 

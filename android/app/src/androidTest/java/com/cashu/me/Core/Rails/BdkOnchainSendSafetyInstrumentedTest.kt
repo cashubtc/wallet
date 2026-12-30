@@ -46,7 +46,7 @@ class BdkOnchainSendSafetyInstrumentedTest {
         var lookup: () -> Boolean = { false }
         val broadcasts = mutableListOf<ByteArray>()
 
-        override fun fullScan(request: FullScanRequest): Update = error("offline")
+        override fun fullScan(request: FullScanRequest, stopGap: Int): Update = error("offline")
         override fun sync(request: SyncRequest): Update = error("offline")
         override fun broadcast(transaction: Transaction) {
             broadcasts += transaction.serialize()

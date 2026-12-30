@@ -819,8 +819,11 @@ class OnchainPaymentRail(
     suspend fun testConnection(server: OnchainChainServer): Int =
         factory.testConnection(server, expectedNetwork = state.value.network)
 
-    /** Drops this network's chain data and scans again from the seed. */
-    suspend fun rescan() {
+    /**
+     * Drops this network's chain data and scans again from the seed, up to
+     * [stopGap] unused addresses ([OnchainStopGap.Deep] for a deep rescan).
+     */
+    suspend fun rescan(stopGap: Int = OnchainStopGap.Standard) {
         val target = requireServiceWithServer()
         syncMutex.withLock {
             // Never wipe the SQLite DB while an unresolved signed transaction
@@ -830,7 +833,7 @@ class OnchainPaymentRail(
             }
             mutableState.update { it.copy(phase = OnchainRailState.Phase.Scanning) }
             try {
-                val report = target.rescan()
+                val report = target.rescan(stopGap)
                 report.events.forEach { announced += it.txid }
                 publishSnapshot(target, phase = OnchainRailState.Phase.Ready, syncedAt = now())
             } catch (error: CancellationException) {

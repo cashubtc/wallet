@@ -131,11 +131,11 @@ class BdkOnchainWalletService internal constructor(
         }
     }
 
-    override suspend fun sync(fullScan: Boolean): OnchainSyncReport = io {
-        syncMutex.withLock { syncLocked(fullScan) }
+    override suspend fun sync(fullScan: Boolean, stopGap: Int): OnchainSyncReport = io {
+        syncMutex.withLock { syncLocked(fullScan, stopGap) }
     }
 
-    private suspend fun syncLocked(fullScan: Boolean): OnchainSyncReport {
+    private suspend fun syncLocked(fullScan: Boolean, stopGap: Int = OnchainStopGap.Standard): OnchainSyncReport {
         class Prepared(
             val owner: Session,
             val full: Boolean,
@@ -159,7 +159,7 @@ class BdkOnchainWalletService internal constructor(
         }
         val update: Update = try {
             withClient { chain ->
-                prepared.fullRequest?.let { chain.fullScan(it) } ?: chain.sync(checkNotNull(prepared.syncRequest))
+                prepared.fullRequest?.let { chain.fullScan(it, stopGap) } ?: chain.sync(checkNotNull(prepared.syncRequest))
             }
         } catch (error: CancellationException) {
             throw error
@@ -375,10 +375,10 @@ class BdkOnchainWalletService internal constructor(
         )
     }
 
-    override suspend fun rescan(): OnchainSyncReport = io {
+    override suspend fun rescan(stopGap: Int): OnchainSyncReport = io {
         syncMutex.withLock {
             walletMutex.withLock { rebuildDatabaseKeepingFrozen() }
-            syncLocked(fullScan = true)
+            syncLocked(fullScan = true, stopGap = stopGap)
         }
     }
 
@@ -1058,7 +1058,8 @@ class BdkOnchainWalletService internal constructor(
  * server that fails on cue.
  */
 abstract class BdkChainClient internal constructor() : AutoCloseable {
-    abstract fun fullScan(request: FullScanRequest): Update
+    /** Scans every keychain until [stopGap] unused addresses in a row. */
+    abstract fun fullScan(request: FullScanRequest, stopGap: Int): Update
     abstract fun sync(request: SyncRequest): Update
     abstract fun broadcast(transaction: Transaction)
 
@@ -1077,8 +1078,8 @@ abstract class BdkChainClient internal constructor() : AutoCloseable {
     private class Esplora(url: String) : BdkChainClient() {
         private val client = EsploraClient(url, null, RequestTimeoutSeconds.toULong())
 
-        override fun fullScan(request: FullScanRequest): Update =
-            client.fullScan(request, StopGap.toULong(), EsploraParallelRequests.toULong())
+        override fun fullScan(request: FullScanRequest, stopGap: Int): Update =
+            client.fullScan(request, stopGap.toULong(), EsploraParallelRequests.toULong())
 
         override fun sync(request: SyncRequest): Update =
             client.sync(request, EsploraParallelRequests.toULong())
@@ -1108,8 +1109,8 @@ abstract class BdkChainClient internal constructor() : AutoCloseable {
     private class Electrum(url: String) : BdkChainClient() {
         private val client = ElectrumClient(url, null, RequestTimeoutSeconds.toUByte(), null, true)
 
-        override fun fullScan(request: FullScanRequest): Update =
-            client.fullScan(request, StopGap.toULong(), ElectrumBatchSize.toULong(), true)
+        override fun fullScan(request: FullScanRequest, stopGap: Int): Update =
+            client.fullScan(request, stopGap.toULong(), ElectrumBatchSize.toULong(), true)
 
         override fun sync(request: SyncRequest): Update =
             client.sync(request, ElectrumBatchSize.toULong(), true)
@@ -1142,7 +1143,6 @@ abstract class BdkChainClient internal constructor() : AutoCloseable {
     }
 
     companion object {
-        private const val StopGap = 20
         private const val EsploraParallelRequests = 4
         private const val ElectrumBatchSize = 10
         private const val RequestTimeoutSeconds = 30
