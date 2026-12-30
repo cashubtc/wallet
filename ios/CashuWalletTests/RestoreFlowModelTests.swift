@@ -87,6 +87,31 @@ final class RestoreFlowModelTests: XCTestCase {
         XCTAssertEqual(model.seedEntry.phrase, phrase, "Back from the mints returns to the entered words")
     }
 
+    func testAnotherWalletsSeedIsNotInstalledBeforeTheUserAgrees() async {
+        let model = makeModel()
+        model.pasteSeed(phrase, using: wallet)
+        wallet.replacesWallet = true
+        var movedOn = false
+
+        await model.installUnlessReplacing(using: wallet) { movedOn = true }?.value
+        XCTAssertEqual(wallet.calls, [], "Nothing may be replaced before the user has agreed")
+        XCTAssertTrue(model.isConfirmingReplacement)
+        XCTAssertFalse(movedOn)
+
+        await model.install(using: wallet) { movedOn = true }?.value
+        XCTAssertEqual(wallet.calls, [.initialize(phrase)])
+        XCTAssertTrue(movedOn)
+    }
+
+    func testTheSameSeedIsInstalledWithoutAsking() async {
+        let model = makeModel()
+        model.pasteSeed(phrase, using: wallet)
+
+        await model.installUnlessReplacing(using: wallet) {}?.value
+        XCTAssertEqual(wallet.calls, [.initialize(phrase)])
+        XCTAssertFalse(model.isConfirmingReplacement)
+    }
+
     func testFailedInstallStaysOnTheSeedInTheHostsWords() async {
         for (wording, expected) in [
             (RestoreFlowWording.onboarding, "Couldn't restore the wallet. "),
@@ -432,6 +457,7 @@ final class FakeRestoreWallet: RestoreFlowWallet {
 
     private(set) var calls: [Call] = []
     var validate: (String) -> Bool = { _ in true }
+    var replacesWallet = false
     var initializeError: Error?
     var completeError: Error?
     var previews: [String: MintPreviewInfo] = [:]
@@ -441,6 +467,8 @@ final class FakeRestoreWallet: RestoreFlowWallet {
     private(set) var heldCompletion: CheckedContinuation<Void, Never>?
 
     func validateMnemonic(_ phrase: String) -> Bool { validate(phrase) }
+
+    func restoreReplacesWallet(mnemonic: String) throws -> Bool { replacesWallet }
 
     func initializeRestoredWallet(mnemonic: String) async throws {
         calls.append(.initialize(mnemonic))

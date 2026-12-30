@@ -6,6 +6,12 @@ enum WalletRestorePolicy {
     static func reusesExistingWallet(previousEntropy: Data?, restoredEntropy: Data) -> Bool {
         previousEntropy == restoredEntropy
     }
+
+    /// Whether installing the restored seed takes the place of another wallet,
+    /// so the user has to agree first.
+    static func replacesAnotherWallet(previousEntropy: Data?, restoredEntropy: Data) -> Bool {
+        previousEntropy != nil && !reusesExistingWallet(previousEntropy: previousEntropy, restoredEntropy: restoredEntropy)
+    }
 }
 
 private struct WalletLaunchRuntime: @unchecked Sendable {
@@ -294,6 +300,17 @@ extension WalletManager {
         try proveWalletCanInitialize(mnemonic: normalizedMnemonic)
         try await installCleanWallet(mnemonic: normalizedMnemonic, restoring: true)
         SentryService.breadcrumb("Wallet restored from seed", category: "wallet.lifecycle")
+    }
+
+    /// True when restoring this phrase would replace the wallet on this device;
+    /// false for the same seed or no wallet.
+    func restoreReplacesWallet(mnemonic: String) throws -> Bool {
+        WalletRestorePolicy.replacesAnotherWallet(
+            previousEntropy: try keychainService.loadMnemonic().map {
+                Data(try Cdk.mnemonicToEntropy(mnemonic: normalizeMnemonic($0)))
+            },
+            restoredEntropy: Data(try Cdk.mnemonicToEntropy(mnemonic: normalizeMnemonic(mnemonic)))
+        )
     }
 
     /// Restore wallet from mnemonic - Phase 2: Recover proofs from a mint via NUT-09
