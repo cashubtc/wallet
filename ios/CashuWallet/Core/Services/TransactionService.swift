@@ -242,6 +242,12 @@ class TransactionService {
                     retryStates: retryStates
                 )
                 allTransactions.append(contentsOf: pendingQuoteTransactions)
+                allTransactions = MintReceiptProjection.keepingClaimable(
+                    allTransactions,
+                    paidQuoteIDs: Set(pendingMintQuotes.filter {
+                        $0.amountPaid.value > $0.amountIssued.value
+                    }.map(\.id))
+                )
             } catch is CancellationError {
                 return
             } catch {

@@ -178,6 +178,8 @@ internal class WalletTransactionLoader(
             previousTransactions = previous,
             retryStates = retryStates,
         )
+        val paidQuoteIds = unissuedMintQuotes.filter { it.amountPaid > it.amountIssued }.map { it.id }.toSet()
+        val claimableRows = MintReceiptProjection.keepingClaimable(remoteWithStages, paidQuoteIds)
         val requests = walletStore.loadCashuRequests()
         val receiveTokenTransactions = pendingReceiveTokenTransactions(pendingReceiveTokens)
         // Row id spaces are disjoint by construction (saga-derived tx ids,
@@ -185,7 +187,7 @@ internal class WalletTransactionLoader(
         // rows are skipped once CDK owns a transaction for the quote.
         // ID dedupe removes repeated reads. BOLT11 attempts additionally project
         // to one receipt without modifying CDK records.
-        val merged = (remoteWithStages + pendingQuoteTransactions + retainedQuotes + receiveTokenTransactions)
+        val merged = (claimableRows + pendingQuoteTransactions + retainedQuotes + receiveTokenTransactions)
             .map { it.restoringDescription(requests) }
             .distinctBy { it.id }
             .let(MintReceiptProjection::project)

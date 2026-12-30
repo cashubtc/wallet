@@ -35,6 +35,24 @@ class MintReceiptProjectionTest {
         }
     }
 
+    @Test fun aFailedClaimStaysPendingWhileTheMintHoldsThePayment() {
+        val attempts = listOf(
+            attempt("first", TransactionStatus.Failed, 10),
+            attempt("last", TransactionStatus.Failed, 20),
+        )
+        assertEquals(
+            listOf(attempts.last().copy(status = TransactionStatus.Pending)),
+            MintReceiptProjection.project(MintReceiptProjection.keepingClaimable(attempts, setOf("quote"))),
+        )
+        val completed = attempt("completed", TransactionStatus.Completed, 30)
+        val outgoing = attempts.first().copy(type = TransactionType.Outgoing)
+        assertEquals(attempts, MintReceiptProjection.keepingClaimable(attempts, setOf("another")))
+        assertEquals(
+            listOf(completed, outgoing),
+            MintReceiptProjection.keepingClaimable(listOf(completed, outgoing), setOf("quote")),
+        )
+    }
+
     @Test fun distinctPaymentsAndUncertainRecordsRemainSeparate() {
         val first = attempt("first", TransactionStatus.Failed, 1)
         val second = attempt("second", TransactionStatus.Completed, 2)
