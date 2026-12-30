@@ -984,7 +984,7 @@ class RestoreProgressState internal constructor(
             totalRecovered > 0L -> "Here's what we restored."
             // Zero back is the outcome the user fears most. Name the one cause
             // they can still act on instead of leaving them to guess.
-            else -> "No funds on these mints. If you used others, go back and add them."
+            else -> "No funds on these mints. If you used others, continue and restore them in Settings."
         }
 
     internal suspend fun restoreMint(url: String) {

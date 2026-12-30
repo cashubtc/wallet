@@ -12,7 +12,7 @@ enum SeedEntryCopy {
     static let complete = "All 12 words verified."
     static let rejected = "Not a seed word. Check the spelling."
     static let checksumTitle = "That's not a valid seed phrase."
-    static let checksumBody = "One of the words is probably mistyped. Tap any word below to fix it."
+    static let checksumBody = "One of the words is probably mistyped. Tap any word to fix it."
     static let pasteLink = "Paste seed phrase"
     static let pasteUnusable = "Nothing in the clipboard looked like a seed phrase."
 
