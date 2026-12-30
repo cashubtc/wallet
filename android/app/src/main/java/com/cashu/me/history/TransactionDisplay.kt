@@ -29,6 +29,9 @@ object TransactionDisplay {
     // read identically. [mints] names a transfer's destination; a mint the
     // wallet no longer holds is named by its host (iOS `displayTitle(mints:)`).
     fun title(transaction: WalletTransaction, mints: List<MintInfo> = emptyList()): String = when {
+        // A move between Savings and Spending is one row for its two legs.
+        transaction.savingsMove != null ->
+            if (transaction.status == TransactionStatus.Failed) "Move failed" else transaction.savingsMove.direction.doneTitle
         // Savings reads like the mint's on-chain deposits and withdrawals:
         // one wallet, one vocabulary. Which source moved it shows only in the
         // detail's From / To row ("Spending · <mint>" or "Savings").
@@ -80,12 +83,13 @@ object TransactionDisplay {
     fun rowSubtitle(transaction: WalletTransaction, relativeTime: String): String = when {
         transaction.isPendingOnchainDeposit -> transaction.statusNote ?: "Pending"
         // A Savings payment says "Pending" until its first confirmation, then the date.
-        transaction.onchainRail != null -> transaction.statusNote ?: relativeTime
+        transaction.onchainRail != null || transaction.savingsMove != null -> transaction.statusNote ?: relativeTime
         else -> relativeTime
     }
 
     // Explicit, monochrome lifecycle text in the shared receipt inspector.
     fun statusText(transaction: WalletTransaction): String = when {
+        transaction.savingsMove != null -> savingsMoveStatusText(transaction.savingsMove, transaction.status)
         transaction.onchainRail != null -> onchainStatusText(transaction.onchainRail.confirmations)
         // Says which leg is outstanding while the transfer is in flight.
         transaction.transfer != null ->
@@ -180,7 +184,8 @@ object TransactionDisplay {
         useBitcoinSymbol: Boolean = false,
         mintName: (String) -> String = ::mintHost,
     ): List<TransactionDetailField> =
-        bitcoinSendDetailFields(transaction, showsPrivacy, useBitcoinSymbol, mintName)
+        savingsMoveDetailFields(transaction, useBitcoinSymbol, mintName)
+            ?: bitcoinSendDetailFields(transaction, showsPrivacy, useBitcoinSymbol, mintName)
             ?: bitcoinReceiveDetailFields(transaction, showsPrivacy, mintName) ?: buildList {
             add(TransactionDetailField("Status", statusText(transaction)))
             add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
@@ -339,6 +344,67 @@ object TransactionDisplay {
                         copyMessage = "Copied transaction ID",
                     ),
                 )
+            }
+        }
+    }
+
+    /**
+     * A move's receipt (onchain-wallet.md §10, iOS `SavingsMoveReceiptRows`):
+     * Amount, From, To, Network fee and Mint fee (each only above zero),
+     * Status, Date, Transaction ID. Null for anything that isn't a move.
+     */
+    private fun savingsMoveDetailFields(
+        transaction: WalletTransaction,
+        useBitcoinSymbol: Boolean,
+        mintName: (String) -> String,
+    ): List<TransactionDetailField>? {
+        val details = transaction.savingsMove ?: return null
+        val spending = spendingSource(details.mintUrl?.let(mintName) ?: "your mint")
+        val toSpending = details.direction == com.cashu.me.model.SavingsMoveDirection.ToSpending
+        return buildList {
+            add(TransactionDetailField("Amount", formatNativeAmount(transaction.amount, "sat", useBitcoinSymbol), monospaced = true))
+            add(TransactionDetailField("From", if (toSpending) SavingsSource else spending))
+            add(TransactionDetailField("To", if (toSpending) spending else SavingsSource))
+            if (details.networkFee > 0) {
+                add(TransactionDetailField("Network fee", formatNativeAmount(details.networkFee, "sat", useBitcoinSymbol), monospaced = true))
+            }
+            if (details.mintFee > 0) {
+                add(TransactionDetailField("Mint fee", formatNativeAmount(details.mintFee, "sat", useBitcoinSymbol), monospaced = true))
+            }
+            add(TransactionDetailField("Status", savingsMoveStatusText(details, transaction.status)))
+            add(TransactionDetailField("Date", formatDetailDate(transaction.dateEpochMillis)))
+            details.txid?.let { txid ->
+                add(
+                    TransactionDetailField(
+                        label = "Transaction ID",
+                        value = middleTruncated(txid),
+                        copyValue = txid,
+                        monospaced = true,
+                        copyMessage = "Copied transaction ID",
+                    ),
+                )
+            }
+        }
+    }
+
+    /** "Pending, 1 of 3 confirmations", "Completed, 4 confirmations" (iOS `SavingsMoveReceiptRows.statusText`). */
+    fun savingsMoveStatusText(details: com.cashu.me.model.SavingsMoveDetails, status: TransactionStatus): String {
+        val confirmations = details.confirmations
+        val counted = if (confirmations == 1) "1 confirmation" else "${AmountFormatter().grouped(confirmations.toLong())} confirmations"
+        return when (status) {
+            TransactionStatus.Failed, TransactionStatus.Expired -> "Failed"
+            TransactionStatus.Completed -> if (details.isTransactionKnown) "Completed, $counted" else "Completed"
+            TransactionStatus.Pending -> when {
+                !details.isTransactionKnown ->
+                    if (details.direction == com.cashu.me.model.SavingsMoveDirection.ToSavings) {
+                        "Pending, the mint is paying it out"
+                    } else {
+                        "Pending"
+                    }
+                else -> {
+                    val required = details.requiredConfirmations ?: com.cashu.me.model.OnchainRailDetails.SettledConfirmations
+                    "Pending, $confirmations of $required confirmations"
+                }
             }
         }
     }

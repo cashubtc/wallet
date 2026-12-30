@@ -183,6 +183,25 @@ fun TransactionReceiptPage(
         }
     }
 
+    // A move between Savings and Spending: while the money is on its way,
+    // keep its status current (Savings' sync, and the mint's deposit quote
+    // for a move to Spending).
+    val pendingMove = current.savingsMove?.takeIf { current.status == TransactionStatus.Pending }
+    LaunchedEffect(pendingMove?.direction, pendingMove?.quoteId, lifecycleOwner) {
+        val move = pendingMove ?: return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                runCatching { rails?.onchain?.refresh() }.onFailure { if (it is CancellationException) throw it }
+                val quoteId = move.quoteId
+                if (move.direction == com.cashu.me.model.SavingsMoveDirection.ToSpending && quoteId != null) {
+                    runCatching { walletManager.refreshPendingMintQuote(quoteId, confirmationOwner = null) }
+                        .onFailure { if (it is CancellationException) throw it }
+                }
+                kotlinx.coroutines.delay(SavingsMoveWatchMillis)
+            }
+        }
+    }
+
     val showsQr = TransactionDisplay.showsQr(current)
     val qrContent = TransactionDisplay.qrContent(current)
     val copyableContent = TransactionDisplay.copyableContent(current)
@@ -342,7 +361,7 @@ fun TransactionReceiptPage(
                     // description reader does. An on-chain rail payment has
                     // no mint records behind it; its identifiers are all in
                     // the rows above.
-                    if (current.onchainRail == null) {
+                    if (current.onchainRail == null && current.savingsMove == null) {
                         DisclosureRow(
                             label = "Details",
                             onClick = { onOpenDetails(current) },
@@ -595,8 +614,13 @@ private fun HeroAmount(
     }
 }
 
+/** How often a pending move's receipt checks on it. */
+private const val SavingsMoveWatchMillis = 30_000L
+
 internal fun WalletTransaction.explorerUrl(): String? {
     if (kind != TransactionKind.Onchain) return null
+    // A move names the Savings transaction, on Savings' network.
+    savingsMove?.let { return it.explorerUrl }
     // The on-chain rail's network decides its explorer, not a mint.
     onchainRail?.let { return it.explorerUrl }
     return preimage?.let {

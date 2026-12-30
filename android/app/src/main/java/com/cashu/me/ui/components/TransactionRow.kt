@@ -86,7 +86,8 @@ fun TransactionRow(
 ) {
     val tx = model.transaction
     val incoming = tx.type == TransactionType.Incoming
-    val isTransfer = tx.transfer != null
+    // A transfer between the user's own mints, or a move between Savings and Spending.
+    val isTransfer = tx.isOwnTransfer
     val unsettled = tx.isUnsettled
     val amountColor = when {
         unsettled || tx.status == TransactionStatus.Failed -> MaterialTheme.colorScheme.onSurfaceVariant
