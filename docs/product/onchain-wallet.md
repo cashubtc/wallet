@@ -74,13 +74,23 @@ network (or overriding the network) can't hide a balance. Once that balance is
 spent, the mint's network takes over. With on-chain funds and no mint at all,
 Send still opens and pays on-chain.
 
-**Automatic availability.** The on-chain rail becomes available, with no setup
-screen, as soon as any added mint advertises the NUT-04/05 `onchain` method
-(`supportedMintMethods.contains(.onchain)` / Android equivalent). Once activated
-for a network it stays available while the BDK wallet holds any balance or
-history, even if the mint is removed: funds are never hidden. Without an
-on-chain mint the app is exactly today's Cashu-only wallet: no route row, no
-Savings settings section, no BDK sync, no network requests to a chain server.
+**Availability: on by default (2026-12-30).** Savings is on from the first
+launch, with no setup screen and no on-chain mint needed: its BDK wallet opens
+on the default network (Bitcoin mainnet in release; debug builds keep their
+configurable default) and syncs with the default chain server. A held mint
+advertising the NUT-04/05 `onchain` method (`supportedMintMethods.contains(.onchain)`
+/ Android equivalent) puts Savings on that mint's network once it is read
+(below). The only way off is the "Savings" switch in Settings → Savings
+(`savingsEnabled`: never touched = on, `true` = on, `false` = off). Off, the
+app is the Cashu-only wallet: no route row, no BDK sync, no network requests to
+a chain server; the Settings row stays, so the switch can be turned back on.
+Funds are never hidden: while Savings holds a balance it stays on whatever the
+switch says, and the switch is not shown. A restored wallet full-scans Savings
+once on its first load. Deterministic UI tests start with Savings off (Android
+`UiRuntimePolicy.DeterministicTest`, iOS debug UI-test and unit-test hosts) so
+they never reach a real chain server; a test opts in by turning the switch on,
+forcing a network (`-onchainDebugForceNetwork`), or with
+`UITEST_SAVINGS_DEFAULT_ON=1` on iOS.
 
 **Network.** Read from the mint itself, not guessed from its hostname: the
 address of an on-chain mint quote (an existing unpaid one is reused, as Receive
@@ -88,9 +98,10 @@ already does) tells the network by its prefix, `bc1`/`1`/`3` → bitcoin,
 `bcrt1` → regtest, `tb1`/`m`/`n`/`2` → a test network. A test prefix can't
 tell signet from testnet, so only there the host decides: "testnet" in the
 host → testnet, otherwise signet (mutinynet). The result is checked with BDK's
-address validation and cached per mint URL; until it is known the rail stays
-off for that mint (no guessing). A user override lives in Settings → Savings →
-Advanced. A quote created only to learn the network is marked as a probe and
+address validation and cached per mint URL; until it is known that mint does
+not set the network (no guessing), and Savings stays on the default network.
+Debug builds have a developer override in Settings → Savings → Developer →
+Network; release builds have none. A quote created only to learn the network is marked as a probe and
 never appears in History or as a pending payment until Receive shows its
 address. The detected network is also what the mint calls receive. Each network gets its own BDK database file. Vectors:
 `CI/fixtures/payment-routing-vectors.json` → `network`.
@@ -107,8 +118,7 @@ address. The detected network is also what the mint calls receive. Each network 
 Users can switch to their own Esplora or Electrum server in Settings → Savings →
 Server. It must be encrypted (`https://` Esplora, `ssl://` Electrum): cleartext
 `http://` / `tcp://` is accepted only on regtest and in debug builds, on both
-platforms, since the server learns every address of the wallet. The settings footer says: "Your Bitcoin addresses and balance are visible
-to this server. Use your own for full privacy."
+platforms, since the server learns every address of the wallet.
 
 **Same seed.** The BDK wallet uses the existing BIP39 phrase. Descriptors:
 BIP84 native segwit, `wpkh(<xprv>/84'/<coin>'/0'/0/*)` external and `.../1/*`
@@ -229,7 +239,7 @@ Rules:
 | Spendable coins | Confirmed coins and the wallet's own unconfirmed change. Unconfirmed coins paid by others (`untrustedPending`) never fund a payment, Send max included (`unspendable`), and coin control shows them disabled ("Unconfirmed") |
 | Validate address | `Address(address:network:)` + `isValidForNetwork` |
 | Export watch-only | `publicDescriptor(.external/.internal)` (copy/share) |
-| Rescan | drop the database for that network, then full scan. Frozen coins are also kept outside the database (wallet-scoped settings) and frozen again in the rebuilt one |
+| Rescan | drop the database for that network, then full scan with stop gap 20 ("Rescan") or 100 ("Deep rescan", for wallets that skipped many addresses): `sync(fullScan:stopGap:)` / `rescan(stopGap)`, `OnchainStopGap.standard`/`.deep`. Frozen coins are also kept outside the database (wallet-scoped settings) and frozen again in the rebuilt one |
 
 Not in this version (noted follow-ups): compact block filters (Kyoto / `CbfBuilder`)
 as a private sync mode, moving funds between rails behind the scenes, taproot
@@ -276,26 +286,46 @@ next unused address (BIP21 with amount if one was entered). Copy
 and Share act on whatever is shown. Incoming payments to the own address show as
 pending rows and then confirm.
 
-**Settings → Savings** (only while Savings is available; the row's supporting
-text is "Your own Bitcoin: server, coins, backup"):
-- Enable savings toggle (off by default until turned on or an on-chain mint
-  is added; defaults to Bitcoin mainnet and stays locked on while holding funds)
-- Savings balance (+ Incoming when pending)
-- Defaults: "Pay from" and "Receive to", each a settings row like the others
-  (icon, title, the current source on the right) that opens a native picker
-  with Spending and Savings: iOS a `Menu` holding a `Picker`; Android a
-  `NavRow` opening a `CashuModalBottomSheet`. Footer: "Spending pays through your mint. Savings uses your own
-  Bitcoin; its payments are public on the Bitcoin network. You can change it on
-  each payment."
-- Status: "Syncing…", "Synced 2 min ago", or the last error
-- Wallet: Server (Esplora/Electrum URL, "Test connection") and Coins (UTXO list
-  with freeze/unfreeze), with the server privacy footer
-- Backup: Export public descriptor (copy / share) and Rescan wallet
-- Debug builds only (Developer): Network picker (defaulting to Bitcoin mainnet,
-  configurable via Gradle `-PonchainNetwork=signet` or Xcode launch/env
-  `-onchainDefaultNetwork signet` / `-onchainDebugForceNetwork signet`) so
-  developers can test on Signet (mutinynet) without exposing network selection
-  to release users.
+**Settings → Savings** (2026-12-30). Under Settings → Payments, a plain row
+like its neighbours: icon, "Savings", chevron; always listed. The screen,
+titled "Savings", is the same on both platforms and has no section footers and
+no explanatory sentences; every row says what it is:
+1. First group, no header: the "Savings" switch, as on the system's own
+   Bluetooth and Wi-Fi pages. It shows only when it can be changed: hidden
+   while Savings holds funds (instead of a disabled switch with an
+   explanation) and in DEBUG launches that force a network. When on, under
+   it: "Balance" (follows the ₿/sat setting), "Incoming" only when above
+   zero, and "Last updated" ("Just now", "2 min ago", "3 hr ago", "Updating…",
+   "Not yet"). A failed sync reads "Couldn't update" and the row retries on
+   tap; pull to refresh also updates.
+2. (Reserved: the "Move" group, "Move to Spending" / "Move to Savings", goes
+   right here. The screens keep an empty slot for it.)
+3. "Defaults": "Pay from" and "Receive to", each a settings row (icon, title,
+   the current source on the right) opening a native picker with Spending and
+   Savings: iOS a `Menu` holding a `Picker`; Android a `NavRow` opening a
+   `CashuModalBottomSheet`.
+4. "Wallet": "Server" (its host on the right) and "Coins".
+5. "Backup": "Public descriptor" and "Rescan".
+
+Sub-screens:
+- **Server:** the server in use, an address field, "Save", "Test connection"
+  ("Connected · block 850,000" or a short error), and "Use default" once a
+  server of your own is saved. Validation errors are short inline errors
+  ("That server address isn't valid.").
+- **Coins:** one row per coin (amount; confirmations and address) with a lock
+  toggle, "Freeze" / "Frozen" (iOS a button-style `Toggle`, Android a
+  `FilterChip`; accessibility label "Freeze coin of N sats"). Empty: "No coins
+  yet".
+- **Public descriptor:** "Receive" and "Change" blocks, Copy and Share.
+- **Rescan:** the shared confirmation sheet, "Rescan wallet?" / "Checks the
+  blockchain again for this wallet's payments.", with "Rescan" (stop gap 20),
+  "Deep rescan" (stop gap 100) and Cancel.
+- **Debug builds only (Developer):** one Network picker row (Automatic uses
+  the configured default, Bitcoin mainnet unless overridden via Gradle
+  `-PonchainNetwork=signet` or Xcode launch/env `-onchainDefaultNetwork signet`
+  / `-onchainDebugForceNetwork signet`), no footer, so developers can test on
+  Signet (mutinynet) without exposing network selection to release users.
+  Release builds show nothing developer-ish.
 
 ## 6. Testing
 
@@ -486,6 +516,12 @@ sat", after the balance it comes out of).
 pending value at final height ("Checking…" for Arrives), a failure shows in
 the note line, never as a different screen.
 
+**Savings itself is quiet too (2026-12-30).** Savings is on by default (§1),
+so nobody has to find a switch to receive Bitcoin to their own address. Its
+settings (§5) are rows and values, no footers: a status is a short value
+("2 min ago", "Couldn't update"), and a control that can't change is hidden
+rather than shown disabled with an explanation.
+
 ## Android implementation notes (2026-12-10)
 
 - Server addresses must be encrypted (`https://` Esplora, `ssl://` Electrum);
@@ -495,5 +531,5 @@ the note line, never as a different screen.
   address; the BIP21-with-amount path exists in the rail (`Bip21.build`) but no
   Android screen enters an amount for it yet.
 - A BIP21 amount on Send fills the amount keypad and stays editable.
-- Debug builds always list Settings → Savings, so the "Use on-chain without an
-  on-chain mint" toggle can be reached before the rail exists.
+- Settings → Savings is always listed (§5), so the Savings switch can be
+  turned back on after it was turned off.

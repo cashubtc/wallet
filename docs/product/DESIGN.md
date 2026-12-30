@@ -1818,18 +1818,26 @@ Bitcoin). User-facing text never says "private", "non-private", "rail" or
 
 ### Settings → Savings
 
-*Added 2026-12-10 as Settings → Bitcoin; renamed 2026-12-11.* A "Savings" row
-under Payments with the supporting line "Your own Bitcoin: server, coins,
-backup", present only while Savings is available (a Cashu-only wallet never
-sees it), opening a page in the Settings canvas style (`SettingsSectionGroup`
-+ footers):
+*Added 2026-12-10 as Settings → Bitcoin; renamed 2026-12-11; simplified
+2026-12-30.* A plain "Savings" row under Payments (`bitcoinsign.circle`,
+title, chevron, no supporting line), always listed, opening a page in the
+Settings canvas style (`SettingsSectionGroup`, no `SettingsSectionFooter`
+anywhere). Savings is on by default (onchain-wallet.md §1). No explanatory
+sentences: every row says what it is. Why: the old screen read like a debug
+panel; a status is a value, and a control that can't change is hidden, not
+disabled with an explanation.
 
-- **First section (no header; the screen is titled Savings):** "Enable savings" toggle (always reachable under Settings →
-  Payments; off by default until toggled on or an on-chain mint is added, and
-  locked on while holding Bitcoin), plus Savings balance, Incoming (only when
-  something is), and sync status in words ("Scanning the chain…", "Synced 2
-  min ago"). Defaults to Bitcoin mainnet when enabled without an on-chain
-  mint.
+- **First section (no header; the screen is titled Savings):** a "Savings"
+  `Toggle` row like the system's Bluetooth and Wi-Fi pages, shown only when it
+  can change (hidden while Savings holds Bitcoin and in DEBUG force-network
+  launches). When on: "Balance" (`creditcard`, follows the ₿/sat setting),
+  "Incoming" (`clock`, only when above zero) and "Last updated"
+  (`arrow.triangle.2.circlepath`; "Just now", "2 min ago", "Updating…",
+  refreshed by a 30 s `TimelineView`). After a failed sync it reads "Couldn't
+  update" with a trailing `arrow.clockwise` and the row retries on tap; pull
+  to refresh also updates.
+- **Move (slot):** an empty `moveSection` right after the first section, for
+  "Move to Spending" / "Move to Savings".
 - **Defaults:** "Pay from" (`arrow.up.right`) and "Receive to"
   (`arrow.down.left`), each a row like the screen's others: icon, title, the
   current source on the right with `chevron.up.chevron.down`. The row is the
@@ -1837,23 +1845,20 @@ sees it), opening a page in the Settings canvas style (`SettingsSectionGroup`
   `.menu` `Picker`: outside a `List` it drops its label and shows only the
   value, centred. Every pick-one-value row on the Savings screens uses the
   same row (`SettingsMenuPickerRow`). Not `.inline` either: outside a `List`
-  it falls back to a wheel. Footer: "Spending pays through your mint. Savings
-  uses your own Bitcoin; its payments are public on the Bitcoin network. You
-  can change it on each payment."
-- **Wallet:** Server (its host on the right) and Coins, one section so no
-  header repeats its only row. Server opens an Esplora or Electrum URL,
-  "Test connection", "Use the default server". Footer, under the section and
-  on the Server page: "Your Bitcoin addresses and balance are visible to this
-  server. Use your own for full privacy." Why: the default server learns the
-  wallet's addresses; saying so where the server is chosen is the honest
-  place. Coins is a native list, one switch per coin to freeze it.
-- **Backup:** "Export public descriptor" with Copy and Share, and "Rescan
-  wallet" behind the shared confirmation sheet.
-- **Debug builds only (Developer):** Network picker (`SettingsMenuPickerRow`,
-  Automatic uses the configured default — Bitcoin mainnet unless overridden via
-  `-onchainDefaultNetwork` / `ONCHAIN_DEFAULT_NETWORK` / `-PonchainNetwork` —
-  or the on-chain mint's network) so developers can switch to Signet
-  (mutinynet) without exposing network selection to release users.
+  it falls back to a wheel.
+- **Wallet:** Server (its host on the right) and Coins. Server: the server in
+  use, an address field, Save, "Test connection", "Use default"; validation
+  errors stay short inline notices. Coins is a native list; each coin has a
+  trailing button-style `Toggle` with a lock ("Freeze" / "Frozen"), its
+  accessibility label "Freeze coin of N sats". Empty: "No coins yet".
+- **Backup:** "Public descriptor" ("Receive" and "Change" blocks, Copy and
+  Share) and "Rescan" behind the shared confirmation sheet, which carries a
+  second action here: "Rescan" (stop gap 20), "Deep rescan" (stop gap 100),
+  Cancel, stacked.
+- **Debug builds only (Developer):** one Network picker row
+  (`SettingsMenuPickerRow`, Automatic uses the configured default, Bitcoin
+  mainnet unless overridden via `-onchainDefaultNetwork` /
+  `ONCHAIN_DEFAULT_NETWORK` / `-PonchainNetwork`), no footer.
 
 ### Notifications
 

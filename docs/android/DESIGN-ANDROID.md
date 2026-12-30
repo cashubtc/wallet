@@ -586,26 +586,25 @@ like a port, make the Android-native choice instead.
   Receive when the shown on-chain address is copied (button, Address row, QR
   menu) or shared, or a payment to it arrives.
   Why: a one-off on-chain payment shouldn't silently change every later one.
-- **Settings → Savings** (2026-12-10, renamed 2026-12-11): listed under
-  Payments as "Savings", supporting text "Your own Bitcoin: server, coins,
-  backup". A pushed screen of `ListItem` rows: "Savings balance" (Savings'
-  spendable balance), always reachable under Settings → Payments with an
-  "Enable savings" `ToggleRow` (off by default until toggled on or an
-  on-chain mint is added; defaults to Bitcoin mainnet and stays locked on
-  while holding Bitcoin), Defaults ("Pay from" and "Receive to", each a
-  `NavRow` with a leading icon (`CallMade` / `CallReceived`, auto-mirrored)
-  and the current source as its trailing value; opens a `CashuModalBottomSheet`
-  with `SelectionRow`s for Spending and Savings) with the footer
-  "Spending pays through your mint. Savings uses your own Bitcoin; its
-  payments are public on the Bitcoin network. You can change it on each
-  payment.", a Status row (the same words as iOS: "Syncing…", "Synced 2
-  min ago"), Wallet (Server with its host as the trailing value, and Coins),
-  and Backup (Export public descriptor and Rescan wallet). Debug builds add a Developer section with a Network picker (and
-  accept `-PonchainNetwork=signet` in Gradle) so developers can test on
-  Signet (mutinynet) without exposing network switching to release users.
-  Coins are `ListItem`s with a trailing Frozen `Switch`. While an
-  on-chain mint's network is still being read off its deposit address, the
-  Status row says "Not synced yet".
+- **Settings → Savings** (2026-12-10, renamed 2026-12-11, simplified
+  2026-12-30, the same layout as iOS): listed under Payments as a plain
+  `NavRow` "Savings" (no subtitle), always. A pushed screen of `ListItem` rows
+  in a `PullToRefreshBox`, no `SettingsFooterText` anywhere. First, with no
+  header: a "Savings" `ToggleRow` (on by default; hidden while Savings holds
+  Bitcoin), then "Balance", "Incoming" (only when above zero) and "Last
+  updated" ("Just now", "2 min ago", "Updating…"; after a failed sync
+  "Couldn't update" with a trailing refresh icon, the row retries on tap).
+  An empty `savingsMoveItems()` slot follows for the coming Move group. Then
+  Defaults ("Pay from" and "Receive to", each a `NavRow` with a leading icon
+  (`CallMade` / `CallReceived`, auto-mirrored) and the current source as its
+  trailing value, opening a `CashuModalBottomSheet` with `SelectionRow`s for
+  Spending and Savings), Wallet (Server with its host as the trailing value,
+  and Coins) and Backup ("Public descriptor" with Receive and Change blocks,
+  and "Rescan", whose `ActionConfirmationSheet` stacks "Rescan", "Deep rescan"
+  and Cancel). `BuildConfig.DEBUG` builds add a Developer section with one
+  Network row (and accept `-PonchainNetwork=signet` in Gradle). Coins are
+  `ListItem`s with a trailing lock `FilterChip` ("Freeze" / "Frozen"); empty
+  shows "No coins yet".
 - **Home balance, spoken** (2026-12-11, onchain-wallet.md §2): once Savings
   is available, the balance hero's TalkBack label adds the split after the
   amount, "Spending 849,719 sats, Savings 79,438 sats"
