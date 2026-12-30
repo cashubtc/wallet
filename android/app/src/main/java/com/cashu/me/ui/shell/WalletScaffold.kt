@@ -75,6 +75,8 @@ fun WalletScaffold(
     onAddMint: () -> Unit,
     onTransfer: (fromMintUrl: String?) -> Unit,
     onSend: () -> Unit,
+    /** Settings → Savings → Move (§10). */
+    onMoveSavings: (com.cashu.me.model.SavingsMoveDirection) -> Unit = {},
     pendingMintScan: String?,
     onPendingMintScanConsumed: () -> Unit,
     onClaimReceiveToken: (String) -> Unit,
@@ -130,6 +132,7 @@ fun WalletScaffold(
                 onAddMint = onAddMint,
                 onTransfer = onTransfer,
                 onSend = onSend,
+                onMoveSavings = onMoveSavings,
                 pendingMintScan = pendingMintScan,
                 onPendingMintScanConsumed = onPendingMintScanConsumed,
                 onClaimReceiveToken = onClaimReceiveToken,

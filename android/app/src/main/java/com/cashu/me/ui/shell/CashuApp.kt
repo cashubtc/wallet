@@ -378,6 +378,9 @@ private fun AuthenticatedShell(container: AppContainer) {
             onTransfer = { fromMintUrl ->
                 presenter.openFromTabs(FlowHandoffDestination.Flow(WalletFlow.Transfer(fromMintUrl)))
             },
+            onMoveSavings = { direction ->
+                presenter.openFromTabs(FlowHandoffDestination.Flow(WalletFlow.SavingsMove(direction)))
+            },
             pendingMintScan = presenter.mintPrefill,
             onPendingMintScanConsumed = presenter::onMintPrefillTaken,
             // Pending "Receive later" tokens claim on the full-screen page.

@@ -3,6 +3,7 @@ package com.cashu.me.ui.shell
 import androidx.compose.runtime.Composable
 import com.cashu.me.App.AppContainer
 import com.cashu.me.ui.bitchat.BitchatNearbySheet
+import com.cashu.me.ui.bitcoin.SavingsMoveScreen
 import com.cashu.me.ui.mints.ConnectMintContext
 import com.cashu.me.ui.mints.ConnectMintSheetContent
 import com.cashu.me.ui.mints.MintTransferScreen
@@ -144,6 +145,15 @@ internal fun WalletFlowContent(
             onDismissLockChanged = onDismissLockChanged,
             // Back to Send on the invoice, now that a mint can pay it.
             onPayInvoice = flow.pendingInvoice?.let { invoice -> { presenter.swapToSend(invoice) } },
+        )
+
+        is WalletFlow.SavingsMove -> SavingsMoveScreen(
+            direction = flow.direction,
+            settingsManager = container.settingsManager,
+            priceService = container.priceService,
+            onClose = close,
+            onViewHistory = { handoff.request(FlowHandoffDestination.NavTab(TopTab.History), close) },
+            onDismissLockChanged = onDismissLockChanged,
         )
 
         WalletFlow.ConnectMint -> ConnectMintSheetContent(

@@ -74,9 +74,27 @@ internal class RailReviewContext(
      */
     val onPickMint: () -> Unit,
     val canPickMint: Boolean,
+    /**
+     * The Bitcoin-address review's button when it isn't Send's "Send
+     * <amount>" (Move's "Move", or "Try Again" after a failed quote).
+     */
+    val commit: ReviewCommit? = null,
 ) {
     val useBitcoinSymbol: Boolean get() = display.useBitcoinSymbol
 }
+
+/**
+ * The Bitcoin-address review's button in another screen's words. A [retry]
+ * button stays enabled while the rows wait, since it asks for them again;
+ * otherwise it follows the review's own Send state.
+ */
+internal class ReviewCommit(
+    val title: String,
+    val contentDescription: String,
+    val tag: String,
+    val retry: Boolean,
+    val onClick: () -> Unit,
+)
 
 /**
  * The selected quote's review: each rail renders its own rows, chosen by the

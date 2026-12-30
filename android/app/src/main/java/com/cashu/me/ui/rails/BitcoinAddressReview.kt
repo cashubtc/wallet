@@ -198,7 +198,8 @@ internal fun BitcoinAddressReview(
                     val routeRow = context.routeRow
                     val mint = model.mint
                     if (routeRow != null) {
-                        Box(Modifier.testTag(BitcoinReviewTags.Route)) { routeRow() }
+                        // Send's From row; a move's From and To rows.
+                        Column(Modifier.testTag(BitcoinReviewTags.Route)) { routeRow() }
                     } else if (mint != null) {
                         // Without Savings there is no route row: the first
                         // row names the mint, as on every other send.
@@ -245,12 +246,24 @@ internal fun BitcoinAddressReview(
                 }
                 }
             }
-            PrimaryButton(
-                text = "Send ${formatter.formatWalletSats(model.amountSat, context.useBitcoinSymbol)}",
-                onClick = context.onPay,
-                enabled = model.sendEnabled,
-                modifier = Modifier.testTag(UiTestTags.SendPaymentSubmit),
-            )
+            val commit = context.commit
+            if (commit == null) {
+                PrimaryButton(
+                    text = "Send ${formatter.formatWalletSats(model.amountSat, context.useBitcoinSymbol)}",
+                    onClick = context.onPay,
+                    enabled = model.sendEnabled,
+                    modifier = Modifier.testTag(UiTestTags.SendPaymentSubmit),
+                )
+            } else {
+                PrimaryButton(
+                    text = commit.title,
+                    onClick = commit.onClick,
+                    enabled = if (commit.retry) !context.requoting else model.sendEnabled,
+                    modifier = Modifier
+                        .testTag(commit.tag)
+                        .semantics { contentDescription = commit.contentDescription },
+                )
+            }
             Spacer(Modifier.navigationBarsPadding())
         }
     }

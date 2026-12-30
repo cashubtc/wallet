@@ -81,9 +81,16 @@ sealed interface WalletFlow {
         val pendingInvoice: String? = null,
     ) : WalletFlow
 
+    /**
+     * Move money between Savings and Spending, opened from Settings → Savings
+     * (onchain-wallet.md §10). Fills the sheet: the keypad needs the height.
+     */
+    data class SavingsMove(val direction: com.cashu.me.model.SavingsMoveDirection) : WalletFlow
+
     /** Whether the sheet wraps this flow's content rather than filling the screen. */
     val wrapsContent: Boolean
-        get() = this != ReceiveLightning && this != SendEcash && this !is Transfer && this != BitchatPay
+        get() = this != ReceiveLightning && this != SendEcash && this !is Transfer && this != BitchatPay &&
+            this !is SavingsMove
 }
 
 /**

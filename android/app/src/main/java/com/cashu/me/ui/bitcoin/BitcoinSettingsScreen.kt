@@ -37,6 +37,10 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Toll
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VerticalAlignBottom
+import androidx.compose.material.icons.outlined.VerticalAlignTop
+import androidx.compose.ui.draw.alpha
+import com.cashu.me.model.SavingsMoveDirection
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -166,9 +170,21 @@ fun BitcoinSettingsScreen(
     isDebugBuild: Boolean,
     onOpenCoins: () -> Unit,
     onClose: () -> Unit,
+    /** Opens "Move to Spending" / "Move to Savings" (§10); null hides the Move group. */
+    onMove: ((SavingsMoveDirection) -> Unit)? = null,
 ) {
     val settings by settingsManager.state.collectAsState()
     val state by rail.state.collectAsState()
+    val moves = LocalPaymentRails.current?.moves
+    // The mints and their balances decide which Move rows show and which can be tapped.
+    val walletMints = LocalPaymentRails.current?.unifiedWalletState?.collectAsState()?.value?.mints
+    val moveRows = if (moves != null && onMove != null && state.isAvailable) {
+        remember(state, walletMints, settings.onchainMintNetworks) {
+            moves.offeredDirections().map { it to moves.hasSourceFunds(it) }
+        }
+    } else {
+        emptyList()
+    }
     val scope = rememberCoroutineScope()
     val toast = LocalConfirmationToastController.current
     var serverOpen by remember { mutableStateOf(false) }
@@ -299,7 +315,7 @@ fun BitcoinSettingsScreen(
                                 .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                         )
                     }
-                    savingsMoveItems()
+                    savingsMoveItems(moveRows) { direction -> onMove?.invoke(direction) }
                     // What Send and Receive start with (§1). Each also saves itself
                     // when a payment is submitted or a request is used from another
                     // source.
@@ -439,11 +455,42 @@ fun BitcoinSettingsScreen(
 }
 
 /**
- * Slot for the "Move" group ("Move to Spending" / "Move to Savings"), right
- * after the balance rows. Adds nothing until those rows exist.
+ * "Move": money between Savings and Spending (onchain-wallet.md §10), right
+ * after the balance. A direction is listed when a mint can take part; a source
+ * holding nothing leaves its row disabled. No footer: each row says what it does.
  */
-@Suppress("UnusedReceiverParameter")
-private fun LazyListScope.savingsMoveItems() = Unit
+private fun LazyListScope.savingsMoveItems(
+    rows: List<Pair<SavingsMoveDirection, Boolean>>,
+    onMove: (SavingsMoveDirection) -> Unit,
+) {
+    if (rows.isEmpty()) return
+    item("move-header") { SectionHeader("Move") }
+    rows.forEach { (direction, enabled) ->
+        item("move-${direction.raw}") {
+            NavRow(
+                title = direction.actionTitle,
+                leadingIcon = when (direction) {
+                    SavingsMoveDirection.ToSpending -> Icons.Outlined.VerticalAlignTop
+                    SavingsMoveDirection.ToSavings -> Icons.Outlined.VerticalAlignBottom
+                },
+                enabled = enabled,
+                onClick = { onMove(direction) },
+                modifier = Modifier
+                    .testTag(savingsMoveRowTag(direction))
+                    // Material's disabled look: the source holds nothing to move.
+                    .alpha(if (enabled) 1f else DisabledRowAlpha),
+            )
+        }
+    }
+}
+
+/** The Move rows' test tags, as on iOS. */
+internal fun savingsMoveRowTag(direction: SavingsMoveDirection): String = when (direction) {
+    SavingsMoveDirection.ToSpending -> "settings-savings-move-to-spending"
+    SavingsMoveDirection.ToSavings -> "settings-savings-move-to-savings"
+}
+
+private const val DisabledRowAlpha = 0.38f
 
 /** A Savings row with a value on the right; tappable only with [onClick]. */
 @Composable

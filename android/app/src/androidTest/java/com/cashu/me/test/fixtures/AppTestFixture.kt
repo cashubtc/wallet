@@ -12,6 +12,7 @@ import com.cashu.me.App.UiRuntimePolicy
 import com.cashu.me.App.UiTestApplication
 import com.cashu.me.cdk.CdkWalletGatewayImpl
 import com.cashu.me.format.PriceService
+import com.cashu.me.rails.onchain.OnchainWalletServiceFactory
 import com.cashu.me.security.AppLockManager
 import com.cashu.me.nostr.NPCClient
 import com.cashu.me.nostr.NPCQuote
@@ -62,6 +63,8 @@ object AppTestFixture {
         supportsAmountlessBolt11Melt: Boolean? = null,
         npcQuotes: () -> List<NPCQuote> = { emptyList() },
         mnemonic: String? = null,
+        /** Savings' wallet; null keeps BDK (which never syncs in deterministic tests). */
+        onchainWalletServiceFactory: OnchainWalletServiceFactory? = null,
     ): LaunchedFixture {
         val application = ApplicationProvider.getApplicationContext<UiTestApplication>()
         val usesLiveGateway = mode == FixtureMode.LiveLocalMint ||
@@ -148,6 +151,8 @@ object AppTestFixture {
                     authenticationPrompt = authenticate,
                 )
             },
+            onchainWalletServiceFactory = onchainWalletServiceFactory?.let { factory -> { factory } }
+                ?: AppContainerDependencies().onchainWalletServiceFactory,
             priceService = { store ->
                 PriceService(
                     settingsStore = store,
