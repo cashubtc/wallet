@@ -20,6 +20,9 @@ final class WalletScopedRegistryTests: XCTestCase {
     private let onboardingMarker = PersistentStore.defaultsKey(StorageKeys.onboardingCompleted)
     private let restoreMarker = PersistentStore.defaultsKey(ICloudRestoreState.incompleteKey)
     private let mintLogos = PersistentStore.file("MintLogos")
+    /// Savings' databases sit outside the replacement journal: `WalletManager`
+    /// deletes them only once the next wallet is committed.
+    private let onchainDatabases = PersistentStore.file(OnchainWalletStorage.directoryName)
 
     override func setUp() async throws {
         manager = WalletManager()
@@ -38,7 +41,7 @@ final class WalletScopedRegistryTests: XCTestCase {
     private var replacement: DurableWalletReplacement {
         DurableWalletReplacement(
             storage: keychain,
-            urls: walletScoped.filter { $0.kind == .file && $0 != mintLogos }.map(Stores.url)
+            urls: walletScoped.filter { $0.kind == .file && ![mintLogos, onchainDatabases].contains($0) }.map(Stores.url)
         )
     }
 
