@@ -641,6 +641,8 @@ struct BitcoinAddressReviewBody<RouteRow: View>: View {
     let note: (text: String, severity: ErrorSeverity)?
     let commit: Commit
     let context: RailReviewContext
+    /// The commit's UI-test identifier: Send's, unless the screen has its own.
+    var commitIdentifier = "cashu.send.onchain.send"
     @ViewBuilder let routeRow: () -> RouteRow
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -717,7 +719,7 @@ struct BitcoinAddressReviewBody<RouteRow: View>: View {
             .flatSheetSecondaryButton()
             .accessibilityLabel(commit.spokenTitle)
             .disabled(!commit.isEnabled)
-            .accessibilityIdentifier("cashu.send.onchain.send")
+            .accessibilityIdentifier(commitIdentifier)
             .padding(.horizontal)
             .padding(.bottom, 16)
         }

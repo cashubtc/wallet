@@ -7,8 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		49B49E8A5852CFFC81595CDC /* SavingsMoveUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D7FF0E7CC3AF58399916BE3 /* SavingsMoveUITests.swift */; };
 		44DC2B9213AFECF96BF1D9EB /* SavingsMoveTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D1A5A22307B5452A53A2F03 /* SavingsMoveTests.swift */; };
 		D9ECF6906E7CD4CBAB0CC1CE /* SavingsMoveDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D067CF3B01EAB6739E3664EF /* SavingsMoveDetailView.swift */; };
+		B19EB5050D7BA66FCE71E0C3 /* SavingsMoveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9868E8EA25288DF18EE9CCE /* SavingsMoveView.swift */; };
+		E5E52883B7BE70F40A8184BC /* SavingsMoveFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCC5CE0754FBB9FC167F300C /* SavingsMoveFlow.swift */; };
 		02FE4202A99238E8AD2454C3 /* SavingsMoveService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE1CA7A2B10EBF749242F7DA /* SavingsMoveService.swift */; };
 		A22548C197ABAADC7D926FDF /* SavingsMove.swift in Sources */ = {isa = PBXBuildFile; fileRef = AECC1A7EAABCFF56D9A076A7 /* SavingsMove.swift */; };
 		650F3CE668730E44958B437C /* PaymentRoutingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE3AB6C8493F6AAC20FB813C /* PaymentRoutingTests.swift */; };
@@ -461,8 +464,11 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		6D7FF0E7CC3AF58399916BE3 /* SavingsMoveUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SavingsMoveUITests.swift; path = CashuWalletUITests/SavingsMoveUITests.swift; sourceTree = "<group>"; };
 		0D1A5A22307B5452A53A2F03 /* SavingsMoveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SavingsMoveTests.swift; path = CashuWalletTests/SavingsMoveTests.swift; sourceTree = "<group>"; };
 		D067CF3B01EAB6739E3664EF /* SavingsMoveDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsMoveDetailView.swift; sourceTree = "<group>"; };
+		D9868E8EA25288DF18EE9CCE /* SavingsMoveView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsMoveView.swift; sourceTree = "<group>"; };
+		BCC5CE0754FBB9FC167F300C /* SavingsMoveFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsMoveFlow.swift; sourceTree = "<group>"; };
 		AE1CA7A2B10EBF749242F7DA /* SavingsMoveService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsMoveService.swift; sourceTree = "<group>"; };
 		AECC1A7EAABCFF56D9A076A7 /* SavingsMove.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavingsMove.swift; sourceTree = "<group>"; };
 		FE3AB6C8493F6AAC20FB813C /* PaymentRoutingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PaymentRoutingTests.swift; path = CashuWalletTests/PaymentRoutingTests.swift; sourceTree = "<group>"; };
@@ -940,6 +946,8 @@
 			isa = PBXGroup;
 			children = (
 				D067CF3B01EAB6739E3664EF /* SavingsMoveDetailView.swift */,
+				D9868E8EA25288DF18EE9CCE /* SavingsMoveView.swift */,
+				BCC5CE0754FBB9FC167F300C /* SavingsMoveFlow.swift */,
 				77D8730FAF26F91607DE17D8 /* PaymentSourceRoute.swift */,
 				04C83B4210CDDF126ECB87EA /* OnchainSendReview.swift */,
 				ACF089E8B43E8E615EAAC37F /* OnchainReceiveAddressView.swift */,
@@ -1383,6 +1391,7 @@
 		46FCF584756C5A2EEED0B106 /* CashuWalletUITests */ = {
 			isa = PBXGroup;
 			children = (
+				6D7FF0E7CC3AF58399916BE3 /* SavingsMoveUITests.swift */,
 				99846FC03810AE4BE904466F /* WalletIntegrationTests.swift */,
 				T1A0000000000009 /* OnboardingChassisUITests.swift */,
 				T1A0000000000001 /* MainTabUITests.swift */,
@@ -2079,6 +2088,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				D9ECF6906E7CD4CBAB0CC1CE /* SavingsMoveDetailView.swift in Sources */,
+				B19EB5050D7BA66FCE71E0C3 /* SavingsMoveView.swift in Sources */,
+				E5E52883B7BE70F40A8184BC /* SavingsMoveFlow.swift in Sources */,
 				02FE4202A99238E8AD2454C3 /* SavingsMoveService.swift in Sources */,
 				A22548C197ABAADC7D926FDF /* SavingsMove.swift in Sources */,
 				895B1A6C3D469665996C989D /* RailReview.swift in Sources */,
@@ -2409,6 +2420,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				49B49E8A5852CFFC81595CDC /* SavingsMoveUITests.swift in Sources */,
 				67BDAA1154A191D7ACD57E34 /* WalletIntegrationTests.swift in Sources */,
 				T2A0000000000001 /* MainTabUITests.swift in Sources */,
 				T2A0000000000002 /* ReceiveUITests.swift in Sources */,

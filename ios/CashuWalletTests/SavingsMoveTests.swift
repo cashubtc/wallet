@@ -528,4 +528,72 @@ final class SavingsMoveTests: XCTestCase {
         XCTAssertEqual(rows.count, 2)
         XCTAssertTrue(rows.allSatisfy { $0.savingsMove == nil })
     }
+
+    // MARK: - The screen's rules
+
+    private func sats(_ value: UInt64) -> String {
+        AmountFormatter.sats(value, useBitcoinSymbol: SettingsManager.shared.useBitcoinSymbol)
+    }
+
+    private func makeFlow(_ direction: SavingsMoveDirection, service: SavingsMoveService) -> SavingsMoveFlow {
+        let flow = SavingsMoveFlow(direction: direction, service: service, display: { AmountDisplayContext() })
+        flow.open()
+        return flow
+    }
+
+    func testAnAmountOverTheSourceSaysWhatIsAvailable() {
+        let flow = makeFlow(.toSpending, service: makeService())
+        flow.type(flow.amount.withRaw("600000"))
+        XCTAssertTrue(flow.exceedsAvailable)
+        XCTAssertFalse(flow.canContinue)
+        XCTAssertEqual(flow.amountNote?.text, "Not enough in Savings. \(sats(500_000)) available")
+
+        let toSavings = makeFlow(.toSavings, service: makeService())
+        toSavings.type(toSavings.amount.withRaw("60000"))
+        XCTAssertEqual(toSavings.amountNote?.text, "Not enough in Spending. \(sats(50_000)) available")
+        toSavings.type(toSavings.amount.withRaw("40000"))
+        XCTAssertNil(toSavings.amountNote)
+        XCTAssertTrue(toSavings.canContinue)
+    }
+
+    func testTheMintsLimitsBlockTheMove() async {
+        mints.mints = [Self.mint(mintURL, balance: 50_000, limits: OnchainSatLimits(mintMin: 10_000, mintMax: 200_000, meltMin: 25_000, meltMax: nil))]
+        let flow = makeFlow(.toSpending, service: makeService())
+        flow.type(flow.amount.withRaw("5000"))
+        await flow.continueToReview()?.value
+        XCTAssertNotNil(flow.plan?.quote)
+        XCTAssertEqual(flow.limitProblem, "Less than this mint's minimum of \(sats(10_000)).")
+        XCTAssertFalse(flow.canMove)
+
+        flow.backToEntry()
+        flow.type(flow.amount.withRaw("300000"))
+        await flow.continueToReview()?.value
+        XCTAssertEqual(flow.limitProblem, "More than this mint's maximum of \(sats(200_000)).")
+
+        flow.backToEntry()
+        flow.type(flow.amount.withRaw("50000"))
+        await flow.continueToReview()?.value
+        XCTAssertNil(flow.limitProblem)
+        XCTAssertTrue(flow.canMove)
+
+        let payout = makeFlow(.toSavings, service: makeService())
+        payout.type(payout.amount.withRaw("20000"))
+        await payout.continueToReview()?.value
+        XCTAssertEqual(payout.limitProblem, "Less than this mint's minimum of \(sats(25_000)).")
+    }
+
+    func testTheFlowMovesOnceAndReportsMoving() async {
+        let service = makeService()
+        let flow = makeFlow(.toSpending, service: service)
+        flow.type(flow.amount.withRaw("10000"))
+        await flow.continueToReview()?.value
+        XCTAssertTrue(flow.canMove)
+        let task = flow.move()
+        XCTAssertNil(flow.move(), "a second tap while moving does nothing")
+        await task?.value
+        guard case .moving(let recordID)? = flow.outcome else { return XCTFail("\(String(describing: flow.outcome))") }
+        XCTAssertEqual(flow.recordID, recordID)
+        let sent = await onchainService.sentDrafts
+        XCTAssertEqual(sent.count, 1)
+    }
 }

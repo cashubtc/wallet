@@ -15,11 +15,13 @@ struct BitcoinSettingsView: View {
 
 private struct BitcoinSettingsContent: View {
     @EnvironmentObject private var rails: PaymentRailRegistry
+    @EnvironmentObject private var walletManager: WalletManager
     @ObservedObject var rail: OnchainPaymentRail
     @ObservedObject private var settings = SettingsManager.shared
     @State private var showRescanConfirm = false
     @State private var isRescanning = false
     @State private var rescanError: String?
+    @State private var moving: SavingsMoveDirection?
 
     private var hasFunds: Bool {
         (rail.balance.spendableSat + rail.balance.pendingIncomingSat) > 0
@@ -72,6 +74,11 @@ private struct BitcoinSettingsContent: View {
             }
         }
         .bottomSheetBackdropHost()
+        .sheet(item: $moving) { direction in
+            SavingsMoveView(direction: direction, service: rails.moves)
+                .wallet(walletManager)
+                .environmentObject(rails)
+        }
     }
 
     // MARK: Savings
@@ -169,11 +176,21 @@ private struct BitcoinSettingsContent: View {
 
     // MARK: Move
 
-    /// Slot for the "Move" group ("Move to Spending" / "Move to Savings"),
-    /// right after the balance. Empty until those rows exist.
+    /// "Move": money between Savings and Spending (onchain-wallet.md §10),
+    /// right after the balance. A direction is listed when a mint can take
+    /// part; a source holding nothing leaves its row disabled.
     @ViewBuilder
     private var moveSection: some View {
-        EmptyView()
+        let directions = rails.moves.offeredDirections
+        if !directions.isEmpty {
+            SettingsSectionGroup("Move") {
+                ForEach(directions, id: \.self) { direction in
+                    SavingsMoveRow(direction: direction, isEnabled: rails.moves.hasSourceFunds(direction)) {
+                        moving = direction
+                    }
+                }
+            }
+        }
     }
 
     // MARK: Defaults
@@ -336,6 +353,43 @@ private struct BitcoinValueRow: View {
         .padding(.vertical, 14)
         .accessibilityElement(children: .combine)
     }
+}
+
+/// One "Move" row: icon, title, chevron, as its neighbours. Disabled while
+/// the source holds nothing to move.
+private struct SavingsMoveRow: View {
+    let direction: SavingsMoveDirection
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            HapticFeedback.selection()
+            action()
+        } label: {
+            HStack(spacing: 14) {
+                SettingsRowIcon(systemName: direction == .toSpending ? "arrow.up.to.line" : "arrow.down.to.line")
+                Text(direction.actionTitle)
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.body)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.4)
+        .accessibilityIdentifier(direction == .toSpending ? "settings-savings-move-to-spending" : "settings-savings-move-to-savings")
+    }
+}
+
+extension SavingsMoveDirection: Identifiable {
+    var id: String { rawValue }
 }
 
 private struct BitcoinNavRow<Destination: View>: View {
