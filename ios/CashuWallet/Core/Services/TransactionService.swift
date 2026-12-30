@@ -1,7 +1,24 @@
 import Foundation
+import Observation
 import Cdk
 
 // MARK: - Transaction Service
+
+/// The wallet's activity as the screens show it. Only `TransactionService`
+/// changes it.
+@MainActor
+@Observable
+final class WalletHistory {
+    /// All wallet transactions (incoming/outgoing)
+    fileprivate(set) var transactions: [WalletTransaction] = []
+
+    /// Pending tokens that have been received but not yet claimed by user
+    fileprivate(set) var pendingReceiveTokens: [PendingReceiveToken] = []
+
+    /// False until the first load publishes `transactions`, and again after a
+    /// reset, so an empty list can be told apart from one not read yet.
+    fileprivate(set) var hasLoaded = false
+}
 
 /// Service responsible for transaction history and token persistence.
 ///
@@ -12,19 +29,26 @@ import Cdk
 /// on-chain quotes (a quote exists before any transaction does) and incoming
 /// ecash held for user approval ("Receive Later" / NUT-18).
 @MainActor
-class TransactionService: ObservableObject {
+class TransactionService {
 
-    // MARK: - Published Properties
+    // MARK: - What the Screens Show
 
-    /// All wallet transactions (incoming/outgoing)
-    @Published var transactions: [WalletTransaction] = []
+    let observable = WalletHistory()
 
-    /// Pending tokens that have been received but not yet claimed by user
-    @Published var pendingReceiveTokens: [PendingReceiveToken] = []
+    var transactions: [WalletTransaction] {
+        get { observable.transactions }
+        set { observable.transactions = newValue }
+    }
 
-    /// False until the first load publishes `transactions`, and again after a
-    /// reset, so an empty list can be told apart from one not read yet.
-    @Published private(set) var hasLoadedTransactions = false
+    var pendingReceiveTokens: [PendingReceiveToken] {
+        get { observable.pendingReceiveTokens }
+        set { observable.pendingReceiveTokens = newValue }
+    }
+
+    private(set) var hasLoadedTransactions: Bool {
+        get { observable.hasLoaded }
+        set { observable.hasLoaded = newValue }
+    }
 
     #if DEBUG
     /// Publishes fixture rows as a finished load, for the debug component
@@ -65,10 +89,7 @@ class TransactionService: ObservableObject {
     // MARK: - Transaction Loading
 
     /// Load transaction history from all mints
-    func loadTransactions(
-        includeRemoteObservations: Bool = true,
-        observingQuoteID: String? = nil
-    ) async {
+    func loadTransactions(includeRemoteObservations: Bool = true) async {
         guard let repo = walletRepository(), let database = walletDatabase() else { return }
 
         loadPendingReceiveTokens()
@@ -218,7 +239,6 @@ class TransactionService: ObservableObject {
                     quoteIdsWithTransactions: quoteIdsWithTransactions,
                     timestamps: &mintQuoteTimestamps,
                     includeRemoteObservations: includeRemoteObservations,
-                    observingQuoteID: observingQuoteID,
                     retryStates: retryStates
                 )
                 allTransactions.append(contentsOf: pendingQuoteTransactions)
@@ -303,11 +323,6 @@ class TransactionService: ObservableObject {
         var tokens = walletStore.loadSavedTokens()
         tokens[txId] = token
         walletStore.saveSavedTokens(tokens)
-    }
-
-    /// Get a stored token by transaction ID
-    func getToken(txId: String) -> String? {
-        walletStore.loadSavedTokens()[txId]
     }
 
     /// Look up the transaction id under which a token string was stored.
@@ -402,7 +417,6 @@ class TransactionService: ObservableObject {
         quoteIdsWithTransactions: Set<String>,
         timestamps: inout [String: TimeInterval],
         includeRemoteObservations: Bool,
-        observingQuoteID: String? = nil,
         retryStates: [String: MintQuoteRetryState]? = nil
     ) async -> [WalletTransaction] {
         var transactions: [WalletTransaction] = []
@@ -458,8 +472,7 @@ class TransactionService: ObservableObject {
             // amount, which can remain zero until enough confirmations arrive.
             // Never query external explorers for hidden network-detection probes.
             let observation: OnchainPaymentObservation?
-            if includeRemoteObservations, paymentMethod == .onchain, !isUnfundedProbe,
-               observingQuoteID == nil || observingQuoteID == quote.id {
+            if includeRemoteObservations, paymentMethod == .onchain, !isUnfundedProbe {
                 observation = await observeOnchainPayment(quote.request, quote.mintUrl.url, 1, createdAt)
             } else {
                 observation = nil
@@ -580,9 +593,7 @@ class TransactionService: ObservableObject {
 
     /// Snapshot unissued on-chain quotes from local SQLite so explorer HTTP
     /// calls can run without holding the wallet operation coordinator.
-    func unissuedOnchainQuoteCandidates(
-        observingQuoteID: String? = nil
-    ) async -> [OnchainObservationCandidate] {
+    func unissuedOnchainQuoteCandidates() async -> [OnchainObservationCandidate] {
         guard let database = walletDatabase() else { return [] }
         let trackedMintUrls = Set(
             getTrackedMintUrls()
@@ -612,8 +623,7 @@ class TransactionService: ObservableObject {
             guard !transferQuoteIDs.contains(quote.id),
                   !quoteIdsWithTransactions.contains(quote.id),
                   PaymentMethodKind.from(quote.paymentMethod) == .onchain,
-                  trackedMintUrls.contains(MintURLIdentity.normalized(quote.mintUrl.url)),
-                  observingQuoteID == nil || observingQuoteID == quote.id else {
+                  trackedMintUrls.contains(MintURLIdentity.normalized(quote.mintUrl.url)) else {
                 continue
             }
             let timestamp: TimeInterval = quote.updatedAt > 0
@@ -699,7 +709,7 @@ class TransactionService: ObservableObject {
         walletStore.loadOnchainPaymentObservations()[quoteId]
     }
 
-    /// The receive sheet's explorer check for the one address on screen. The
+    /// The explorer check for one address on screen. The
     /// sighting is stored exactly as a History load stores it, so the sheet,
     /// the row and the receipt agree, and it survives a relaunch offline.
     func observeOnchainDeposit(

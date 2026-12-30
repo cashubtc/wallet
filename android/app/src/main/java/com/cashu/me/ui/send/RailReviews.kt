@@ -18,12 +18,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Core.PaymentRequestDecoder
-import com.cashu.me.Core.Rails.Cashu.CashuMeltDetail
-import com.cashu.me.Core.Rails.RailQuote
-import com.cashu.me.Core.Rails.RailQuoteResult
-import com.cashu.me.Core.Rails.RouteOption
+import com.cashu.me.requests.PaymentRequestDecodeResult
+import com.cashu.me.requests.PaymentRequestDecoder
+import com.cashu.me.rails.cashu.CashuMeltDetail
+import com.cashu.me.rails.RailQuote
+import com.cashu.me.rails.RailQuoteResult
+import com.cashu.me.rails.RouteOption
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
 import com.cashu.me.ui.components.InspectorRow
@@ -33,6 +33,11 @@ import com.cashu.me.ui.components.scrollEndDivider
 import com.cashu.me.ui.rails.RailReviewContext
 import com.cashu.me.ui.testing.UiTestTags
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.wallet.WalletMessage
+
+// PaymentStatusScreen's top anchor, mirrored so the rail reviews' hero band
+// lands at the same Y as the status terminal's glyph.
+internal const val ConfirmTopFraction = 0.16f
 
 /**
  * The ecash rail's review (§7): today's mint confirm face, fed by the plan's
@@ -59,18 +64,14 @@ internal fun CashuMeltReview(
         quote = detail.meltQuote,
         cashuRequestFeeEstimate = CashuRequestFeeEstimate.Unrequested,
         // A plan always ends in a quote or a reason; never an endless spinner.
-        quoteError = detail.error ?: (result as? RailQuoteResult.Failed)?.message,
-        quoteErrorInsufficient = detail.errorInsufficient,
+        quoteFailure = (detail.error ?: (result as? RailQuoteResult.Failed)?.message)?.let { message ->
+            SendFailure(WalletMessage(message), showsMintAction = detail.errorInsufficient)
+        },
         onRetryQuote = context.onRetry,
         onChangeAmount = context.onChangeAmount,
-        confirmError = context.confirmError,
         mintBalance = detail.mintBalance,
         formatter = context.formatter,
-        useBitcoinSymbol = context.useBitcoinSymbol,
-        preferredPrimary = context.preferredPrimary,
-        showFiat = context.showFiat,
-        btcPrice = context.btcPrice,
-        currencyCode = context.currencyCode,
+        display = context.display,
         onPay = context.onPay,
         routeNotes = context.routeNotes,
         payable = context.payable && !context.requoting,
@@ -133,11 +134,7 @@ internal fun GenericRailReview(option: RouteOption, context: RailReviewContext) 
                         is RailQuoteResult.Quoted -> PaymentConfirmationAmount(
                             amount = result.quote.amountSat,
                             unit = "sat",
-                            preferredPrimary = context.preferredPrimary,
-                            showFiat = context.showFiat,
-                            btcPrice = context.btcPrice,
-                            currencyCode = context.currencyCode,
-                            useBitcoinSymbol = context.useBitcoinSymbol,
+                            display = context.display,
                             formatter = formatter,
                         )
                         is RailQuoteResult.Unaffordable -> ConfirmCautionFace(

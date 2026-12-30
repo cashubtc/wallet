@@ -58,7 +58,7 @@ final class MotionGuardTests: XCTestCase {
     /// fade-through in `SharedAxis`, where the face is gone before the curve
     /// can be read.
     func testNothingEasesInOutsideSharedAxis() throws {
-        let allowed: Set<String> = ["Views/Components/LiquidGlassModifiers.swift"]
+        let allowed: Set<String> = ["DesignSystem/SharedAxis.swift"]
         let offenders = Set(
             try sources()
                 .filter { occurrences(of: #"\.easeIn\("#, in: $0.code) > 0 }

@@ -19,15 +19,15 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.Rails.FeeSelection
-import com.cashu.me.Core.Rails.FeeTier
-import com.cashu.me.Core.Rails.FeeTierRates
-import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
-import com.cashu.me.Core.Rails.Onchain.OnchainQuoteDetail
-import com.cashu.me.Core.Rails.Onchain.OnchainQuoteOptions
-import com.cashu.me.Core.Rails.RailQuoteResult
-import com.cashu.me.Core.TransactionDisplay
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.rails.FeeSelection
+import com.cashu.me.rails.FeeTier
+import com.cashu.me.rails.FeeTierRates
+import com.cashu.me.rails.onchain.OnchainPaymentRail
+import com.cashu.me.rails.onchain.OnchainQuoteDetail
+import com.cashu.me.rails.onchain.OnchainQuoteOptions
+import com.cashu.me.rails.RailQuoteResult
+import com.cashu.me.history.TransactionDisplay
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.NoticeSeverity
@@ -169,7 +169,7 @@ internal fun OnchainReviewSheets(
 
 /** Savings' shortfall (§5, §7 `nothingCanPay`): "Not enough in Savings. N sat available". */
 internal fun onchainShortfallText(available: String): String =
-    railShortfallText(com.cashu.me.Core.Rails.PaymentPrivacy.Standard, available)
+    railShortfallText(com.cashu.me.rails.PaymentPrivacy.Standard, available)
 
 /**
  * Loads the fee tiers. A failure falls back to [FeeTierRates.Fallback] (and

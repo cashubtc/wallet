@@ -1,7 +1,7 @@
 package com.cashu.me.liveintegration
 
 import androidx.test.platform.app.InstrumentationRegistry
-import com.cashu.me.Core.NostrService
+import com.cashu.me.nostr.NostrService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*

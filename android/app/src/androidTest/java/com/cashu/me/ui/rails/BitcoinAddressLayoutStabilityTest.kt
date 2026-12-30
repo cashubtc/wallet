@@ -1,5 +1,6 @@
 package com.cashu.me.ui.rails
 
+import com.cashu.me.format.AmountDisplayContext
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
@@ -22,34 +23,34 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Core.Rails.Cashu.CashuMeltDetail
-import com.cashu.me.Core.Rails.Cashu.CashuPaymentRail
-import com.cashu.me.Core.Rails.FeeSelection
-import com.cashu.me.Core.Rails.FeeTier
-import com.cashu.me.Core.Rails.FeeTierRates
-import com.cashu.me.Core.Rails.Onchain.BdkOnchainWalletServiceFactory
-import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
-import com.cashu.me.Core.Rails.Onchain.OnchainQuoteDetail
-import com.cashu.me.Core.Rails.Onchain.OnchainQuoteOptions
-import com.cashu.me.Core.Rails.PaymentDestination
-import com.cashu.me.Core.Rails.PaymentPrivacy
-import com.cashu.me.Core.Rails.PaymentRailID
-import com.cashu.me.Core.Rails.PaymentRailRegistry
-import com.cashu.me.Core.Rails.RailQuote
-import com.cashu.me.Core.Rails.RailQuoteResult
-import com.cashu.me.Core.Rails.RouteDecision
-import com.cashu.me.Core.Rails.RouteOption
-import com.cashu.me.Core.Rails.RoutePlan
-import com.cashu.me.Core.Rails.RouteRequest
-import com.cashu.me.Core.SettingsState
-import com.cashu.me.Core.WalletState
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MeltQuoteState
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.OnchainMeltFeeOption
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.requests.PaymentRequestDecodeResult
+import com.cashu.me.rails.cashu.CashuMeltDetail
+import com.cashu.me.rails.cashu.CashuPaymentRail
+import com.cashu.me.rails.FeeSelection
+import com.cashu.me.rails.FeeTier
+import com.cashu.me.rails.FeeTierRates
+import com.cashu.me.rails.onchain.BdkOnchainWalletServiceFactory
+import com.cashu.me.rails.onchain.OnchainPaymentRail
+import com.cashu.me.rails.onchain.OnchainQuoteDetail
+import com.cashu.me.rails.onchain.OnchainQuoteOptions
+import com.cashu.me.rails.PaymentDestination
+import com.cashu.me.rails.PaymentPrivacy
+import com.cashu.me.rails.PaymentRailID
+import com.cashu.me.rails.PaymentRailRegistry
+import com.cashu.me.rails.RailQuote
+import com.cashu.me.rails.RailQuoteResult
+import com.cashu.me.rails.RouteDecision
+import com.cashu.me.rails.RouteOption
+import com.cashu.me.rails.RoutePlan
+import com.cashu.me.rails.RouteRequest
+import com.cashu.me.settings.SettingsState
+import com.cashu.me.wallet.WalletState
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MeltQuoteState
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.OnchainMeltFeeOption
+import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.ui.bitcoin.BitcoinAddressReceiveFace
 import com.cashu.me.ui.bitcoin.BitcoinReceiveTags
 import com.cashu.me.ui.bitcoin.LocalPaymentRails
@@ -236,11 +237,7 @@ class BitcoinAddressLayoutStabilityTest {
                             requoting = false,
                             confirmError = null,
                             formatter = formatter,
-                            useBitcoinSymbol = false,
-                            preferredPrimary = "sats",
-                            showFiat = false,
-                            btcPrice = null,
-                            currencyCode = "USD",
+                            display = AmountDisplayContext(),
                             onPay = {},
                             onOptionsChange = { next -> (next as? OnchainQuoteOptions)?.let { onchainOptions = it } },
                             onRetry = {},

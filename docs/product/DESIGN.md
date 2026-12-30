@@ -977,7 +977,7 @@ double demotion that pushes it under the legibility line. `caption` and
   treatment for every step's title, welcome included — all of them the top
   `OnboardingStepHeader` in `OnboardingChassis.swift`.
 - **Title** (`.title.weight(.heavy)` / `.weight(.semibold)`): the "What is
-  ecash?" concept-sheet heading. `OnboardingView.swift` (`conceptSheet`).
+  ecash?" concept-sheet heading. `OnboardingInfoSheets.swift` (`OnboardingConceptSheet`).
 - **Title3** (`.title3.weight(.medium)`): in-flow section heads such as the
   send/receive transaction-type label, and in-body modal headings.
   `MainWalletView.swift:165`. Note: navigation-bar titles — including the
@@ -1123,7 +1123,7 @@ right tool for the job.
   iOS 18–25. `.body.weight(.semibold)`, `.padding(.vertical, 18)`. Pressed
   state: opacity 0.85 with a `.snappy(0.18)` animation. Disabled: opacity 0.4.
   **This is the only button surface vocabulary in the app.** Defined in
-  `ios/CashuWallet/Views/Components/LiquidGlassModifiers.swift`. Used everywhere a
+  `ios/CashuWallet/DesignSystem/ButtonStyles.swift`. Used everywhere a
   button needs a visible affordance: Create Wallet, Continue, Pay, Send,
   Receive, Copy, Restore, etc. *(2026-10-18: a payment's commit is no longer
   the white primary. Send's "Pay {amount} sat", the Cashu request's Pay and
@@ -1158,7 +1158,7 @@ right tool for the job.
   custom mint URL") stays at the call site, since text links range from inline
   ("Copy") to full-width ("Skip", "Add custom mint URL"). Used for "Skip" /
   "Skip for now", "Copy", and "Add custom mint URL". Defined
-  in `ios/CashuWallet/Views/Components/LiquidGlassModifiers.swift`. Every
+  in `ios/CashuWallet/DesignSystem/ButtonStyles.swift`. Every
   inline Retry is a text link too (restore rows, Lightning Address, mint
   detail), so it dims while its retry runs. *(2026-12-10: Home's "View all
   activity" and the Retry in Receive ecash's fee row moved onto this style from
@@ -1224,7 +1224,7 @@ The canonical list pattern. Defined in
   capitalized kind, lowercase verb** across all six cases — "Ecash received",
   "Ecash sent", "Lightning received", "Lightning paid", "Bitcoin received",
   "Bitcoin sent". Single source of truth: `WalletTransaction.displayTitle`
-  (Models.swift), reused by the History/Home rows **and** the transaction detail
+  (`WalletTransaction.swift`), reused by the History/Home rows **and** the transaction detail
   nav title, so a row and the sheet it opens always read identically. *(2026-06-01:
   was verb-first lowercase "Received ecash"; unified to kind-first.)*
   *(2026-07-21: a BOLT11 mint quote still awaiting payment titles as
@@ -1370,9 +1370,9 @@ section. Defined in `HistoryView.swift` → `cashuRequestRow(request:, staggerIn
   Nostr settings hub reads as one family with Locked Ecash. New settings inputs
   should follow that glass field, not `.roundedBorder`.* Any remaining
   `.roundedBorder` fields are legacy.
-- **Amount entry**: never a raw TextField. The dedicated
-  `ios/CashuWallet/Views/Components/AmountEntryView.swift` view owns this — a
-  full-screen canvas with `CurrencyAmountDisplay`, fiat-primary toggle, mint
+- **Amount entry**: never a raw TextField. `CurrencyAmountDisplay` and
+  `NumberPadAmountInput` (`ios/CashuWallet/Views/Send/Components/`) own this — a
+  full-screen canvas with the amount, fiat-primary toggle, mint
   selector, and inline number pad. Amount is a *moment*, not a form field.
 - **Keyboards** *(2026-12-10)*: every field names its keyboard. Addresses a
   person types (mint and relay URLs) take the URL keyboard. Fields that only
@@ -1397,9 +1397,10 @@ section. Defined in `HistoryView.swift` → `cashuRequestRow(request:, staggerIn
 ### Sheets
 
 Sheets are the dominant modal pattern. Full-screen covers are the full-screen
-*payment pages* — token claim, scan-routed melt / Cashu-request pay, held
-NUT-18 approval — screens that must read as brand-new with nothing visible
-beneath. The camera scanner itself is a `.sheet` everywhere.
+*payment pages* — token claim, held NUT-18 approval — screens that must read
+as brand-new with nothing visible beneath. The camera scanner itself is a
+`.sheet` everywhere, and a scanned invoice or Cashu Request opens Send's own
+payment steps as a sheet.
 
 **Sheet-navigation contract** (mirrored on Android by `AuthenticatedShell`):
 
@@ -1924,7 +1925,7 @@ OpenCV's built-in detector, which can't find them. Full results:
 
 ### Signature: ActivityOrb
 
-`ios/CashuWallet/Views/Components/ActivityOrbView.swift` — a pulsing `circle.dotted`
+*(No longer in the app; kept as the record of the design.)* A pulsing `circle.dotted`
 SF Symbol that fades in (`.easeIn(0.3)`), rotates linearly forever
 (`.linear(2).repeatForever()`), and fades out (`.easeOut(0.5)`) when work
 finishes. Used as a quiet "something is happening in the background" indicator
@@ -2042,13 +2043,13 @@ One component per platform: `DetailRowGroup { … }` on iOS (each row its own
 subview, so the hairlines fall between them) and `DetailRowGroup { … }` on
 Android (each row one child, so the lines fall between them). It holds the rows on the
 Cashu, Lightning, BOLT12 and Bitcoin request pages, History receipts and their
-Details sheet, the Send, Cashu Request and scanner pay confirms, the sent
-token, Receive Ecash, Transfer's review, pending ecash, the payment status
+Details sheet, the Send and Cashu Request pay confirms, the sent token,
+Receive Ecash, Transfer's review, pending ecash, the payment status
 screens and Nearby's pay face. Nearby's discover list is people to choose
-from, not facts, so its rows stay bare. The Mint detail page keeps its own sectioned
-list, and the Estimated fee line over an any-amount keypad (the scanner's on
-iOS, the pay face's on Android) stays a bare row: it belongs to the amount
-being typed, not to a block of facts.
+from, not facts, so its rows stay bare. The Mint detail page keeps its own
+sectioned list, and the Estimated fee line over an any-amount Cashu Request's
+keypad stays a bare row: it belongs to the amount being typed, not to a block
+of facts.
 
 **The Aligned-Note Rule (2026-12-04).** A note that follows a screen's detail
 rows (New mint on Receive Ecash, a failed payment on a pay confirm, a fee that
@@ -2080,10 +2081,10 @@ One component per platform: `DetailNotes { InlineNotice(…) }` on iOS, which
 sets the notices inside it in this style and draws nothing when it holds
 none; `DetailNotes(notes = listOf(DetailNote(…)))` on Android. It applies only
 where a note follows detail rows: Receive Ecash, the Lightning and Cashu
-Request pay confirms (and the scanner's Cashu Request pay sheet on iOS),
-Transfer's review, a pending send's recovery page, the Cashu Request page, and
-a History receipt. A note under a text field or under an amount, a status
-line, and a notice above a screen's rows keep their own look.
+Request pay confirms, Transfer's review, a pending send's recovery page, the
+Cashu Request page, and a History receipt. A note under a text field or under
+an amount, a status line, and a notice above a screen's rows keep their own
+look.
 
 **The Retry Rule (2026-12-05).** When Receive Ecash can't reach the mint for
 its fee, the page holds still through Retry: the warning stays in the hero and
@@ -2322,7 +2323,7 @@ Reference: Family's recovery flow. Do not generalise this to any other screen �
 if a second surface wants a stack, that is a new argument, not this one.
 
 Reference: Family's Manual Backup screen. Implemented in
-`OnboardingView.showMnemonicStage` and `OnboardingScreen.SeedPhraseReveal` — on
+`OnboardingSeedPhraseStage` and `OnboardingScreen.SeedPhraseReveal` — on
 Android the surface is drawn *inside* `SeedPhraseReveal` (clip + background
 before the clickable, inner padding after) so the whole card is the tap target
 and the screenshot previews cannot drift from production.
@@ -2508,7 +2509,7 @@ curve or a delight beat):*
   timing). Never on a money value (Numbers Are Sacred), never ambient, always
   dropped under `accessibilityReduceMotion`. Bounce stays reserved for the one
   celebration beat: a failure or historical-review glyph never bounces.
-  (`AnyTransition.materializeBlur` lives in `LiquidGlassModifiers.swift`; the
+  (`AnyTransition.materializeBlur` lives in `MaterializeTransition.swift`; the
   onboarding exemption below additionally rides it on stage and headline
   entrances — pre-wallet only.)
 - **Blur as a cross-fade *mask*** *(added 2026-08-06 — onboarding button-morph
@@ -2543,7 +2544,8 @@ curve or a delight beat):*
 
 **Onboarding exemption** *(added 2026-08-05 — onboarding restyle,
 docs/product/onboarding-restyle-brief.md, user-directed):* pre-wallet
-onboarding surfaces — `OnboardingView`, `OnboardingChassis`, i.e. everything
+onboarding surfaces — `OnboardingView` and its `Onboarding*Stage` files,
+`OnboardingChassis`, i.e. everything
 before `completeOnboarding()` /
 `completeRestore()` hands off to the wallet — are **exempt from the
 seven-named-animation budget**. Nothing defined under this exemption may be

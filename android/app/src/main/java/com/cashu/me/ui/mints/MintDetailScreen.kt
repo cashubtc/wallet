@@ -56,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
@@ -69,17 +70,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.mintRemovalConfirmationMessage
-import com.cashu.me.Core.shortenMintUrl
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.NutSupport
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.PriceService
+import com.cashu.me.format.fiatText
+import com.cashu.me.mints.shortenMintUrl
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.NutSupport
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.DestructiveTextButton
 import com.cashu.me.ui.components.GhostButton
@@ -99,7 +97,11 @@ import com.cashu.me.ui.theme.CapsuleShape
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.inMono
 import com.cashu.me.ui.theme.withSlashedZero
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.wallet.mintRemovalConfirmationMessage
+import com.cashu.me.wallet.userFacingWalletMessage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.cashu.me.ui.components.rememberCopyAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.heightIn
@@ -118,6 +120,7 @@ fun MintDetailScreen(
     val walletState by walletManager.state.collectAsState()
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
+    val scope = rememberCoroutineScope()
     val mint = walletState.mints.firstOrNull { it.url == mintUrl }
     val isActive = walletState.activeMint?.url == mintUrl
     var confirmingRemove by remember { mutableStateOf(false) }
@@ -207,12 +210,8 @@ fun MintDetailScreen(
                     // iOS parity: the fiat conversion rides beneath the sat
                     // balance when the user enabled it — sats only, never the
                     // non-sat unit rows below.
-                    secondaryValue = mintSatBalanceFiatSecondary(
-                        balanceSats = mint.balance,
-                        showFiat = settings.showFiatBalance,
-                        btcPrice = priceState.btcPrice,
-                        currencyCode = settings.bitcoinPriceCurrency,
-                    ),
+                    secondaryValue = AmountFormatter()
+                        .fiatText(mint.balance, "sat", AmountDisplayContext.of(settings, priceState)),
                     leadingIcon = Icons.Outlined.CurrencyBitcoin,
                     valueMonospaced = true,
                     // A balance is never cut short: at large text on a narrow
@@ -224,7 +223,7 @@ fun MintDetailScreen(
                         style = InspectorRowStyle.Standard,
                         label = "Balance (${unit.uppercase()})",
                         value = unitBalances[unit]?.let {
-                            CurrencyAmount(it, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
+                            AmountFormatter().mintUnitText(it, unit, settings.useBitcoinSymbol)
                         } ?: "…",
                         leadingIcon = Icons.Outlined.Payments,
                         valueMonospaced = true,
@@ -457,7 +456,7 @@ fun MintDetailScreen(
                             if (settingDefault) return@PrimaryButton
                             settingDefault = true
                             setDefaultError = null
-                            walletManager.launch {
+                            scope.launch {
                                 runCatching { walletManager.setActiveMint(mint) }
                                     .onFailure { setDefaultError = it.userFacingWalletMessage }
                                 settingDefault = false
@@ -508,7 +507,7 @@ fun MintDetailScreen(
                 val target = mint ?: return@ActionConfirmationSheet
                 removingMint = true
                 removalError = null
-                walletManager.launch {
+                scope.launch {
                     try {
                         walletManager.removeMint(target)
                         onClose()
@@ -749,23 +748,6 @@ private fun mintContactIcon(method: String): ImageVector = when (method.trim().l
     "website", "url", "web" -> Icons.Outlined.Public
     "telegram" -> Icons.Outlined.Send
     else -> Icons.Outlined.Person
-}
-
-/**
- * Fiat caption beneath a sat balance (iOS `showFiat`): only when the user's
- * fiat-balance preference is on and a usable BTC price is loaded. Sub-cent
- * conversions stay hidden (`AmountFormatter.formatFiat` returns null), and
- * non-sat unit balances never reach here — they render native-only.
- */
-internal fun mintSatBalanceFiatSecondary(
-    balanceSats: Long,
-    showFiat: Boolean,
-    btcPrice: Double,
-    currencyCode: String,
-    formatter: AmountFormatter = AmountFormatter(),
-): String? {
-    if (!showFiat || btcPrice <= 0) return null
-    return formatter.formatFiat(balanceSats, btcPrice, currencyCode)
 }
 
 // Inline copy-row glyph (smaller than the body 20dp).

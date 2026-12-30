@@ -753,6 +753,15 @@ final class PrivacyDefaultPersistenceTests: XCTestCase {
         XCTAssertEqual(SettingsStore(storage: storage).receivePrivacyPreference, .standard)
     }
 
+    /// Installed wallets hold these names; Savings settings are device settings.
+    func testSavingsSettingsKeepTheirStoredNames() {
+        XCTAssertEqual(OnchainRailSettings.Keys.savingsEnabled, "settings.onchain.savingsEnabled")
+        XCTAssertEqual(OnchainRailSettings.Keys.servers, "settings.onchain.servers")
+        XCTAssertEqual(OnchainRailSettings.Keys.networkOverride, "settings.onchain.networkOverride")
+        XCTAssertEqual(StorageKeys.sendPrivacyPreference, "settings.sendPrivacyPreference")
+        XCTAssertEqual(StorageKeys.receivePrivacyPreference, "settings.receivePrivacyPreference")
+    }
+
     func testIsADevicePreferenceNotWalletData() {
         for key in [StorageKeys.sendPrivacyPreference, StorageKeys.receivePrivacyPreference] {
             XCTAssertFalse(key.hasPrefix(StorageKeys.walletDataPrefix), key)
@@ -765,7 +774,7 @@ final class PrivacyDefaultPersistenceTests: XCTestCase {
         let storage = InMemoryStorage()
         let store = SettingsStore(storage: storage)
         store.sendPrivacyPreference = .standard
-        let manager = SettingsManager(settingsStore: store, secureStorage: KeychainService())
+        let manager = SettingsManager(settingsStore: store)
         XCTAssertEqual(manager.sendPrivacyPreference, .standard)
         XCTAssertEqual(manager.receivePrivacyPreference, .private)
 

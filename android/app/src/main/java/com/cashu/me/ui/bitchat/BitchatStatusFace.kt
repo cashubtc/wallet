@@ -4,9 +4,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import com.cashu.me.Core.mintDisplayName
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
+import com.cashu.me.mints.mintDisplayName
+import com.cashu.me.nearby.BitchatCopy
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
@@ -24,7 +25,7 @@ internal fun BitchatStatusFace(
 ) {
     val receiver = state.confirmedOffer ?: state.selectedRequest
     val amountLabel = state.paidAmount?.takeIf { it > 0L }?.let {
-        BitchatPresentation.formatAmount(it, state.paidUnit, context.formatter, context.useBitcoinSymbol)
+        context.formatter.mintUnitText(it, state.paidUnit, context.display.useBitcoinSymbol)
     }
     val mintName = state.paidMintUrl?.let { mintDisplayName(it, context.mints) }
     val failed = state.phase == BitchatSendPhase.Failure

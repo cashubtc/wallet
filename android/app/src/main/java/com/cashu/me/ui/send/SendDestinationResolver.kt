@@ -1,10 +1,10 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Core.PaymentRequestDecoder
-import com.cashu.me.Core.TokenParser
-import com.cashu.me.Core.compatibleMintsForCashuPaymentRequest
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.mints.compatibleMintsForCashuPaymentRequest
+import com.cashu.me.model.MintInfo
+import com.cashu.me.requests.PaymentRequestDecodeResult
+import com.cashu.me.requests.PaymentRequestDecoder
+import com.cashu.me.requests.TokenParser
 
 internal sealed interface SendDestinationResolution {
     data class Melt(
@@ -78,7 +78,7 @@ internal fun resolveSendDestination(
             knownAmount = null,
             requiresAmountEntry = true,
             prefillAmountSats = if (decoded is PaymentRequestDecodeResult.Onchain) {
-                com.cashu.me.Core.Rails.Bip21.parse(request)?.amountSat
+                com.cashu.me.rails.Bip21.parse(request)?.amountSat
             } else {
                 null
             },

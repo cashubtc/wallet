@@ -10,21 +10,21 @@ import com.cashu.me.App.AppContainerDependencies
 import com.cashu.me.App.MainActivity
 import com.cashu.me.App.UiRuntimePolicy
 import com.cashu.me.App.UiTestApplication
-import com.cashu.me.Core.CDK.CdkWalletGatewayImpl
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.NPCClient
-import com.cashu.me.Core.NPCQuote
-import com.cashu.me.Core.NPCService
+import com.cashu.me.cdk.CdkWalletGatewayImpl
+import com.cashu.me.format.PriceService
+import com.cashu.me.security.AppLockManager
+import com.cashu.me.nostr.NPCClient
+import com.cashu.me.nostr.NPCQuote
+import com.cashu.me.nostr.NPCService
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import kotlinx.coroutines.runBlocking
 
 enum class FixtureMode {

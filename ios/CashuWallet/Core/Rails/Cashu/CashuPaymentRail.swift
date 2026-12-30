@@ -40,7 +40,7 @@ final class CashuPaymentRail: SendingRail {
     var balance: RailBalance {
         RailBalance(
             spendableSat: walletManager?.balance ?? 0,
-            pendingIncomingSat: walletManager?.pendingBalance ?? 0,
+            pendingIncomingSat: 0,
             pendingOutgoingSat: 0
         )
     }

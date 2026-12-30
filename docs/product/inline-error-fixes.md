@@ -138,7 +138,7 @@ Two corollaries worth stating explicitly:
   The line is already there, so the note costs no room and the amount does not
   move. It wraps rather than truncating. The component is `AmountNoteLine`,
   reached through `CurrencyAmountDisplay(note:)` on iOS and
-  `AmountFlipDisplay(note =)` on Android. VoiceOver announces it with its
+  `AmountEntryHero(note =)` on Android. VoiceOver announces it with its
   severity; TalkBack hears it through a polite live region.
 - **After detail rows, the notice takes the rows' column** *(2026-12-04)*. A
   notice that follows a screen's Fee / Mint / Memo rows is set in their width

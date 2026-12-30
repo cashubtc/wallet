@@ -1,6 +1,6 @@
 package com.cashu.me.ui.onboarding
 
-import com.cashu.me.Core.Wallet.userFacingWalletMessage
+import com.cashu.me.wallet.userFacingWalletMessage
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -92,12 +92,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.CommitOutcome
-import com.cashu.me.Core.MnemonicInput
-import com.cashu.me.Core.NostrMintBackupService
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.WalletStartupFailure
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.security.CommitOutcome
+import com.cashu.me.security.MnemonicInput
+import com.cashu.me.nostr.NostrMintBackupService
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.wallet.WalletStartupFailure
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.IconSwap
@@ -519,14 +519,14 @@ internal fun OnboardingScreen(
                     progressState?.let { state ->
                         // `finishing` stays set until the handoff tears this
                         // subtree down — the curtain owns the rest.
-                        state.finishing = true
-                        walletManager.clearError()
+                        state.beginFinishing()
+                        walletManager.clearStartupFailure()
                         handoff.begin {
                             try {
                                 walletManager.completeRestore()
                             } catch (t: Throwable) {
                                 if (t is CancellationException) throw t
-                                walletManager.reportRestoreCompletionFailure()
+                                state.finishingFailed()
                             }
                         }
                     }
@@ -868,7 +868,7 @@ internal fun OnboardingScreen(
                         }
 
                         is OnboardingStep.RestoreProgress -> Column(Modifier.fillMaxSize()) {
-                            walletState.errorMessage?.let {
+                            progressState?.errorMessage?.let {
                                 InlineNotice(text = it, severity = NoticeSeverity.Error)
                             }
                             Text(
@@ -1771,4 +1771,4 @@ private fun RecommendedMintAvatar(name: String, url: String, iconUrl: String?, s
 
 /** iOS shortenUrl: strip scheme + trailing slash for display. */
 private fun shortenMintUrl(url: String): String =
-    com.cashu.me.Models.MintUrlIdentity.display(url)
+    com.cashu.me.model.MintUrlIdentity.display(url)

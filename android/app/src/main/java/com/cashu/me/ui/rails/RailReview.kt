@@ -1,24 +1,25 @@
 package com.cashu.me.ui.rails
 
+import com.cashu.me.format.AmountDisplayContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Core.PaymentRequestParser
-import com.cashu.me.Core.Rails.Cashu.CashuMeltDetail
-import com.cashu.me.Core.Rails.Cashu.CashuQuoteOptions
-import com.cashu.me.Core.Rails.Cashu.MintOnchainFeeTiers
-import com.cashu.me.Core.Rails.FeeTier
-import com.cashu.me.Core.Rails.PaymentPrivacy
-import com.cashu.me.Core.Rails.RailQuoteResult
-import com.cashu.me.Core.Rails.Onchain.OnchainQuoteDetail
-import com.cashu.me.Core.Rails.RailQuote
-import com.cashu.me.Core.Rails.RailQuoteOptions
-import com.cashu.me.Core.Rails.RouteOption
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.requests.PaymentRequestDecodeResult
+import com.cashu.me.requests.PaymentRequestParser
+import com.cashu.me.rails.cashu.CashuMeltDetail
+import com.cashu.me.rails.cashu.CashuQuoteOptions
+import com.cashu.me.rails.cashu.MintOnchainFeeTiers
+import com.cashu.me.rails.FeeTier
+import com.cashu.me.rails.PaymentPrivacy
+import com.cashu.me.rails.RailQuoteResult
+import com.cashu.me.rails.onchain.OnchainQuoteDetail
+import com.cashu.me.rails.RailQuote
+import com.cashu.me.rails.RailQuoteOptions
+import com.cashu.me.rails.RouteOption
 import com.cashu.me.ui.bitcoin.OnchainReviewSheets
 import com.cashu.me.ui.bitcoin.onchainBitcoinReviewModel
 import com.cashu.me.ui.components.DetailNote
@@ -56,11 +57,8 @@ internal class RailReviewContext(
     /** A payment that failed and returned here, said under the rows. */
     val confirmError: String?,
     val formatter: AmountFormatter,
-    val useBitcoinSymbol: Boolean,
-    val preferredPrimary: String,
-    val showFiat: Boolean,
-    val btcPrice: Double?,
-    val currencyCode: String,
+    /** How amounts read: the unit first, the bitcoin symbol, and fiat when it is on. */
+    val display: AmountDisplayContext,
     val onPay: () -> Unit,
     /** Prices this rail again with new options (a fee tier, coins). */
     val onOptionsChange: (RailQuoteOptions) -> Unit,
@@ -76,7 +74,9 @@ internal class RailReviewContext(
      */
     val onPickMint: () -> Unit,
     val canPickMint: Boolean,
-)
+) {
+    val useBitcoinSymbol: Boolean get() = display.useBitcoinSymbol
+}
 
 /**
  * The selected quote's review: each rail renders its own rows, chosen by the

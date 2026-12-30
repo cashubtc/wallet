@@ -1,5 +1,6 @@
 package com.cashu.me.ui.bitcoin
 
+import com.cashu.me.format.AmountDisplayContext
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -33,17 +34,17 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.AnnotatedString
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.OnchainDepositStatus
-import com.cashu.me.Core.Rails.Onchain.OnchainDirection
-import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
-import com.cashu.me.Core.Rails.Onchain.OnchainWalletException
-import com.cashu.me.Core.Rails.RailReceiveRequest
-import com.cashu.me.Core.Rails.UnifiedWallet
-import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Core.WalletHaptic
-import com.cashu.me.Core.rememberWalletHaptics
-import com.cashu.me.Models.OnchainRailDetails
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.quotes.OnchainDepositStatus
+import com.cashu.me.rails.onchain.OnchainDirection
+import com.cashu.me.rails.onchain.OnchainPaymentRail
+import com.cashu.me.rails.onchain.OnchainWalletException
+import com.cashu.me.rails.RailReceiveRequest
+import com.cashu.me.rails.UnifiedWallet
+import com.cashu.me.history.TransactionDisplay
+import com.cashu.me.ui.components.WalletHaptic
+import com.cashu.me.ui.components.rememberWalletHaptics
+import com.cashu.me.model.OnchainRailDetails
 import com.cashu.me.ui.components.ExplorerLinkRow
 import com.cashu.me.ui.components.LocalConfirmationToastController
 import com.cashu.me.ui.components.OnchainDepositProgress
@@ -228,7 +229,7 @@ internal fun BitcoinAddressReceiveFace(
                     label = "bitcoin-receive-hero",
                 ) { payment ->
                     if (payment && depositStatus != null) {
-                        val spoken = onchainDepositSpoken(depositStatus, requiredConfirmations, useBitcoinSymbol)
+                        val spoken = onchainDepositSpoken(depositStatus, requiredConfirmations, AmountDisplayContext(useBitcoinSymbol = useBitcoinSymbol))
                         Box(
                             modifier = Modifier
                                 .size(qrSize + CashuTheme.spacing.comfortable * 2)

@@ -4,36 +4,36 @@ import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.material3.SnackbarHostState
 import java.security.MessageDigest
-import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.CashuRequestListener
-import com.cashu.me.Core.CashuRequestStore
-import com.cashu.me.Core.DateDisplay
-import com.cashu.me.Core.MintDiscoveryManager
-import com.cashu.me.Core.NPCService
-import com.cashu.me.Core.Navigation.NavigationManager
-import com.cashu.me.Core.NostrMintBackupService
-import com.cashu.me.Core.NostrService
-import com.cashu.me.Core.NwcManager
-import com.cashu.me.Core.NfcReceive.NfcReceiveCoordinator
-import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
-import com.cashu.me.Core.Platform.AndroidConnectivityObserver
-import com.cashu.me.Core.Platform.WalletDatabasePathManager
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.PrimaryP2PKKey
-import com.cashu.me.Core.SentryService
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.Protocols.StorageKeys
+import com.cashu.me.security.AppLockManager
+import com.cashu.me.requests.CashuRequestListener
+import com.cashu.me.requests.CashuRequestStore
+import com.cashu.me.format.DateDisplay
+import com.cashu.me.mints.MintDiscoveryManager
+import com.cashu.me.nostr.NPCService
+import com.cashu.me.ui.navigation.NavigationManager
+import com.cashu.me.nostr.NostrMintBackupService
+import com.cashu.me.nostr.NostrService
+import com.cashu.me.nostr.NwcManager
+import com.cashu.me.settings.P2PKKeyStore
+import com.cashu.me.nfc.NfcReceiveCoordinator
+import com.cashu.me.nearby.BitchatPaymentCoordinator
+import com.cashu.me.storage.WalletDatabasePathManager
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.PrimaryP2PKKey
+import com.cashu.me.diagnostics.SentryService
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.ui.components.ComposePhoneClock
+import com.cashu.me.storage.StorageKeys
 import com.cashu.me.BuildConfig
-import com.cashu.me.Core.Rails.Cashu.CashuPaymentRail
-import com.cashu.me.Core.Rails.Cashu.cashuMeltOperations
-import com.cashu.me.Core.AppLogger
-import com.cashu.me.Core.Rails.Onchain.OnchainMintNetworkDetector
-import com.cashu.me.Core.Rails.Onchain.OnchainNetwork
-import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
-import com.cashu.me.Core.Rails.Onchain.OnchainRailActivation
-import com.cashu.me.Core.Rails.PaymentRailRegistry
-import java.io.File
+import com.cashu.me.rails.cashu.CashuPaymentRail
+import com.cashu.me.rails.cashu.cashuMeltOperations
+import com.cashu.me.diagnostics.AppLogger
+import com.cashu.me.rails.onchain.OnchainMintNetworkDetector
+import com.cashu.me.rails.onchain.OnchainNetwork
+import com.cashu.me.rails.onchain.OnchainPaymentRail
+import com.cashu.me.rails.onchain.OnchainRailActivation
+import com.cashu.me.rails.PaymentRailRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,13 +48,13 @@ class AppContainer(
     val walletStore = dependencies.walletStore(appContext)
     val cashuRequestStore = CashuRequestStore(walletStore)
     val settingsStore = dependencies.settingsStore(appContext)
-    val settingsManager = SettingsManager(settingsStore, secureStorage)
+    val settingsManager = SettingsManager(settingsStore)
+    val p2pkKeyStore = P2PKKeyStore(settingsStore, secureStorage)
     val appLockManager = dependencies.appLockManager(appContext, settingsManager)
     val sentryService = SentryService(appContext, settingsStore)
     val nostrService = NostrService(secureStorage, settingsStore)
     val navigationManager = NavigationManager()
     val snackbarHostState = SnackbarHostState()
-    val connectivityObserver = AndroidConnectivityObserver(appContext)
     val walletDatabasePathManager = WalletDatabasePathManager(appContext)
     val cdkGateway = dependencies.walletGateway()
     val nwcManager = NwcManager(
@@ -75,6 +75,7 @@ class AppContainer(
         walletStore = walletStore,
         cashuRequestStore = cashuRequestStore,
         settingsManager = settingsManager,
+        p2pkKeyStore = p2pkKeyStore,
         nostrService = nostrService,
         npcService = npcService,
         nwcManager = nwcManager,
@@ -119,17 +120,15 @@ class AppContainer(
         factory = dependencies.onchainWalletServiceFactory(),
         // Inside the wallet directory, so reset deletes it and a restore's
         // replacement moves it with the rest of the wallet.
-        databaseFile = { network ->
-            File(walletDatabasePathManager.walletDirectory, "onchain/bdk-${network.raw}.sqlite")
-        },
+        databaseFile = { network -> walletDatabasePathManager.onchainDatabaseFile(network.raw) },
         mnemonic = { secureStorage.loadString(StorageKeys.secureWalletMnemonic) },
         scope = railScope,
         allowDebugForce = BuildConfig.DEBUG,
         defaultNetwork = if (BuildConfig.DEBUG) {
-            com.cashu.me.Core.Rails.Onchain.OnchainNetwork.fromRaw(BuildConfig.ONCHAIN_DEFAULT_NETWORK)
-                ?: com.cashu.me.Core.Rails.Onchain.OnchainNetwork.Bitcoin
+            com.cashu.me.rails.onchain.OnchainNetwork.fromRaw(BuildConfig.ONCHAIN_DEFAULT_NETWORK)
+                ?: com.cashu.me.rails.onchain.OnchainNetwork.Bitcoin
         } else {
-            com.cashu.me.Core.Rails.Onchain.OnchainNetwork.Bitcoin
+            com.cashu.me.rails.onchain.OnchainNetwork.Bitcoin
         },
         syncEnabled = runtimePolicy.syncOnchainRail,
         savingsOnByDefault = runtimePolicy.savingsOnByDefault,
@@ -170,9 +169,26 @@ class AppContainer(
         scope = railScope,
     )
 
+    /** Idle until the application publishes this container and starts it. */
+    val runtime = AppRuntime(
+        policy = runtimePolicy,
+        walletState = walletManager.state,
+        settingsState = settingsManager.state,
+        services = ContainerRuntimeServices(
+            walletManager = walletManager,
+            cashuRequestListener = cashuRequestListener,
+            priceService = priceService,
+            npcService = npcService,
+            appLockManager = appLockManager,
+            readPhoneClockFormat = ::readPhoneClockFormat,
+            startOnchain = onchainRail::onAppForeground,
+            stopOnchain = onchainRail::onAppBackground,
+        ),
+    )
+
     init {
         // The mint's own calls name the network read from its deposit address (§1).
-        (cdkGateway as? com.cashu.me.Core.CDK.CdkWalletGatewayImpl)?.detectedMintNetwork = { mintUrl ->
+        (cdkGateway as? com.cashu.me.cdk.CdkWalletGatewayImpl)?.detectedMintNetwork = { mintUrl ->
             settingsManager.state.value.onchainMintNetworks[OnchainRailActivation.mintKey(mintUrl)]
                 ?.let(OnchainNetwork::fromRaw)
         }
@@ -186,12 +202,13 @@ class AppContainer(
         // Seed-derived primary P2PK key (iOS primaryP2PKPublicKey/PrivateKeyHex):
         // included in the signing set so ecash locked to the wallet's own key
         // (e.g. NPC locked quotes, locked receive requests) is redeemable.
-        settingsManager.primaryP2PKKeyProvider = provider@{
+        p2pkKeyStore.primaryP2PKKeyProvider = provider@{
             val privateKeyHex = nostrService.seedDerivedPrivateKeyHex() ?: return@provider null
             val publicKeyHex = nostrService.seedDerivedPublicKeyHex()
                 .takeIf { it.length == 64 } ?: return@provider null
             PrimaryP2PKKey(publicKey = "02$publicKeyHex", privateKeyHex = privateKeyHex)
         }
+        DateDisplay.phoneClock = ComposePhoneClock
         readPhoneClockFormat()
     }
 

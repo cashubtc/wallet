@@ -44,7 +44,8 @@ class SendRailGuardTest {
     private companion object {
         val FORBIDDEN = listOf(
             Regex("""\bOnchainPaymentRail\b"""),
-            Regex("""\brails\??\.onchain\b"""),
+            // The rail on LocalPaymentRails, not the `com.cashu.me.rails.onchain` package.
+            Regex("""(?<![\w.])rails\??\.onchain\b"""),
             Regex("""\bBdkOnchain"""),
             Regex("""org\.bitcoindevkit"""),
         )

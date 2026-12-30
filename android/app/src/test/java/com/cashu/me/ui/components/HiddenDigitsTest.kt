@@ -1,7 +1,7 @@
 package com.cashu.me.ui.components
 
 import androidx.compose.ui.text.AnnotatedString
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.format.AmountFormatter
 import com.cashu.me.ui.theme.CashuFonts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

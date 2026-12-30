@@ -97,11 +97,9 @@ final class OnchainRailSettings {
     /// rail with `-onchainDebugForceNetwork`).
     var savingsOnByDefault: Bool {
         #if DEBUG
-        let environment = ProcessInfo.processInfo.environment
-        if IntegrationTestConfig.shouldUseDeterministicUIRuntime {
-            return environment["UITEST_SAVINGS_DEFAULT_ON"] == "1"
-        }
-        if environment["XCTestConfigurationFilePath"] != nil { return false }
+        let test = AppRuntime.current.test
+        if test.isEnabled { return test.savingsOnByDefault }
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return false }
         #endif
         return true
     }

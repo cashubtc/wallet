@@ -12,20 +12,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.mintDisplayName
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.TokenParser
-import com.cashu.me.Core.Wallet.ReceiveFeeFailure
-import com.cashu.me.Core.Wallet.WalletMessage
-import com.cashu.me.Core.Wallet.walletMessage
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Models.PendingReceiveToken
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.ReceiveTokenPreview
-import com.cashu.me.Models.TokenInfo
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.mints.mintDisplayName
+import com.cashu.me.settings.normalizeP2PKPublicKeyForComparison
+import com.cashu.me.settings.P2PKKeyStore
+import com.cashu.me.requests.TokenParser
+import com.cashu.me.wallet.ReceiveFeeFailure
+import com.cashu.me.wallet.WalletMessage
+import com.cashu.me.wallet.walletMessage
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.model.PendingReceiveToken
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.ReceiveTokenPreview
+import com.cashu.me.model.TokenInfo
 import com.cashu.me.ui.components.rememberLastNonNull
 import com.cashu.me.ui.components.DetailRowGroup
 import com.cashu.me.ui.components.InspectorRow
@@ -120,7 +120,7 @@ internal fun p2pkLockStateForTargets(
     val canonicalTargets = targets
         .map(P2PKKeyDisplay::canonical)
         .filter(String::isNotEmpty)
-        .distinctBy(SettingsManager::normalizeP2PKPublicKeyForComparison)
+        .distinctBy(::normalizeP2PKPublicKeyForComparison)
     return if (canonicalTargets.isEmpty()) {
         P2PKLockState.Unlocked
     } else {
@@ -152,14 +152,14 @@ internal suspend fun tokenReviewDetails(
     token: String,
     info: TokenInfo,
     walletManager: WalletManager,
-    settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
 ): TokenReview {
     val p2pkLock = p2pkLockState(token) { targets ->
         // p2pkSigningKeysFor deliberately throws when no usable matching key is
         // held. Convert that expected guard into stable review state so an
         // unclaimable token can still identify its recipient before action.
         runCatching {
-            settingsManager.p2pkSigningKeysFor(targets).isNotEmpty()
+            p2pkKeyStore.p2pkSigningKeysFor(targets).isNotEmpty()
         }.getOrDefault(false)
     }
     return loadTokenReview(token, info, p2pkLock) { walletManager.previewReceiveToken(token) }
@@ -275,9 +275,6 @@ internal suspend fun claimToken(
 }
 
 /** "Receive later": persist the token for a future claim. */
-internal fun pendingReceiveTokenFrom(review: TokenReview): PendingReceiveToken =
-    pendingReceiveTokenFrom(review.token, review.info)
-
 internal fun pendingReceiveTokenFrom(token: String, info: TokenInfo): PendingReceiveToken =
     PendingReceiveToken(
         tokenId = PendingReceiveToken.idFor(token),
@@ -303,7 +300,7 @@ internal fun TokenInspectorRows(
     fee: Long?,
     p2pkLock: P2PKLockState?,
     formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
     modifier: Modifier = Modifier,
     mintName: String = mintDisplayName(info.mint, emptyList()),
     feeFailure: ReceiveFeeFailure? = null,
@@ -311,8 +308,6 @@ internal fun TokenInspectorRows(
     // the hero above; otherwise the row changes in place.
     fadesFeeOutcome: Boolean = false,
 ) {
-    val isSatToken = info.unit.equals("sat", ignoreCase = true)
-    val tokenCurrency = CurrencyRegistry.currencyForMintUnit(info.unit)
     val lockPresentation = p2pkLock?.presentation()
     DetailRowGroup(modifier = modifier) {
         AnimatedContent(
@@ -326,8 +321,7 @@ internal fun TokenInspectorRows(
             if (failed) {
                 InspectorRow(
                     label = "Amount",
-                    value = if (isSatToken) formatter.formatWalletSats(info.amount, useBitcoinSymbol)
-                        else CurrencyAmount(info.amount, tokenCurrency).formatted(),
+                    value = formatter.mintUnitText(info.amount, info.unit, display.useBitcoinSymbol),
                 )
             } else {
                 // The last fee shown, so a closing row keeps its words; a row
@@ -337,10 +331,10 @@ internal fun TokenInspectorRows(
                 QuietReveal(visible = fee == null || fee > 0L) {
                     InspectorRow(
                         label = "Fee",
-                        value = when {
-                            loading || chargedFee == null -> ""
-                            isSatToken -> formatter.formatWalletSats(chargedFee, useBitcoinSymbol)
-                            else -> CurrencyAmount(chargedFee, tokenCurrency).formatted()
+                        value = if (loading || chargedFee == null) {
+                            ""
+                        } else {
+                            formatter.mintUnitText(chargedFee, info.unit, display.useBitcoinSymbol)
                         },
                         loading = loading,
                     )
@@ -397,7 +391,7 @@ internal fun TokenInspectorRows(
 internal fun TokenClaimTerminal(
     status: TokenClaimStatus,
     formatter: AmountFormatter,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
     onDone: () -> Unit,
     onRetry: () -> Unit,
     knownMints: List<MintInfo> = emptyList(),
@@ -415,11 +409,8 @@ internal fun TokenClaimTerminal(
         is TokenClaimStatus.Claimed -> ClaimRows(status.amount, status.fee, status.unit, status.mint)
         is TokenClaimStatus.Failed -> ClaimRows(status.amount, status.fee, status.unit, status.mint)
     }
-    fun formattedClaimAmount(value: Long, unit: String): String = if (unit.equals("sat", ignoreCase = true)) {
-        formatter.formatWalletSats(value, useBitcoinSymbol)
-    } else {
-        CurrencyAmount(value, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
-    }
+    fun formattedClaimAmount(value: Long, unit: String): String =
+        formatter.mintUnitText(value, unit, display.useBitcoinSymbol)
     PaymentStatusScreen(
         phase = phase,
         successAmount = rowData?.let { formattedClaimAmount(it.amount, it.unit) },

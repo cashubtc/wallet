@@ -40,17 +40,6 @@ enum PaymentMethodKind: String, CaseIterable, Codable, Hashable, Sendable {
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .bolt11:
-            return "\u{26A1}"
-        case .bolt12:
-            return "\u{1F517}"
-        case .onchain:
-            return "\u{20BF}"
-        }
-    }
-
     /// Why Send's mint picker can't offer a mint for a payment with this
     /// method (Android `meltUnavailableReason` parity).
     func meltUnavailableReason(amountless: Bool) -> String {
@@ -85,18 +74,6 @@ enum PaymentMethodKind: String, CaseIterable, Codable, Hashable, Sendable {
             return "Reusable invoice"
         case .onchain:
             return "On-chain address"
-        }
-    }
-
-    /// One-line descriptor shown beneath `friendlyTitle` in the picker sheet.
-    var friendlyDescriptor: String {
-        switch self {
-        case .bolt11:
-            return "One-time, instant"
-        case .bolt12:
-            return "Share once, paid many times"
-        case .onchain:
-            return "Slower, for larger amounts"
         }
     }
 
@@ -138,10 +115,6 @@ enum PaymentMethodKind: String, CaseIterable, Codable, Hashable, Sendable {
 
     var requiresMintAmount: Bool {
         self != .bolt12 && self != .onchain
-    }
-
-    var supportsOptionalMintAmount: Bool {
-        self == .bolt12
     }
 
 }
@@ -201,9 +174,6 @@ enum ReceiveMethodOption: Hashable, Identifiable, CaseIterable {
     /// Monochrome SF Symbol for the trailing glyph / nav-bar switcher. Both
     /// reusable rows share BOLT12's `arrow.2.squarepath`.
     var navSymbol: String { method.navSymbol }
-
-    /// Verb-phrase CTA, reused on the amount screen for the fixed path.
-    var createActionTitle: String { method.createActionTitle }
 
     /// Ordered picker rows for a set of supported rails. BOLT12 surfaces a single
     /// amountless "Reusable invoice" row (the fixed-amount row was retired); every

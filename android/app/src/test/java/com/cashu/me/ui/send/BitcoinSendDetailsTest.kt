@@ -1,8 +1,8 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.Rails.PaymentRailID
-import com.cashu.me.Core.Rails.RailSendResult
-import com.cashu.me.Models.MeltPaymentResult
+import com.cashu.me.rails.PaymentRailID
+import com.cashu.me.rails.RailSendResult
+import com.cashu.me.model.MeltPaymentResult
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

@@ -1,6 +1,6 @@
 package com.cashu.me.ui.onboarding
 
-import com.cashu.me.Core.normalizeUserMintUrl
+import com.cashu.me.mints.normalizeUserMintUrl
 
 internal const val InvalidFirstMintUrlMessage = "That doesn't look like a mint URL."
 

@@ -1,0 +1,16 @@
+package com.cashu.me.cdk
+
+import com.cashu.me.model.ReceiveTokenPreview
+import com.cashu.me.model.TokenInfo
+import org.cashudevkit.TokenData
+
+internal fun TokenData.toReceiveTokenPreview(): ReceiveTokenPreview {
+    val fee = requireNotNull(redeemFee) { "The mint's receive fee is not available. Try again." }.value
+    require(fee <= Long.MAX_VALUE.toULong() && value.value <= Long.MAX_VALUE.toULong()) {
+        "The mint returned an invalid receive amount or fee."
+    }
+    return ReceiveTokenPreview(
+        info = TokenInfo(value.value.toLong(), mintUrl.url, unit.toDomainUnit(), memo, proofs.size),
+        fee = fee.toLong(),
+    )
+}

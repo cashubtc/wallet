@@ -4,11 +4,11 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.test.fixtures.AppTestFixture
 import com.cashu.me.test.fixtures.FakeWalletGateway
 import com.cashu.me.test.fixtures.FixtureMode

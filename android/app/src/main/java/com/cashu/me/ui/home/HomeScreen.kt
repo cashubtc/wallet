@@ -68,25 +68,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountDisplayText
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.DateDisplay
-import com.cashu.me.Core.displayMintUnitAmount
-import com.cashu.me.Core.HomeBalance
-import com.cashu.me.Core.Rails.PaymentRailID
-import com.cashu.me.Core.HomeBalanceCycle
-import com.cashu.me.Core.HomeBalanceStep
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Core.WalletHaptic
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.displayText
-import com.cashu.me.Core.rememberWalletHaptics
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayText
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.DateDisplay
+import com.cashu.me.format.displayMintUnitAmount
+import com.cashu.me.format.HomeBalance
+import com.cashu.me.format.HomeBalanceCycle
+import com.cashu.me.format.HomeBalanceStep
+import com.cashu.me.format.CurrencyRegistry
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.history.TransactionDisplay
+import com.cashu.me.ui.components.WalletHaptic
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.format.displayText
+import com.cashu.me.ui.components.rememberWalletHaptics
+import com.cashu.me.model.WalletTransaction
+import com.cashu.me.rails.PaymentRailID
 import com.cashu.me.ui.bitcoin.LocalPaymentRails
 import com.cashu.me.ui.bitcoin.collectUnifiedWalletState
 import com.cashu.me.ui.components.BalanceDisplay
@@ -177,15 +176,9 @@ fun HomeScreen(
     val shown = arrival.shown
     val shownBalancesByUnit = shown?.balancesByUnit ?: walletState.balancesByUnit
     val shownSatBalance = shown?.satBalance ?: walletState.balance
-    val balanceDisplay = remember(shownSatBalance, settings, priceState) {
-        formatter.displayText(
-            amountSats = shownSatBalance,
-            preferredPrimary = settings.homeBalancePrimary,
-            showFiat = settings.showFiatBalance && priceState.btcPrice > 0,
-            btcPrice = priceState.btcPrice,
-            currencyCode = settings.bitcoinPriceCurrency,
-            useBitcoinSymbol = settings.useBitcoinSymbol,
-        )
+    val display = AmountDisplayContext.of(settings, priceState, settings.homeBalancePrimary)
+    val balanceDisplay = remember(shownSatBalance, display) {
+        formatter.displayText(shownSatBalance, display)
     }
     // Once Savings exists, the balance's spoken value adds the split
     // between the two sources (onchain-wallet.md §2); nothing visible changes.
@@ -272,11 +265,11 @@ fun HomeScreen(
                         satAmount = balanceDisplay,
                         hidden = settings.hideBalances,
                         persistedUnit = settings.homeBalanceUnit,
-                        onUnitSelected = settingsManager::setHomeBalanceUnit,
+                        onUnitSelected = { value -> settingsManager.update { copy(homeBalanceUnit = value) } },
                         onCycle = onBalanceCycle,
                         receivedDeltas = arrival.receivedDeltas,
                         formatter = formatter,
-                        useBitcoinSymbol = settings.useBitcoinSymbol,
+                        display = display,
                         statusMessage = PREPARING_WALLET_LABEL.takeIf {
                             paymentActions.isPreparingWallet
                         },
@@ -391,15 +384,7 @@ fun HomeScreen(
                         // where it sits. The shell's HomeArrivalCoordinator
                         // times it so it starts with the balance roll.
                         Column(modifier = Modifier.animateItem()) {
-                            val amountDisplay = formatter.displayMintUnitAmount(
-                                amount = tx.amount,
-                                unit = tx.unit,
-                                preferredPrimary = settings.homeBalancePrimary,
-                                showFiat = settings.showFiatBalance,
-                                btcPrice = priceState.btcPrice,
-                                currencyCode = settings.bitcoinPriceCurrency,
-                                useBitcoinSymbol = settings.useBitcoinSymbol,
-                            )
+                            val amountDisplay = formatter.displayMintUnitAmount(tx.amount, tx.unit, display)
                             TransactionRow(
                                 model = TransactionRowModel(
                                     transaction = tx,
@@ -536,7 +521,7 @@ private fun HomeBalanceHero(
     receivedDeltas: Map<String, Long>,
     formatter: AmountFormatter,
     statusMessage: String?,
-    useBitcoinSymbol: Boolean = false,
+    display: AmountDisplayContext,
     /** Spoken after the sat balance: the Spending / Savings split, once Savings exists. */
     satAccessibilityDetail: String? = null,
 ) {
@@ -582,19 +567,12 @@ private fun HomeBalanceHero(
                         amount = if (isSat) {
                             satAmount
                         } else {
-                            AmountDisplayText(
-                                primary = CurrencyAmount(
-                                    balancesByUnit[unit] ?: 0L,
-                                    CurrencyRegistry.currencyForMintUnit(unit),
-                                ).formatted(),
-                                secondary = null,
-                                effectivePrimary = AmountDisplayPrimary.Sats,
-                            )
+                            formatter.displayText(balancesByUnit[unit] ?: 0L, display, unit)
                         },
                         hidden = hidden,
                         receivedDelta = receivedDeltas[unit.lowercase()],
                         formatter = formatter,
-                        useBitcoinSymbol = useBitcoinSymbol,
+                        display = display,
                         statusMessage = statusMessage,
                         onCycle = onCycle,
                         accessibilityDetail = satAccessibilityDetail.takeIf { isSat },
@@ -607,7 +585,7 @@ private fun HomeBalanceHero(
                     hidden = hidden,
                     receivedDelta = receivedDeltas["sat"],
                     formatter = formatter,
-                    useBitcoinSymbol = useBitcoinSymbol,
+                    display = display,
                     statusMessage = statusMessage,
                     onCycle = onCycle,
                     accessibilityDetail = satAccessibilityDetail,
@@ -664,7 +642,7 @@ private fun UnitBalancePage(
     formatter: AmountFormatter,
     statusMessage: String?,
     onCycle: (HomeBalanceStep) -> Unit,
-    useBitcoinSymbol: Boolean = false,
+    display: AmountDisplayContext,
     accessibilityDetail: String? = null,
 ) {
     val isSat = unit.equals("sat", ignoreCase = true)
@@ -685,7 +663,7 @@ private fun UnitBalancePage(
     )
     BalanceDisplay(
         amount = if (hidden) AmountFormatter.HiddenBalance else amount,
-        receivedDelta = receivedDelta?.let { receivedDeltaText(it, unit, formatter, hidden, useBitcoinSymbol) },
+        receivedDelta = receivedDelta?.let { receivedDeltaText(it, unit, formatter, hidden, display) },
         statusMessage = statusMessage,
         onPrimaryClick = { onCycle(next) },
         primaryClickLabel = phrase.replaceFirstChar { it.uppercase() },
@@ -714,18 +692,15 @@ private fun receivedDeltaText(
     unit: String,
     formatter: AmountFormatter,
     hidden: Boolean,
-    useBitcoinSymbol: Boolean,
+    display: AmountDisplayContext,
 ): String =
     if (hidden) {
         AmountFormatter.HiddenDelta
-    } else if (unit.equals("sat", ignoreCase = true)) {
+    } else if (CurrencyRegistry.isSatoshiUnit(unit)) {
         // iOS `formatAmountShort`: the ₿ prefix when the symbol is on, no word.
-        "+" + formatter.formatSats(amount, includeUnit = false, useBitcoinSymbol = useBitcoinSymbol)
+        "+" + formatter.formatSats(amount, includeUnit = false, useBitcoinSymbol = display.useBitcoinSymbol)
     } else {
-        "+" + CurrencyAmount(
-            amount,
-            CurrencyRegistry.currencyForMintUnit(unit),
-        ).formatted()
+        "+" + formatter.mintUnitText(amount, unit, display.useBitcoinSymbol)
     }
 
 private val PAGE_DOT_SIZE = 6.dp

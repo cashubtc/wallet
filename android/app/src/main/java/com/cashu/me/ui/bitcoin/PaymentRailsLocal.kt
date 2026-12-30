@@ -6,10 +6,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.mutableStateOf
-import com.cashu.me.Core.Rails.Onchain.OnchainRailState
-import com.cashu.me.Core.Rails.PaymentRailRegistry
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.WalletState
+import com.cashu.me.rails.onchain.OnchainRailState
+import com.cashu.me.rails.PaymentRailRegistry
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.wallet.WalletState
 
 /**
  * The app's rails, provided once by the shell. Null in previews and component

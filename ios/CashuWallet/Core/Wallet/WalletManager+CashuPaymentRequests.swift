@@ -86,7 +86,7 @@ enum CashuRequestRouteExplanation: Equatable, Sendable {
 /// Progress checkpoints for the "Add mint & pay" flow, driven back to the
 /// confirm screen's overlay so the user sees what's happening.
 enum AddMintPayStage: Equatable {
-    case addingMint, preparingTransfer, waitingForPayment, minting, paying
+    case addingMint, preparingTransfer, waitingForPayment, minting
 }
 
 /// Thrown by the acquire-then-pay flow when no held mint can bankroll the
@@ -99,10 +99,13 @@ struct NeedsExternalTopUp: Error {
 }
 
 /// Thrown when the Lightning payment landed but the mint hasn't issued proofs
-/// yet — a soft, self-healing state (History refresh / claim retries finish it).
+/// yet: a soft state that heals by itself. Trying again waits for the same
+/// top-up and never pays for another (`CashuRequestTopUpEngine`).
 /// `funding` is the transfer that paid the top-up, when a held mint paid it, so
 /// the failure face can still show what that transfer cost.
 struct MintSettling: Error {
+    static let message = "Still settling — your balance will update shortly. Try again in a moment."
+
     var funding: MeltPaymentResult?
 }
 
@@ -155,12 +158,6 @@ enum CashuRequestTopUp {
         let sum = requested.addingReportingOverflow(feeBuffer)
         let needed = sum.overflow ? UInt64.max : sum.partialValue
         return needed > heldBalance ? needed - heldBalance : 0
-    }
-
-    static func mintAmount(requested: UInt64, inputFeePpk: UInt64, heldBalance: UInt64) -> UInt64 {
-        // A mint can't issue zero, and the route only funds a mint whose
-        // balance falls short, so at least one sat is always minted.
-        return max(1, shortfall(requested: requested, inputFeePpk: inputFeePpk, heldBalance: heldBalance))
     }
 }
 
@@ -243,7 +240,7 @@ extension WalletManager {
             resourceID: selectedMint.url,
             protectsBackgroundExecution: true,
             defaultFailureOutcome: .ambiguousFailure
-        ) {
+        ) { lease in
             let wallet = try await walletRepository.getWallet(
                 mintUrl: MintUrl(url: selectedMint.url), unit: .sat
             )
@@ -254,7 +251,7 @@ extension WalletManager {
                     inspect: { ids in
                         var current = context
                         current.operationIDs = ids
-                        return try await self.sendRecoverySnapshot(wallet: wallet, context: current)
+                        return try await self.sendRecoverySnapshot(holding: lease, wallet: wallet, context: current)
                     },
                     recover: { _ = try await wallet.recoverIncompleteSagas() },
                     prepare: {
@@ -266,12 +263,12 @@ extension WalletManager {
                     reclaim: { _ = try await wallet.revokeSend(operationId: $0) }
                 )
             } catch {
-                await self.refreshBalanceAssumingWalletOperationLease()
-                await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
+                await self.refreshBalance(holding: lease)
+                await self.loadTransactions(holding: lease, includeRemoteObservations: false)
                 throw error
             }
-            await self.refreshBalanceAssumingWalletOperationLease()
-            await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
+            await self.refreshBalance(holding: lease)
+            await self.loadTransactions(holding: lease, includeRemoteObservations: false)
         }
     }
 
@@ -288,7 +285,7 @@ extension WalletManager {
                 kind: .feeEstimate,
                 resourceID: mintURL,
                 defaultFailureOutcome: .ambiguousFailure
-            ) {
+            ) { _ in
                 let wallet = try await walletRepository.getWallet(mintUrl: MintUrl(url: mintURL), unit: .sat)
                 let keysets = try await wallet.keysets(policy: .refresh)
                 let active = keysets.first(where: { $0.active == true }) ?? keysets.first
@@ -314,7 +311,7 @@ extension WalletManager {
             return try await operationCoordinator.perform(
                 kind: .feeEstimate,
                 resourceID: mintURL
-            ) {
+            ) { lease in
                 do {
                     let wallet = try await walletRepository.getWallet(mintUrl: MintUrl(url: mintURL), unit: .sat)
                     let options = SendOptions(
@@ -334,12 +331,13 @@ extension WalletManager {
                     try await prepared.cancel()
                     return fee
                 } catch {
-                    await self.captureWalletFailureDiagnostics(kind: .feeEstimate)
-                    await self.recoverWalletStateAfterFailureAssumingWalletOperationLease(
+                    await self.captureWalletFailureDiagnostics(holding: lease, kind: .feeEstimate)
+                    await self.recoverWalletStateAfterFailure(
+                        holding: lease,
                         kind: .feeEstimate,
                         preferredMintURL: mintURL
                     )
-                    await self.captureWalletFailureDiagnostics(kind: .feeEstimate)
+                    await self.captureWalletFailureDiagnostics(holding: lease, kind: .feeEstimate)
                     throw error
                 }
             }
@@ -370,18 +368,9 @@ extension WalletManager {
             .max { $0.balance < $1.balance }
     }
 
-    /// Whether some held mint could fund an `amount`-sat transfer into `targetMintURL`.
-    /// Lets the confirm screen choose between the cross-mint path and a top-up QR
-    /// (and word the fee row) before committing.
-    func hasFundingSource(excluding targetMintURL: String, amount: UInt64) -> Bool {
-        fundingSourceMint(excluding: targetMintURL, amount: amount) != nil
-    }
-
-    /// Add the required mint, acquire `amount` sats of ecash there, then pay the
-    /// request. Funds the target by transferring from a held mint over Lightning
-    /// (cross-mint swap). If no held mint can fund it, throws `NeedsExternalTopUp`
-    /// carrying the target mint quote so the caller can show a top-up QR instead.
-    /// `onStage` drives the caller's progress UI.
+    /// Add the required mint, fund it with what it is missing, then pay the
+    /// request: `CashuRequestTopUpEngine`. `onStage` drives the caller's
+    /// progress UI.
     /// Returns the funding transfer's result so the receipt can show its fee.
     @discardableResult
     func addMintAndPayCashuRequest(
@@ -390,120 +379,74 @@ extension WalletManager {
         targetMintURL: String,
         onStage: (AddMintPayStage) -> Void
     ) async throws -> MeltPaymentResult? {
-        // 1. Commit the mint to the wallet so the final pay can select it.
+        // Commit the mint to the wallet so the final pay can select it.
         onStage(.addingMint)
         try await operationCoordinator.perform(
             kind: .addMint,
             resourceID: targetMintURL
-        ) {
+        ) { _ in
             await self.mintService.ensureMintTracked(url: targetMintURL)
         }
-
-        // 2. Refresh live balances before computing the shortfall so we neither
-        //    under-fund from a stale-high cache nor mint an unnecessary 1 sat
-        //    if the target mint already received enough funds.
-        await refreshBalance()
-        let ppk = await mintInputFeePpk(mintURL: targetMintURL) ?? 0
-        let target = MintURLIdentity.normalized(targetMintURL)
-        let heldBalance = mints.first { MintURLIdentity.normalized($0.url) == target }?.balance ?? 0
-        let shortfall = CashuRequestTopUp.shortfall(
-            requested: amount, inputFeePpk: ppk, heldBalance: heldBalance
+        return try await cashuRequestTopUpEngine(for: summary).acquireAndPay(
+            encoded: summary.encoded, amount: amount, targetMintURL: targetMintURL, onStage: onStage
         )
-        if shortfall == 0 {
-            try await payCashuPaymentRequest(
-                encoded: summary.encoded,
-                customAmountSats: summary.amount == nil ? amount : nil,
-                preferredMintURL: targetMintURL
-            )
-            return nil
-        }
-        let mintAmount = shortfall
-
-        // 3. Mint quote at the TARGET mint → the bolt11 we must pay.
-        onStage(.preparingTransfer)
-        let targetQuote = try await createMintQuote(
-            amount: mintAmount, method: .bolt11, targetMintURL: targetMintURL
-        )
-
-        // 4-5. Fund it from a held mint, or hand off to an external top-up.
-        guard let source = fundingSourceMint(excluding: targetMintURL, amount: mintAmount) else {
-            throw NeedsExternalTopUp(targetQuote: targetQuote, targetMintURL: targetMintURL, mintAmount: mintAmount)
-        }
-
-        let meltQuote: MeltQuoteInfo
-        do {
-            meltQuote = try await createMeltQuote(request: targetQuote.request, preferredMintURL: source.url)
-        } catch let error as NFCPaymentError {
-            // Source can't actually cover amount + fee reserve → top up externally.
-            if case .insufficientBalance = error {
-                throw NeedsExternalTopUp(targetQuote: targetQuote, targetMintURL: targetMintURL, mintAmount: mintAmount)
-            }
-            throw error
-        }
-
-        // 6. Pay the target's invoice from the source mint.
-        onStage(.waitingForPayment)
-        let funding = try await meltTokens(quoteId: meltQuote.id, mintUrl: source.url)
-
-        // 7-9. Mint the proofs at the target and pay the request (shared tail).
-        onStage(.minting)
-        do {
-            try await finishTopUpAndPayCashuRequest(
-                summary,
-                amount: amount,
-                targetMintURL: targetMintURL,
-                targetQuoteId: targetQuote.id
-            )
-        } catch is MintSettling {
-            throw MintSettling(funding: funding)
-        }
-        return funding
     }
 
-    /// Mint the proofs for a now-paid target quote and pay the request. Shared by
-    /// the cross-mint path and the external top-up (`CashuTopUpInvoiceSheet`). If
-    /// the mint hasn't issued proofs in time, the pay fails with insufficient
-    /// balance → surfaced as `MintSettling` so the caller shows a soft "settling"
-    /// state rather than a hard error (the pending quote mints later).
+    /// Issue an externally paid top-up (`CashuTopUpInvoiceSheet`), then pay the
+    /// request. Throws `MintSettling` while the mint has not issued it.
     func finishTopUpAndPayCashuRequest(
         _ summary: CashuPaymentRequestSummary,
         amount: UInt64,
         targetMintURL: String,
         targetQuoteId: String
     ) async throws {
-        let minted = await mintWithRetries(quoteId: targetQuoteId)
-        do {
-            try await payCashuPaymentRequest(
-                encoded: summary.encoded,
-                customAmountSats: summary.amount == nil ? amount : nil,
-                preferredMintURL: targetMintURL
-            )
-        } catch {
-            // Only report "still settling" when minting hasn't issued proofs yet.
-            // Once proofs are issued, an insufficient-balance error won't heal
-            // on its own and retrying would double-melt from the source mint.
-            if !minted, error.isInsufficientBalanceError { throw MintSettling() }
-            throw error
-        }
+        try await cashuRequestTopUpEngine(for: summary).finishAndPay(
+            encoded: summary.encoded, amount: amount, targetMintURL: targetMintURL, quoteID: targetQuoteId
+        )
     }
 
-    /// Mint proofs for a paid quote, retrying so a slow/settling mint doesn't fail
-    /// the whole flow. Returns false if all attempts are exhausted (the pending
-    /// quote stays in the durable reconciliation ledger and is minted by the
-    /// foreground/startup sweep or an explicit History refresh).
-    private func mintWithRetries(quoteId: String) async -> Bool {
-        for attempt in 0..<8 {
-            guard !Task.isCancelled else { return false }
-            do {
-                _ = try await mintTokens(quoteId: quoteId)
-                return true
-            } catch {
-                if attempt < 7 {
-                    do { try await Task.sleep(for: .milliseconds(2500)) }
-                    catch { return false }
-                }
+    private func cashuRequestTopUpEngine(for summary: CashuPaymentRequestSummary) -> CashuRequestTopUpEngine {
+        CashuRequestTopUpEngine(
+            topUps: cashuRequestTopUps,
+            shortfall: { amount, targetMintURL in
+                // Refresh live balances before computing the shortfall so we
+                // neither under-fund from a stale-high cache nor mint an
+                // unnecessary 1 sat if the target already received enough.
+                await self.refreshBalance()
+                let ppk = await self.mintInputFeePpk(mintURL: targetMintURL) ?? 0
+                let target = MintURLIdentity.normalized(targetMintURL)
+                let heldBalance = self.mints.first { MintURLIdentity.normalized($0.url) == target }?.balance ?? 0
+                return CashuRequestTopUp.shortfall(requested: amount, inputFeePpk: ppk, heldBalance: heldBalance)
+            },
+            createTopUpQuote: { amount, targetMintURL in
+                try await self.createMintQuote(amount: amount, method: .bolt11, targetMintURL: targetMintURL)
+            },
+            fundingSource: { amount, targetMintURL in
+                self.fundingSourceMint(excluding: targetMintURL, amount: amount)
+            },
+            createFundingQuote: { request, sourceMintURL in
+                try await self.createMeltQuote(request: request, preferredMintURL: sourceMintURL)
+            },
+            fund: { quoteID, sourceMintURL in
+                try await self.meltTokens(quoteId: quoteID, mintUrl: sourceMintURL)
+            },
+            fundingEndedUnpaid: { quoteID in
+                (try? await self.operationCoordinator.perform(kind: .meltQuote, resourceID: quoteID) { _ in
+                    await self.lightningService.meltEndedUnpaid(quoteID: quoteID)
+                }) ?? false
+            },
+            issue: { quoteID, force in
+                await self.refreshPendingMintQuote(
+                    quoteId: quoteID, confirmationOwner: nil, force: force
+                )?.quote
+            },
+            pay: { encoded, amount, targetMintURL in
+                try await self.payCashuPaymentRequest(
+                    encoded: encoded,
+                    customAmountSats: summary.amount == nil ? amount : nil,
+                    preferredMintURL: targetMintURL
+                )
             }
-        }
-        return false
+        )
     }
 }

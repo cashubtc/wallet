@@ -37,8 +37,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.WalletHaptic
-import com.cashu.me.Core.rememberWalletHaptics
+import com.cashu.me.ui.components.WalletHaptic
+import com.cashu.me.ui.components.rememberWalletHaptics
 import com.cashu.me.ui.components.CanvasDivider
 import com.cashu.me.ui.components.CashuModalBottomSheet
 import com.cashu.me.ui.components.CompactSheetContent

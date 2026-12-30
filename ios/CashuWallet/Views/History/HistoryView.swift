@@ -4,6 +4,8 @@ struct HistoryView: View {
     @EnvironmentObject var walletManager: WalletManager
     /// One history across the ecash and on-chain rails.
     @EnvironmentObject private var rails: PaymentRailRegistry
+    @Environment(WalletMints.self) private var walletMints
+    @Environment(WalletHistory.self) private var walletHistory
     @ObservedObject var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @ObservedObject private var requestStore = CashuRequestStore.shared
@@ -92,7 +94,7 @@ struct HistoryView: View {
                     // fresh wallet on a blank screen.
                     if Self.showsEmptyState(
                         didInitialLoad: didInitialLoad,
-                        hasLoadedTransactions: walletManager.hasLoadedTransactions
+                        hasLoadedTransactions: walletHistory.hasLoaded
                     ) {
                         ScrollView {
                             emptyStateView
@@ -425,7 +427,7 @@ struct HistoryView: View {
 
     /// Ecash and on-chain rail rows, newest first.
     private var allTransactions: [WalletTransaction] {
-        rails.mergedTransactions(walletManager.transactions)
+        rails.mergedTransactions(walletHistory.transactions)
     }
 
     /// Set of CDK transaction ids that are claimed by some Cashu Request.
@@ -440,7 +442,7 @@ struct HistoryView: View {
     private var receivedTotalByRequestID: [String: UInt64] {
         Self.receivedTotalsByRequestID(
             requests: requestStore.requests,
-            transactions: walletManager.transactions
+            transactions: walletHistory.transactions
         )
     }
 
@@ -483,7 +485,7 @@ struct HistoryView: View {
             .map(HistoryItem.transaction)
 
         let transactionDates = Dictionary(
-            walletManager.transactions.map { ($0.id, $0.date) },
+            walletHistory.transactions.map { ($0.id, $0.date) },
             uniquingKeysWith: { first, _ in first }
         )
         let reqItems: [HistoryItem] = requestStore.requests
@@ -516,7 +518,7 @@ struct HistoryView: View {
     private func matchesSearch(_ item: HistoryItem, receivedTotals: [String: UInt64]) -> Bool {
         switch item {
         case .transaction(let tx):
-            return HistorySearch.matches(query: searchText, transaction: tx, mints: walletManager.mints)
+            return HistorySearch.matches(query: searchText, transaction: tx, mints: walletMints.all)
         case .request(let req, _):
             return HistorySearch.matches(
                 query: searchText,
@@ -666,11 +668,9 @@ struct HistoryView: View {
             let display = AmountFormatter.displayMintUnitAmount(
                 amount: amount,
                 unit: request.unit,
-                preferredPrimary: settings.homeBalancePrimary,
-                showFiat: settings.showFiatBalance,
-                btcPrice: priceService.btcPriceUSD,
-                currencyCode: settings.bitcoinPriceCurrency,
-                useBitcoinSymbol: settings.useBitcoinSymbol
+                display: AmountDisplayContext(
+                    settings: settings, price: priceService, preferredPrimary: settings.homeBalancePrimary
+                )
             )
             amountPart = [display.primary, display.secondary]
                 .compactMap { $0 }
@@ -684,7 +684,7 @@ struct HistoryView: View {
     private func transactionRow(transaction: WalletTransaction) -> some View {
         TransactionRowView(
             transaction: transaction,
-            mints: walletManager.mints,
+            mints: walletMints.all,
             horizontalPadding: rowHorizontalPadding,
             verticalPadding: rowVerticalPadding,
             accessibilityHint: transaction.isPendingReceiveToken ? "Opens receive review" : "Opens transaction details"
@@ -774,7 +774,7 @@ private struct HistorySearchMount: ViewModifier {
 #if DEBUG
 #Preview {
     HistoryView()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
         .environmentObject(PaymentRailRegistry.preview())
 }
 #endif

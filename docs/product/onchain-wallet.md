@@ -161,8 +161,20 @@ The UI depends on rails through a small protocol; only the BDK adapter imports
 BDK. Leaving the on-chain rail out, or adding Lightning or PayPal later, means
 registering another rail, not changing screens.
 
+The rails live in `ios/CashuWallet/Core/Rails/` (folders `Cashu/`, `Onchain/`)
+and in the Android packages `com.cashu.me.rails`, `rails.cashu` and
+`rails.onchain` (`android/app/src/main/java/com/cashu/me/rails/`), each folder
+its package. Their screens are in `Views/Bitcoin/` and `ui/bitcoin`, `ui/rails`.
+Send's routed payment is held by `SendFlow` (`Views/Send/SendFlow.swift`,
+`ui/send/SendFlow.kt`), with the review in `Views/Send/RailReview.swift` and
+`ui/rails/RailReview.kt`; Receive's choice of source by `ReceiveRequestFlow`
+(`Views/Receive/`, `ui/receive/`). The preferences are declared with the other
+settings (`Core/Settings/SettingsStore.swift`, `settings/SettingsStore.kt`), and
+the wallet-scoped ones and the on-chain wallet's files are claimed in
+`WalletScopedComponents` on both platforms.
+
 ```
-Core/Rails/
+Core/Rails/ · rails/
   PaymentPrivacy            enum { private, standard }
   PaymentRail               protocol/interface, see below
   PaymentRailRegistry       holds rails; observable aggregated balance + activity; availability

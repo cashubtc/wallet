@@ -1,12 +1,12 @@
 package com.cashu.me.ui.bitcoin
 
-import com.cashu.me.Core.Rails.Onchain.OnchainOutpoint
-import com.cashu.me.Core.Rails.Onchain.OnchainPublicDescriptors
-import com.cashu.me.Core.Rails.Onchain.OnchainUtxo
-import com.cashu.me.Core.Rails.Onchain.SpeedUpAvailability
-import com.cashu.me.Core.Rails.Onchain.speedUpAvailability
-import com.cashu.me.Core.Rails.PaymentPrivacy
-import com.cashu.me.Core.SettingsState
+import com.cashu.me.rails.onchain.OnchainOutpoint
+import com.cashu.me.rails.onchain.OnchainPublicDescriptors
+import com.cashu.me.rails.onchain.OnchainUtxo
+import com.cashu.me.rails.onchain.SpeedUpAvailability
+import com.cashu.me.rails.onchain.speedUpAvailability
+import com.cashu.me.rails.PaymentPrivacy
+import com.cashu.me.settings.SettingsState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -90,13 +90,13 @@ class OnchainCopyTest {
 
     @Test
     fun `no fee rate is shown before estimates load, and standard rates say so`() {
-        val normal = com.cashu.me.Core.Rails.FeeSelection.Tier(com.cashu.me.Core.Rails.FeeTier.Normal)
+        val normal = com.cashu.me.rails.FeeSelection.Tier(com.cashu.me.rails.FeeTier.Normal)
         assertEquals("~1 hr", feeSelectionHint(normal, rates = null))
-        assertEquals("~1 hr · 12 sat/vB", feeSelectionHint(normal, com.cashu.me.Core.Rails.FeeTierRates(3.0, 12.0, 25.0)))
+        assertEquals("~1 hr · 12 sat/vB", feeSelectionHint(normal, com.cashu.me.rails.FeeTierRates(3.0, 12.0, 25.0)))
         assertEquals(null, feeRatesNote(rates = null, failed = false))
-        assertEquals(null, feeRatesNote(com.cashu.me.Core.Rails.FeeTierRates(3.0, 12.0, 25.0), failed = false))
-        assertTrue(feeRatesNote(com.cashu.me.Core.Rails.FeeTierRates.Fallback, failed = true)!!.startsWith("Couldn't load network fee estimates"))
-        assertTrue(feeRatesNote(com.cashu.me.Core.Rails.FeeTierRates.Fallback, failed = false)!!.contains("no fee estimates"))
+        assertEquals(null, feeRatesNote(com.cashu.me.rails.FeeTierRates(3.0, 12.0, 25.0), failed = false))
+        assertTrue(feeRatesNote(com.cashu.me.rails.FeeTierRates.Fallback, failed = true)!!.startsWith("Couldn't load network fee estimates"))
+        assertTrue(feeRatesNote(com.cashu.me.rails.FeeTierRates.Fallback, failed = false)!!.contains("no fee estimates"))
     }
 
     @Test
@@ -121,9 +121,9 @@ class OnchainCopyTest {
 
     @Test
     fun `speed up settles once the payment confirms or is replaced`() {
-        val pending = com.cashu.me.Core.Rails.Onchain.OnchainTransaction(
+        val pending = com.cashu.me.rails.onchain.OnchainTransaction(
             txid = "d".repeat(64),
-            direction = com.cashu.me.Core.Rails.Onchain.OnchainDirection.Outgoing,
+            direction = com.cashu.me.rails.onchain.OnchainDirection.Outgoing,
             amountSat = 10_000,
             feeSat = 282,
             feeRateSatPerVb = 2.0,
@@ -133,8 +133,8 @@ class OnchainCopyTest {
             counterpartyAddress = null,
             signalsReplaceable = true,
         )
-        fun state(vararg txs: com.cashu.me.Core.Rails.Onchain.OnchainTransaction) =
-            com.cashu.me.Core.Rails.Onchain.OnchainRailState(transactions = txs.toList())
+        fun state(vararg txs: com.cashu.me.rails.onchain.OnchainTransaction) =
+            com.cashu.me.rails.onchain.OnchainRailState(transactions = txs.toList())
         val id = pending.txid
         assertEquals(SpeedUpAvailability.Available, state(pending).speedUpAvailability(id))
         assertEquals(SpeedUpAvailability.Confirmed, state(pending.copy(confirmationHeight = 100)).speedUpAvailability(id))

@@ -37,7 +37,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.Rails.FeeTier
+import com.cashu.me.rails.FeeTier
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.PrimaryButton
@@ -185,11 +185,7 @@ internal fun BitcoinAddressReview(
                         PaymentConfirmationAmount(
                             amount = amount,
                             unit = "sat",
-                            preferredPrimary = context.preferredPrimary,
-                            showFiat = context.showFiat,
-                            btcPrice = context.btcPrice,
-                            currencyCode = context.currencyCode,
-                            useBitcoinSymbol = context.useBitcoinSymbol,
+                            display = context.display,
                             formatter = formatter,
                         )
                     }

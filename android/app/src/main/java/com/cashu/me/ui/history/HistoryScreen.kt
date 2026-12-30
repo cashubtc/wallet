@@ -75,20 +75,21 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.DateDisplay
-import com.cashu.me.Core.displayMintUnitAmount
-import com.cashu.me.Core.CashuRequestStore
-import com.cashu.me.Core.HistoryFilter
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.DateDisplay
+import com.cashu.me.format.displayMintUnitAmount
+import com.cashu.me.requests.CashuRequestStore
+import com.cashu.me.history.HistoryFilter
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.history.TransactionDisplay
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.CashuRequestRow
@@ -125,6 +126,7 @@ fun HistoryScreen(
     val rails = LocalPaymentRails.current
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
+    val display = AmountDisplayContext.of(settings, priceState, settings.homeBalancePrimary)
     val requestState by cashuRequestStore.state.collectAsState()
     val formatter = remember { AmountFormatter() }
     val scope = rememberCoroutineScope()
@@ -394,15 +396,7 @@ fun HistoryScreen(
                                 when (item) {
                                     is HistoryItem.Tx -> {
                                         val tx = item.transaction
-                                        val amountDisplay = formatter.displayMintUnitAmount(
-                                            amount = tx.amount,
-                                            unit = tx.unit,
-                                            preferredPrimary = settings.homeBalancePrimary,
-                                            showFiat = settings.showFiatBalance,
-                                            btcPrice = priceState.btcPrice,
-                                            currencyCode = settings.bitcoinPriceCurrency,
-                                            useBitcoinSymbol = settings.useBitcoinSymbol,
-                                        )
+                                        val amountDisplay = formatter.displayMintUnitAmount(tx.amount, tx.unit, display)
                                         TransactionRow(
                                             model = TransactionRowModel(
                                                 transaction = tx,
@@ -432,15 +426,7 @@ fun HistoryScreen(
                                         )
                                     }
                                     is HistoryItem.Req -> {
-                                        val amountDisplay = requestRowDisplay(
-                                            request = item.request,
-                                            formatter = formatter,
-                                            preferredPrimary = settings.homeBalancePrimary,
-                                            showFiat = settings.showFiatBalance,
-                                            btcPrice = priceState.btcPrice,
-                                            currencyCode = settings.bitcoinPriceCurrency,
-                                            useBitcoinSymbol = settings.useBitcoinSymbol,
-                                        )
+                                        val amountDisplay = requestRowDisplay(item.request, formatter, display)
                                         SwipeToRemoveRow(
                                             onRemove = { requestPendingDelete = item.request },
                                         ) {
@@ -565,7 +551,7 @@ internal sealed interface HistoryItem {
     }
 }
 
-internal data class HistorySection2(
+internal data class HistorySection(
     val title: String,
     val items: List<HistoryItem>,
 )
@@ -631,7 +617,7 @@ internal fun unifiedFiltered(
 internal fun groupHistoryItems(
     items: List<HistoryItem>,
     nowEpochMillis: Long,
-): List<HistorySection2> {
+): List<HistorySection> {
     if (items.isEmpty()) return emptyList()
     val zone = java.time.ZoneId.systemDefault()
     val today = java.time.Instant.ofEpochMilli(nowEpochMillis).atZone(zone).toLocalDate()
@@ -657,7 +643,7 @@ internal fun groupHistoryItems(
         buckets.getValue(key).add(item)
     }
     return buckets.mapNotNull { (title, list) ->
-        list.takeIf { it.isNotEmpty() }?.let { HistorySection2(title, it) }
+        list.takeIf { it.isNotEmpty() }?.let { HistorySection(title, it) }
     }
 }
 

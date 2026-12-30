@@ -12,10 +12,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.Services.ContactlessErrors
-import com.cashu.me.Core.Services.ContactlessLimits
-import com.cashu.me.Core.Services.ContactlessSpendPolicy
+import com.cashu.me.security.AppLockManager
+import com.cashu.me.nfc.ContactlessErrors
+import com.cashu.me.nfc.ContactlessLimits
+import com.cashu.me.nfc.ContactlessSpendPolicy
 import com.cashu.me.ui.components.CashuTextField
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.NoticeSeverity

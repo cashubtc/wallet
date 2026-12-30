@@ -1,26 +1,27 @@
 package com.cashu.me.ui.rails
 
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Core.Rails.Cashu.CashuMeltDetail
-import com.cashu.me.Core.Rails.Cashu.CashuQuoteOptions
-import com.cashu.me.Core.Rails.Cashu.MintOnchainFeeTiers
-import com.cashu.me.Core.Rails.FeeSelection
-import com.cashu.me.Core.Rails.FeeTier
-import com.cashu.me.Core.Rails.FeeTierRates
-import com.cashu.me.Core.Rails.Onchain.OnchainOutpoint
-import com.cashu.me.Core.Rails.Onchain.OnchainQuoteDetail
-import com.cashu.me.Core.Rails.Onchain.OnchainQuoteOptions
-import com.cashu.me.Core.Rails.PaymentPrivacy
-import com.cashu.me.Core.Rails.PaymentRailID
-import com.cashu.me.Core.Rails.RailQuote
-import com.cashu.me.Core.Rails.RailQuoteOptions
-import com.cashu.me.Core.Rails.RailQuoteResult
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MeltQuoteState
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.OnchainMeltFeeOption
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.requests.PaymentRequestDecodeResult
+import com.cashu.me.rails.cashu.CashuMeltDetail
+import com.cashu.me.rails.cashu.CashuQuoteOptions
+import com.cashu.me.rails.cashu.MintOnchainFeeTiers
+import com.cashu.me.rails.FeeSelection
+import com.cashu.me.rails.FeeTier
+import com.cashu.me.rails.FeeTierRates
+import com.cashu.me.rails.onchain.OnchainOutpoint
+import com.cashu.me.rails.onchain.OnchainQuoteDetail
+import com.cashu.me.rails.onchain.OnchainQuoteOptions
+import com.cashu.me.rails.PaymentPrivacy
+import com.cashu.me.rails.PaymentRailID
+import com.cashu.me.rails.RailQuote
+import com.cashu.me.rails.RailQuoteOptions
+import com.cashu.me.rails.RailQuoteResult
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MeltQuoteState
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.OnchainMeltFeeOption
+import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.ui.bitcoin.onchainBitcoinReviewModel
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.NoticeSeverity
@@ -58,11 +59,7 @@ class BitcoinReviewModelTest {
         requoting = requoting,
         confirmError = confirmError,
         formatter = AmountFormatter(),
-        useBitcoinSymbol = false,
-        preferredPrimary = "sats",
-        showFiat = false,
-        btcPrice = null,
-        currencyCode = "USD",
+        display = AmountDisplayContext(),
         onPay = {},
         onOptionsChange = { requested += it },
         onRetry = {},

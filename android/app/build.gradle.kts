@@ -88,6 +88,10 @@ android {
     }
 
     sourceSets.getByName("androidTest").assets.srcDir("../../CI/fixtures")
+    // Fakes with no Android dependency, used by the JVM and instrumented suites.
+    for (suite in listOf("test", "androidTest")) {
+        sourceSets.getByName(suite).kotlin.srcDir("src/sharedTest/java")
+    }
 
     testOptions {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
@@ -150,12 +154,13 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.bcprov)
     implementation(libs.cdk.android)
-    // On-chain rail (docs/product/onchain-wallet.md). Only Core/Rails/Onchain/Bdk* may import it.
+    // On-chain rail (docs/product/onchain-wallet.md). Only rails/onchain/Bdk* may import it.
     implementation(libs.bdk.android)
     implementation(libs.coil.compose)
     implementation(libs.sentry.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.core.ktx)
     androidTestImplementation(libs.androidx.test.runner)

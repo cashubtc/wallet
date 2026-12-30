@@ -25,9 +25,9 @@ extension WalletManager {
         guard walletRepository != nil else { return }
 
         do {
-            try await operationCoordinator.performIfIdle(kind: .pendingMeltPoll) {
+            try await operationCoordinator.performIfIdle(kind: .pendingMeltPoll) { lease in
                 var settledAny = false
-                for wallet in await self.trackedWalletsAssumingWalletOperationLease() {
+                for wallet in await self.trackedWallets(holding: lease) {
                     guard !Task.isCancelled else { break }
                     do {
                         let report = try await wallet.recoverIncompleteSagas()
@@ -44,8 +44,8 @@ extension WalletManager {
                 }
 
                 if settledAny {
-                    await self.refreshBalanceAssumingWalletOperationLease()
-                    await self.loadTransactionsAssumingWalletOperationLease(includeRemoteObservations: false)
+                    await self.refreshBalance(holding: lease)
+                    await self.loadTransactions(holding: lease, includeRemoteObservations: false)
                 }
             }
         } catch {

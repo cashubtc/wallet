@@ -1,0 +1,16 @@
+package com.cashu.me.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class RestoreMintResult(
+    val mintUrl: String,
+    val mintName: String,
+    /** Mint logo URL from CDK `fetchMintInfo` (iOS RestoreMintResult.iconUrl). */
+    val iconUrl: String? = null,
+    val spent: Long,
+    val unspent: Long,
+    val pending: Long,
+) {
+    val totalRecovered: Long get() = unspent + pending
+}

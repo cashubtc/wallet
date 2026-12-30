@@ -1,14 +1,15 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.Rails.PaymentDestination
-import com.cashu.me.Core.Rails.PaymentRailID
-import com.cashu.me.Core.Rails.RailSendResult
-import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.rails.PaymentDestination
+import com.cashu.me.rails.PaymentRailID
+import com.cashu.me.rails.RailSendResult
+import com.cashu.me.format.AmountEntry
+import com.cashu.me.history.TransactionDisplay
+import com.cashu.me.requests.PaymentRequestDecodeResult
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -27,9 +28,8 @@ class OnchainSendFlowTest {
         assertNull(resolution.knownAmount)
         assertEquals(200_000L, resolution.prefillAmountSats)
 
-        val context = UnifiedSendAmountEntry.context(preferredPrimary = "sats", btcPrice = 0.0)
-        val raw = UnifiedSendAmountEntry.rawForSats(resolution.prefillAmountSats!!, context)
-        assertEquals(200_000L, UnifiedSendAmountEntry.amountSats(raw, context))
+        val entry = AmountEntry().filled(resolution.prefillAmountSats!!)
+        assertEquals(200_000L, entry.baseUnits)
 
         val destination = PaymentDestination.from(resolution.request, resolution.decoded)
         // The mint is quoted with what was entered, the BIP21 URI.
@@ -76,12 +76,12 @@ class OnchainSendFlowTest {
 
     @Test
     fun `a shortfall blocks Continue only when no other rail can pay`() {
-        val short = UnifiedSendAmountValidation.InsufficientBalance
-        // Private off with the switch on review: go on, the mint may pay.
-        assertTrue(UnifiedSendAmountEntry.canContinue(short, anotherRailCanPay = true))
+        val short = AmountEntry(raw = "2000")
+        // Another source on review can pay: go on.
+        assertTrue(amountStepCanContinue(short, balance = 1_000, anotherRailCanPay = true))
         // Only one rail can pay: the shortfall stops here.
-        assertEquals(false, UnifiedSendAmountEntry.canContinue(short, anotherRailCanPay = false))
-        assertTrue(UnifiedSendAmountEntry.canContinue(UnifiedSendAmountValidation.Valid, anotherRailCanPay = false))
-        assertEquals(false, UnifiedSendAmountEntry.canContinue(UnifiedSendAmountValidation.Empty, anotherRailCanPay = true))
+        assertEquals(false, amountStepCanContinue(short, balance = 1_000, anotherRailCanPay = false))
+        assertTrue(amountStepCanContinue(short, balance = 5_000, anotherRailCanPay = false))
+        assertEquals(false, amountStepCanContinue(AmountEntry(raw = ""), balance = 5_000, anotherRailCanPay = true))
     }
 }

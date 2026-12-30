@@ -1,11 +1,11 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.CashuPaymentRequestRoute
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Models.MeltPaymentResult
-import com.cashu.me.Models.MeltPaymentSummary
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.mints.CashuPaymentRequestRoute
+import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltPaymentSummary
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MintInfo
+import com.cashu.me.requests.PaymentRequestDecodeResult
 import java.net.URI
 
 /** The rail the unified destination field locked onto. */
@@ -186,7 +186,7 @@ internal fun buildSendPaymentDetails(
  * payment whose fee grew or whose amount changed since review, so the two
  * normally agree; a Speed up later changes the fee, which History shows.
  */
-internal fun onchainSendPaymentDetails(quote: com.cashu.me.Core.Rails.RailSendQuote): SendPaymentDetails =
+internal fun onchainSendPaymentDetails(quote: com.cashu.me.rails.RailSendQuote): SendPaymentDetails =
     onchainSendPaymentDetails(quote.request.destination.address, quote.amountSat, quote.feeSat)
 
 /**
@@ -208,7 +208,7 @@ internal fun bitcoinSendPaymentDetails(
         textRow(
             SendPaymentDetailKey.Destination,
             "To",
-            com.cashu.me.Core.PaymentRequestDecoder.middleTruncated(address),
+            com.cashu.me.requests.PaymentRequestDecoder.middleTruncated(address),
             valueMonospaced = true,
         ),
         SendPaymentDetailRow(SendPaymentDetailKey.NetworkFee, "Network fee", networkFee, valueMonospaced = true),
@@ -219,7 +219,7 @@ internal fun bitcoinSendPaymentDetails(
 
 /** The rows for what was broadcast, keeping [sending]'s destination. */
 internal fun onchainSendPaymentDetails(
-    result: com.cashu.me.Core.Rails.RailSendResult,
+    result: com.cashu.me.rails.RailSendResult,
     sending: SendPaymentDetails,
 ): SendPaymentDetails {
     if (sending.rows.any { it.key == SendPaymentDetailKey.From }) {
@@ -239,7 +239,7 @@ internal fun onchainSendPaymentDetails(
             rows + textRow(
                 SendPaymentDetailKey.TransactionId,
                 "Transaction ID",
-                com.cashu.me.Core.TransactionDisplay.middleTruncated(txid),
+                com.cashu.me.history.TransactionDisplay.middleTruncated(txid),
                 valueMonospaced = true,
             ),
         )
@@ -409,7 +409,7 @@ private fun mintDisplayName(url: String): String =
         ?: url
 
 private fun sameMintUrl(left: String, right: String): Boolean =
-    com.cashu.me.Models.MintUrlIdentity.comparisonKey(left) == com.cashu.me.Models.MintUrlIdentity.comparisonKey(right)
+    com.cashu.me.model.MintUrlIdentity.comparisonKey(left) == com.cashu.me.model.MintUrlIdentity.comparisonKey(right)
 
 private fun textRow(
     key: SendPaymentDetailKey,

@@ -131,14 +131,6 @@ extension WalletManager {
         return (try? Cdk.mnemonicToEntropy(mnemonic: normalizedPhrase)) != nil
     }
 
-    /// Validate individual words and return which ones are invalid
-    func invalidMnemonicWords(_ phrase: String) -> [Int] {
-        let words = normalizeMnemonic(phrase).split(separator: " ").map(String.init)
-        return words.enumerated().compactMap { index, word in
-            bip39WordList.contains(word) ? nil : index
-        }
-    }
-
     func normalizeMnemonic(_ phrase: String) -> String {
         phrase
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -186,20 +178,7 @@ extension WalletManager {
         FileManager.default.ubiquityIdentityToken != nil
     }
 
-    func detectICloudBackup() -> ICloudBackupInfo? {
-        guard keychainService.hasSynchronizableMnemonic() else {
-            AppLogger.wallet.info("iCloud detect: no synchronizable seed → no backup")
-            return nil
-        }
-        let store = NSUbiquitousKeyValueStore.default
-        let urls = (store.array(forKey: ICloudKVKey.mintURLs) as? [String]) ?? []
-        let ts = store.double(forKey: ICloudKVKey.timestamp)
-        let timestamp = ts > 0 ? Date(timeIntervalSince1970: ts) : Date()
-        AppLogger.wallet.info("iCloud detect: seed present, \(urls.count) mint(s)")
-        return ICloudBackupInfo(mintURLs: urls, timestamp: timestamp)
-    }
-
-    /// Off-main variant of `detectICloudBackup`, for the iCloud-restore screen's
+    /// Looks for an iCloud backup off the main actor, for the iCloud-restore screen's
     /// entrance. The keychain query (`SecItemCopyMatching`) and the KV-store
     /// `synchronize()` flush both block the calling thread; on the main actor
     /// they stall the crossfade into the screen. `KeychainService` is stateless

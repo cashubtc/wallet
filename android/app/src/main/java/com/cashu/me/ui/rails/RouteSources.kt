@@ -7,14 +7,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import com.cashu.me.Core.Rails.Cashu.CashuMeltDetail
-import com.cashu.me.Core.Rails.PaymentPrivacy
-import com.cashu.me.Core.Rails.PaymentRailID
-import com.cashu.me.Core.Rails.RailQuoteResult
-import com.cashu.me.Core.Rails.RouteNote
-import com.cashu.me.Core.Rails.RouteOption
-import com.cashu.me.Core.Rails.RoutePlan
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.rails.cashu.CashuMeltDetail
+import com.cashu.me.rails.PaymentPrivacy
+import com.cashu.me.rails.PaymentRailID
+import com.cashu.me.rails.RailQuoteResult
+import com.cashu.me.rails.RouteNote
+import com.cashu.me.rails.RouteOption
+import com.cashu.me.rails.RoutePlan
+import com.cashu.me.model.MintInfo
 
 /*
  * Savings and Spending (docs/product/onchain-wallet.md §1): the wallet picks
@@ -102,11 +102,11 @@ object RouteSourceCopy {
 
 /** The mints that can pay [destination]'s on-chain melt, Spending's rows on Send. */
 fun spendingMintsForSend(mints: List<MintInfo>): List<MintInfo> =
-    mints.filter { it.canMelt(com.cashu.me.Models.PaymentMethodKind.Onchain) }
+    mints.filter { it.canMelt(com.cashu.me.model.PaymentMethodKind.Onchain) }
 
 /** The mints that can hand out an on-chain deposit address, Spending's rows on Receive. */
 fun spendingMintsForReceive(mints: List<MintInfo>): List<MintInfo> =
-    mints.filter { com.cashu.me.Models.PaymentMethodKind.Onchain in it.effectiveMintMethods }
+    mints.filter { com.cashu.me.model.PaymentMethodKind.Onchain in it.effectiveMintMethods }
 
 /** The mint the ecash rail's option is priced at, when it is. */
 val RouteOption.mintUrl: String?

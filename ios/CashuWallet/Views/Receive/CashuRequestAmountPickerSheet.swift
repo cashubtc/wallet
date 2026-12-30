@@ -9,54 +9,29 @@ struct CashuRequestAmountPickerSheet: View {
     /// the request's own unit base units (sats for `sat`, cents for usd/eur,
     /// integer for a custom unit).
     let currentAmount: UInt64?
-    /// The request's unit ("sat", "usd", "eur", or a custom unit string). Drives
-    /// whether entry is the sats↔fiat display flip or direct unit entry.
+    /// The request's unit ("sat", "usd", "eur", or a custom unit string). Sats
+    /// are typed in the wallet's display unit, any other unit in its own.
     let unit: String
     /// Called with the new amount on Done (`nil` = Any), in `unit`'s base units.
     /// Sheet dismisses afterwards.
     let onSelect: (UInt64?) -> Void
 
-    @State private var amountString: String
+    @State private var typedAmount: AmountEntry
 
     init(currentAmount: UInt64?, unit: String, onSelect: @escaping (UInt64?) -> Void) {
         self.currentAmount = currentAmount
         self.unit = unit
         self.onSelect = onSelect
-        // Seed the keypad string in the request's own unit so an existing amount
-        // round-trips exactly — sats convert to the current display flip, other
-        // units seed their minor-unit entry string directly.
-        if unit.lowercased() == "sat" {
-            let entry = PriceService.shared.entryUnit(preferred: SettingsManager.shared.amountDisplayPrimary)
-            let seed = currentAmount.map {
-                AmountFormatter.entryConverted(raw: String($0), from: .sats, to: entry)
-            } ?? ""
-            self._amountString = State(initialValue: seed)
-        } else {
-            let decimals = CurrencyRegistry.currency(forMintUnit: unit).decimals
-            let seed = currentAmount.map {
-                AmountFormatter.entryString(baseUnits: $0, decimals: decimals)
-            } ?? ""
-            self._amountString = State(initialValue: seed)
-        }
+        let empty = AmountEntry(unit: unit, display: AmountDisplayContext(settings: .shared, price: .shared))
+        self._typedAmount = State(initialValue: empty.filled(currentAmount ?? 0))
     }
 
-    private var isSat: Bool { unit.lowercased() == "sat" }
-    private var unitCurrency: any Currency { CurrencyRegistry.currency(forMintUnit: unit) }
-    private var unitDecimals: Int { unitCurrency.decimals }
-
-    /// The unit the sats keypad is entering in: fiat only when fiat is primary AND
-    /// a price is loaded, else sats (mirrors `CurrencyAmountDisplay.effectivePrimary`).
-    /// Unused for non-sat requests, which enter directly in their own unit.
-    private var entryUnit: AmountDisplayPrimary {
-        priceService.entryUnit(preferred: settings.amountDisplayPrimary)
-    }
-
-    /// The typed amount in the request's base units — sats for a sat request
-    /// (interpreted per `entryUnit`), else the unit's own minor units.
-    private var amountBaseUnits: UInt64 {
-        isSat
-            ? AmountFormatter.entrySats(raw: amountString, unit: entryUnit)
-            : AmountFormatter.entryBaseUnits(raw: amountString, decimals: unitDecimals)
+    /// The typed amount in the request's unit, at the current price.
+    private var amount: AmountEntry {
+        typedAmount.reexpressed(
+            unit: unit,
+            display: AmountDisplayContext(settings: settings, price: priceService)
+        )
     }
 
     var body: some View {
@@ -67,20 +42,18 @@ struct CashuRequestAmountPickerSheet: View {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
 
-                amountDisplay
-                    .padding(.horizontal)
-                    .frame(maxWidth: .infinity)
+                CurrencyAmountDisplay(
+                    entry: amount,
+                    primary: $settings.amountDisplayPrimary,
+                    accessibilityPrefix: "Request amount"
+                )
+                .padding(.horizontal)
+                .frame(maxWidth: .infinity)
 
                 Spacer(minLength: 0)
 
-                Group {
-                    if isSat {
-                        NumberPadAmountInput(amountString: $amountString, unit: entryUnit)
-                    } else {
-                        NumberPadAmountInput(amountString: $amountString, decimals: unitDecimals)
-                    }
-                }
-                .padding(.horizontal, NumberPadMetrics.gutter)
+                NumberPadAmountInput(entry: Binding(get: { amount }, set: { typedAmount = $0 }))
+                    .padding(.horizontal, NumberPadMetrics.gutter)
 
                 Button(action: confirm) {
                     Text("Done")
@@ -102,41 +75,12 @@ struct CashuRequestAmountPickerSheet: View {
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .walletSheetSurface(fillsScreen: true)
-        .onChange(of: entryUnit) { oldUnit, newUnit in
-            // Only the sats keypad flips between fiat and sats; a non-sat request
-            // stays in its own unit regardless of the display setting.
-            guard isSat else { return }
-            amountString = AmountFormatter.entryConverted(raw: amountString, from: oldUnit, to: newUnit)
-        }
-    }
-
-    @ViewBuilder
-    private var amountDisplay: some View {
-        if isSat {
-            CurrencyAmountDisplay(
-                sats: amountBaseUnits,
-                primary: $settings.amountDisplayPrimary,
-                role: .amountHero,
-                entryRaw: amountString
-            )
-            .accessibilityLabel("Request amount: \(amountString.isEmpty ? "0" : amountString) sats")
-        } else {
-            // Non-sat mint unit: show it directly, no BTC-price flip.
-            AmountLockup(
-                parts: AmountParts.parse(
-                    CurrencyAmount(value: amountBaseUnits, currency: unitCurrency).formatted()
-                ),
-                role: .amountHero,
-                value: Double(amountBaseUnits),
-                accessibilityPrefix: "Request amount"
-            )
-        }
+        .keepsAmountEntry($typedAmount, as: amount)
     }
 
     private func confirm() {
         HapticFeedback.selection()
-        let value = amountBaseUnits
-        onSelect(value > 0 ? value : nil)
+        onSelect(amount.isZero ? nil : amount.baseUnits)
         dismiss()
     }
 }

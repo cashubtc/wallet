@@ -100,11 +100,9 @@ struct OnchainTransactionDetailView: View {
             TransactionReceiptAmountPair(
                 transaction: transaction,
                 role: .amountConfirm,
-                preferredPrimary: settings.homeBalancePrimary,
-                showFiat: settings.showFiatBalance,
-                btcPrice: priceService.btcPriceUSD,
-                currencyCode: settings.bitcoinPriceCurrency,
-                useBitcoinSymbol: settings.useBitcoinSymbol
+                display: AmountDisplayContext(
+                    settings: settings, price: priceService, preferredPrimary: settings.homeBalancePrimary
+                )
             )
             .padding(.top, transaction.status == .completed ? 0 : 16)
         }

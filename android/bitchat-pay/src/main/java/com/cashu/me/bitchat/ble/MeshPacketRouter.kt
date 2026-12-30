@@ -197,9 +197,6 @@ class MeshPacketRouter(
 
     fun hasEstablishedNoise(peerId: String): Boolean = noiseSessions.hasEstablishedSession(peerId)
 
-    fun authenticatedRemoteStaticKey(peerId: String): ByteArray? =
-        noiseSessions.authenticatedRemoteStaticKey(peerId)
-
     /** The final handshake hash of the established Noise session with [peerId], if any. */
     fun handshakeHash(peerId: String): ByteArray? = noiseSessions.handshakeHash(peerId)
 

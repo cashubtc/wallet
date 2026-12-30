@@ -1,7 +1,7 @@
 package com.cashu.me.App
 
-import com.cashu.me.Core.normalizeUserMintUrl
-import com.cashu.me.Models.MintUrlIdentity
+import com.cashu.me.mints.normalizeUserMintUrl
+import com.cashu.me.model.MintUrlIdentity
 import com.cashu.me.ui.onboarding.FirstMintUrlDraft
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

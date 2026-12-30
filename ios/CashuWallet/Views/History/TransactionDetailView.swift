@@ -7,6 +7,8 @@ struct TransactionDetailView: View {
     /// Whether Savings exists: only then does a Bitcoin receipt name its
     /// source (Spending · <mint>); a Cashu-only wallet keeps its rows.
     @EnvironmentObject private var rails: PaymentRailRegistry
+    @Environment(WalletMints.self) private var walletMints
+    @Environment(WalletHistory.self) private var walletHistory
     /// Snapshot at open; [transaction] prefers the live wallet row so a
     /// successful open-check can flip Pending → Completed without dismissing.
     private let seed: WalletTransaction
@@ -32,7 +34,7 @@ struct TransactionDetailView: View {
     /// After a mint, CDK replaces the pending quote-id row with a new transaction
     /// id that still carries `quoteId` — follow that so status flips in place.
     private var transaction: WalletTransaction {
-        walletManager.transactions.liveDetail(
+        walletHistory.transactions.liveDetail(
             openId: seed.id,
             openQuoteId: seed.quoteId ?? seed.id
         ) ?? seed
@@ -104,7 +106,7 @@ struct TransactionDetailView: View {
     /// as `ReceiveLightningView` instead (see `ActivityReceipt`).
     var body: some View {
         ActivityDetailPage(
-            title: transaction.displayTitle(mints: walletManager.mints),
+            title: transaction.displayTitle(mints: walletMints.all),
             onShare: showsQR ? { showShareSheet = true } : nil
         ) {
             // The QR keeps its full size, even beside a description; the
@@ -149,10 +151,11 @@ struct TransactionDetailView: View {
         .task(id: monitoredQuoteID) {
             guard let quoteID = monitoredQuoteID else { return }
             if seed.monitorsMintQuoteWhileOpen {
-                await walletManager.monitorDisplayedMintQuote(quoteID: quoteID, homeHaptic: true)
+                // The history row shows what the watch finds.
+                for await _ in walletManager.watchMintQuote(quoteID: quoteID, confirmationOwner: .home) {}
             } else {
                 // Expired receipts still get a final late-payment recovery check.
-                await walletManager.refreshPendingMintQuote(quoteId: quoteID)
+                await walletManager.refreshPendingMintQuote(quoteId: quoteID, confirmationOwner: .home)
             }
         }
         .fullScreenCover(item: $claimReceiveToken) { pending in
@@ -164,7 +167,7 @@ struct TransactionDetailView: View {
                 },
                 claim: { try await walletManager.claimPendingReceiveToken(pending) }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
         }
     }
 
@@ -204,11 +207,9 @@ struct TransactionDetailView: View {
                     TransactionReceiptAmountPair(
                         transaction: transaction,
                         role: showsQR ? .amountCompact : .amountConfirm,
-                        preferredPrimary: settings.homeBalancePrimary,
-                        showFiat: settings.showFiatBalance,
-                        btcPrice: priceService.btcPriceUSD,
-                        currencyCode: settings.bitcoinPriceCurrency,
-                        useBitcoinSymbol: settings.useBitcoinSymbol
+                        display: AmountDisplayContext(
+                            settings: settings, price: priceService, preferredPrimary: settings.homeBalancePrimary
+                        )
                     )
                     // A deposit on its way says what it is waiting on under its
                     // amount, as the Receive sheet does, in place of a Status row.
@@ -296,7 +297,6 @@ struct TransactionDetailView: View {
         }
     }
 
-
     /// The stage of an incoming deposit that has been seen but not added yet.
     private var pendingDeposit: OnchainDepositStatus? {
         guard transaction.isPendingOnchainDeposit,
@@ -307,14 +307,16 @@ struct TransactionDetailView: View {
     private var requiredConfirmations: Int? {
         guard let mintUrl = transaction.mintUrl else { return nil }
         let normalized = MintURLIdentity.normalized(mintUrl)
-        return walletManager.mints.first { MintURLIdentity.normalized($0.url) == normalized }?
+        return walletMints.all.first { MintURLIdentity.normalized($0.url) == normalized }?
             .onchainMintConfirmations
     }
 
     private func retryDeposit() {
         guard let quoteID = transaction.mintQuoteIdForStatusRefresh else { return }
         HapticFeedback.selection()
-        Task { await walletManager.refreshPendingMintQuote(quoteId: quoteID, force: true) }
+        Task {
+            await walletManager.refreshPendingMintQuote(quoteId: quoteID, confirmationOwner: .home, force: true)
+        }
     }
 
     private var hasReceiptActions: Bool {
@@ -362,10 +364,9 @@ struct TransactionDetailView: View {
         }
     }
 
-
     private var pendingReceive: PendingReceiveToken? {
         guard transaction.isPendingReceiveToken, transaction.status == .pending else { return nil }
-        return walletManager.pendingReceiveTokens.first { $0.tokenId == transaction.id }
+        return walletHistory.pendingReceiveTokens.first { $0.tokenId == transaction.id }
     }
 
     /// The hero above the amount. An actionable request shows its QR; otherwise a
@@ -451,15 +452,15 @@ struct TransactionDetailView: View {
         if let transfer = transaction.transfer {
             // Both ends are the user's own mints; the Lightning payment between
             // them is plumbing, so its proof is not shown.
-            rows.append(("From", MintInfo.displayName(for: transfer.sourceMintURL, in: walletManager.mints), nil))
-            rows.append(("To", MintInfo.displayName(for: transfer.destinationMintURL, in: walletManager.mints), nil))
+            rows.append(("From", MintInfo.displayName(for: transfer.sourceMintURL, in: walletMints.all), nil))
+            rows.append(("To", MintInfo.displayName(for: transfer.destinationMintURL, in: walletMints.all), nil))
             return rows
         }
-        if transaction.kind == .onchain, isSatUnit, rails.isOnchainAvailable {
+        if transaction.kind == .onchain, CurrencyRegistry.isSatoshiUnit(transaction.unit), rails.isOnchainAvailable {
             // The same rows, in the same order, as the wallet's own on-chain
             // receipt (§8); a seen deposit's stage sits under its amount.
             let isOutgoing = transaction.type == .outgoing
-            let mintName = transaction.mintUrl.map { MintInfo.displayName(for: $0, in: walletManager.mints) }
+            let mintName = transaction.mintUrl.map { MintInfo.displayName(for: $0, in: walletMints.all) }
             return BitcoinReceiptRows.rows(BitcoinReceiptRows.Facts(
                 isOutgoing: isOutgoing,
                 amount: transaction.amount,
@@ -474,7 +475,7 @@ struct TransactionDetailView: View {
         }
         if transaction.kind == .onchain {
             if let mintUrl = transaction.mintUrl {
-                rows.append(("Mint", MintInfo.displayName(for: mintUrl, in: walletManager.mints), nil))
+                rows.append(("Mint", MintInfo.displayName(for: mintUrl, in: walletMints.all), nil))
             }
             // Address/txid are reference blobs — show the decoder's standard
             // 8…6 short form; tap-to-copy carries the full value.
@@ -486,7 +487,7 @@ struct TransactionDetailView: View {
             }
         } else {
             if let mintUrl = transaction.mintUrl {
-                rows.append(("Mint", MintInfo.displayName(for: mintUrl, in: walletManager.mints), nil))
+                rows.append(("Mint", MintInfo.displayName(for: mintUrl, in: walletMints.all), nil))
             }
             if let hash = transaction.descriptionHash {
                 rows.append(("Hash", PaymentRequestDecoder.middleTruncated(hash), hash))
@@ -498,16 +499,8 @@ struct TransactionDetailView: View {
         return rows
     }
 
-    private var isSatUnit: Bool {
-        CurrencyRegistry.isSatoshiUnit(transaction.unit)
-    }
-
     private var formattedNativeFee: String {
-        if isSatUnit { return AmountFormatter.sats(transaction.fee, useBitcoinSymbol: false) }
-        return CurrencyAmount(
-            value: transaction.fee,
-            currency: CurrencyRegistry.currency(forMintUnit: transaction.unit)
-        ).formatted()
+        AmountFormatter.mintUnitText(transaction.fee, unit: transaction.unit, useBitcoinSymbol: false)
     }
 
     // MARK: - Helpers
@@ -589,53 +582,21 @@ struct TransactionDetailView: View {
 struct TransactionReceiptAmountPair: View {
     let transaction: WalletTransaction
     let role: CashuTextRole
-    let preferredPrimary: AmountDisplayPrimary
-    let showFiat: Bool
-    let btcPrice: Double?
-    let currencyCode: String
-    let useBitcoinSymbol: Bool
-
-    static func display(
-        transaction: WalletTransaction,
-        preferredPrimary: AmountDisplayPrimary,
-        showFiat: Bool,
-        btcPrice: Double?,
-        currencyCode: String,
-        useBitcoinSymbol: Bool
-    ) -> AmountDisplayText {
-        AmountFormatter.displayMintUnitAmount(
-            amount: transaction.amount,
-            unit: transaction.unit,
-            preferredPrimary: preferredPrimary,
-            showFiat: showFiat,
-            btcPrice: btcPrice,
-            currencyCode: currencyCode,
-            useBitcoinSymbol: useBitcoinSymbol
-        )
-    }
-
-    private var amountDisplay: AmountDisplayText {
-        Self.display(
-            transaction: transaction,
-            preferredPrimary: preferredPrimary,
-            showFiat: showFiat,
-            btcPrice: btcPrice,
-            currencyCode: currencyCode,
-            useBitcoinSymbol: useBitcoinSymbol
-        )
-    }
+    let display: AmountDisplayContext
 
     var body: some View {
-        let display = amountDisplay
+        let amount = AmountFormatter.displayMintUnitAmount(
+            amount: transaction.amount, unit: transaction.unit, display: display
+        )
         VStack(spacing: AmountPairMetrics.spacing) {
             AmountLockup(
-                parts: display.primaryParts,
+                parts: amount.primaryParts,
                 role: role,
                 value: Double(transaction.amount),
                 accessibilityPrefix: "Amount"
             )
 
-            if let secondary = display.secondary {
+            if let secondary = amount.secondary {
                 Text(secondary)
                     .cashuText(.bodyEmphasis)
                     .monospacedDigit()
@@ -645,128 +606,6 @@ struct TransactionReceiptAmountPair: View {
         }
     }
 }
-
-/// Prose belongs to the inspector, with a native reader for longer descriptions.
-/// A short one ("Coffee") sits beside its label like any other row; one that
-/// doesn't fit on that line goes under the label, with Read more when cut.
-struct DescriptionDetailRow: View {
-    let description: String
-    @Environment(\.compactPaymentDetails) private var compactPaymentDetails
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var fullHeight: CGFloat = 0
-    @State private var previewHeight: CGFloat = 0
-    @State private var showFullDescription = false
-    @Environment(\.isActivityPage) private var isActivityPage
-
-    private var previewLines: Int {
-        compactPaymentDetails || verticalSizeClass == .compact || dynamicTypeSize.isAccessibilitySize ? 1 : 3
-    }
-
-    var body: some View {
-        content
-            .paymentDetailRow()
-            .activityNestedSurface(isPresented: $showFullDescription, pushes: isActivityPage) {
-                PaymentDescriptionView(description: description)
-            }
-    }
-
-    /// Beside the label when the whole description fits there on one line,
-    /// as `PaymentDetailPair` places other values; stacked at accessibility
-    /// sizes and for text that breaks lines of its own.
-    @ViewBuilder
-    private var content: some View {
-        if dynamicTypeSize.isAccessibilitySize || description.contains(where: \.isNewline) {
-            stacked
-        } else {
-            ViewThatFits(in: .horizontal) {
-                inline
-                stacked
-            }
-        }
-    }
-
-    private var inline: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text("Description")
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 16)
-            Text(description)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .textSelection(.enabled)
-                .accessibilityIdentifier("payment-description-preview")
-        }
-    }
-
-    private var stacked: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Description")
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if fullHeight > previewHeight + 1 {
-                    Button { showFullDescription = true } label: {
-                        Text("Read more")
-                            .fontWeight(.medium)
-                            .frame(minHeight: 44)
-                    }
-                    .accessibilityHint("Opens the full description")
-                }
-            }
-            Text(description)
-                .lineLimit(previewLines)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { previewHeight = $0 }
-                .background {
-                    Text(description)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
-                        .hidden()
-                        .accessibilityHidden(true)
-                }
-                .accessibilityIdentifier("payment-description-preview")
-        }
-    }
-}
-
-private struct PaymentDescriptionView: View {
-    let description: String
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.isActivityPage) private var isActivityPage
-
-    var body: some View {
-        if isActivityPage {
-            // Pushed from a receipt page: Back is the way out.
-            reader.activityPageChrome(title: "Description")
-        } else {
-            NavigationStack {
-                reader
-                    .navigationTitle("Description")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { dismiss() }
-                        }
-                    }
-            }
-        }
-    }
-
-    private var reader: some View {
-        ScrollView {
-            Text(description)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-                .padding()
-        }
-        .scrollBounceBehavior(.basedOnSize)
-    }
-}
-
 
 /// History keeps the original request controls on the shared activity page.
 struct CashuRequestReceiptView: View {
@@ -843,6 +682,7 @@ enum ActivityReceipt: Hashable {
 /// The page for a row, pushed on Home's or History's stack.
 struct ActivityReceiptPage: View {
     let receipt: ActivityReceipt
+    @EnvironmentObject private var walletManager: WalletManager
 
     var body: some View {
         switch receipt {
@@ -857,7 +697,7 @@ struct ActivityReceiptPage: View {
         case .request(let request):
             CashuRequestReceiptView(request: request)
         case .liveRequest(_, let quote):
-            ReceiveLightningView(quote: quote, pushed: true)
+            ReceiveLightningView(walletManager: walletManager, quote: quote, pushed: true)
         }
     }
 }

@@ -98,7 +98,7 @@ struct OnboardingChassisView<Accessory: View>: View {
                     // Footprint reservation — the capsule must not resize as
                     // the spinner takes over from the label. Same device as
                     // PaymentStatusView's invisible disabled CTA
-                    // (AuthorizingOverlay.swift).
+                    // (PaymentStatusView.swift).
                     Text(verbatim: " ")
                         .font(.body.weight(.semibold))
                         .opacity(0)
@@ -269,6 +269,34 @@ struct OnboardingStepHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, OnboardingMetrics.gutter)
+    }
+}
+
+/// A stage's entrance: Y-rise + a touch of blur ("materializing"), no opacity —
+/// the step transition owns the fade; doubling opacity here flickers. Tightened
+/// to 0.4 s / 12 pt / 0.07 s stagger so each screen settles crisply rather than
+/// drifting, and so the rise doesn't compound the new directional slide.
+/// Reduce Motion drops both the rise and the blur.
+///
+/// A stage sets `appeared` the moment it appears, with no delay: the step
+/// crossfade owns opacity, so the rise starts right away.
+struct OnboardingStagger<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let appeared: Bool
+    private let index: Int
+    private let content: Content
+
+    init(appeared: Bool, index: Int, @ViewBuilder content: () -> Content) {
+        self.appeared = appeared
+        self.index = index
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .offset(y: reduceMotion ? 0 : (appeared ? 0 : 12))
+            .blur(radius: reduceMotion ? 0 : (appeared ? 0 : 3))
+            .animation(.smooth(duration: 0.4).delay(Double(index) * 0.07), value: appeared)
     }
 }
 
