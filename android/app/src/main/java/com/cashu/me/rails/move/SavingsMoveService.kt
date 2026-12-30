@@ -152,6 +152,11 @@ class SavingsMoveService(
     private val lock = Any()
 
     init {
+        // A move's payout is the user's own money arriving: no arrival plays.
+        onchain.isOwnMoneyArrival = { transaction ->
+            transaction.direction == OnchainDirection.Incoming &&
+                records.value.isPayout(transaction.txid, transaction.counterpartyAddress, transaction.amountSat)
+        }
         // A Savings transaction seen for a move whose id wasn't saved yet (cut
         // off right after signing, or a payout arriving) is linked here.
         scope.launch {

@@ -3,6 +3,8 @@ package com.cashu.me.wallet
 import com.cashu.me.cdk.SagaRecoveryReport
 import com.cashu.me.model.MintQuoteState
 import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.model.SavingsMoveDirection
+import com.cashu.me.model.SavingsMoveRecord
 import com.cashu.me.wallet.WalletAreaFixture.Companion.MintUrl
 import com.cashu.me.wallet.WalletAreaFixture.Companion.withArea
 import org.junit.Assert.assertEquals
@@ -37,6 +39,34 @@ class MintQuoteCoordinatorTest {
         assertEquals(listOf(transfer.id), issuedTransfers)
         assertEquals(emptyList<ReceivedPaymentEvent>(), published)
         assertEquals(521L, state.balance)
+    }
+
+    @Test
+    fun `a move from Savings is issued without a receipt, on its screen or in a sweep`() = withArea {
+        val quotes = coordinator()
+        val watched = quotes.createMintQuote(21, PaymentMethodKind.Bolt11)
+        val swept = quotes.createMintQuote(33, PaymentMethodKind.Bolt11)
+        walletStore.saveSavingsMoves(
+            listOf(watched.id, swept.id).mapIndexed { index, quoteId ->
+                SavingsMoveRecord(
+                    id = "move-$index",
+                    direction = SavingsMoveDirection.ToSpending,
+                    mintUrl = MintUrl,
+                    quoteId = quoteId,
+                    address = "tb1qdeposit$index",
+                    amount = 21,
+                    createdAtEpochMillis = 1,
+                    state = SavingsMoveRecord.State.Committed,
+                )
+            },
+        )
+        listOf(watched, swept).forEach { gateway.markMintQuotePaid(it.id) }
+
+        assertEquals(21L, quotes.refreshPendingMintQuote(watched.id, ReceiveConfirmationOwner.InFlow).receivedAmount)
+        assertEquals(1, quotes.syncPendingMintQuotes(force = true))
+
+        assertEquals(554L, state.balance)
+        assertEquals(emptyList<ReceivedPaymentEvent>(), published)
     }
 
     @Test

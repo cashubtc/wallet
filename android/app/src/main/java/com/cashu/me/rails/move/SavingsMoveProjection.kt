@@ -327,3 +327,16 @@ object SavingsMoveProjection {
 
     private fun saturatingAdd(a: Long, b: Long): Long = if (Long.MAX_VALUE - a < b) Long.MAX_VALUE else a + b
 }
+
+/**
+ * Whether a Savings receive is a move's payout (to Savings): the user's own
+ * money arriving, never a payment received. Found by its txid once the move
+ * knows it, else by Savings' address and the move's amount (iOS `isPayout`).
+ */
+fun List<SavingsMoveRecord>.isPayout(txid: String, address: String?, amountSat: Long): Boolean = any { record ->
+    if (record.direction != SavingsMoveDirection.ToSavings || record.state == SavingsMoveRecord.State.Draft) {
+        return@any false
+    }
+    record.txid == txid ||
+        SavingsMoveProjection.sameAddress(address, record.address) && (record.amount == 0L || record.amount == amountSat)
+}

@@ -112,6 +112,26 @@ final class MintQuoteWatchTests: XCTestCase {
         XCTAssertTrue(receipts.isEmpty)
     }
 
+    /// A move from Savings is the user's own money arriving, on its screen
+    /// or in a sweep.
+    func testAMoveFromSavingsIsIssuedWithoutAReceipt() async throws {
+        try await mint.addQuote("watched", paid: 40)
+        try await mint.addQuote("swept", paid: 40)
+        manager.walletStore.saveSavingsMoves(["watched", "swept"].map { quoteID in
+            SavingsMoveRecord(
+                id: "move-\(quoteID)", direction: .toSpending, mintURL: "https://mint.example",
+                quoteID: quoteID, address: "tb1qdeposit", amount: 40, createdAt: Date(), state: .committed
+            )
+        })
+
+        let result = await open("watched", confirmationOwner: .inFlow).value
+        XCTAssertEqual(result.last?.quote.hasSettledPayment, true)
+        await manager.syncPendingMintQuotes(force: true)
+
+        XCTAssertEqual(mint.issuances, 2)
+        XCTAssertTrue(receipts.isEmpty)
+    }
+
     private func open(
         _ quoteID: String, confirmationOwner: ReceiveConfirmationOwner? = .inFlow
     ) -> Task<[WatchedMintQuote], Never> {

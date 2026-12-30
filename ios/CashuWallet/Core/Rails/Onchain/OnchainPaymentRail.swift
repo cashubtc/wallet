@@ -43,6 +43,10 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
     private var sendWaiters: [CheckedContinuation<Void, Never>] = []
     private var isForeground = true
     private var announcedTxids: Set<String> = []
+    /// True for a receive that is the wallet's own money arriving (a move to
+    /// Savings, onchain-wallet.md §10): it plays no arrival. Set by
+    /// `SavingsMoveService`, which knows the moves.
+    var isOwnMoneyArrival: (OnchainTransaction) -> Bool = { _ in false }
     private var cachedFees: (estimates: OnchainFeeEstimates, fetchedAt: Date)?
 
     init(
@@ -267,12 +271,17 @@ final class OnchainPaymentRail: ObservableObject, SendingRail, ReceivingRail {
 
     /// An incoming payment seen during a sync plays the same arrival the ecash
     /// rail uses (haptic, "+N", announcement), once per transaction. A full
-    /// scan (restore, rescan) finds history, not news.
+    /// scan (restore, rescan) finds history, not news, and a move to Savings
+    /// is the user's own money, not a payment received.
     private func announceArrivals(_ events: [OnchainWalletEvent], fromFullScan: Bool) {
         for event in events {
             guard case .received(let txid, let amount, _) = event else { continue }
             let isNew = announcedTxids.insert(txid).inserted
             guard isNew, !fromFullScan, amount > 0 else { continue }
+            if let transaction = snapshot.transactions.first(where: { $0.txid == txid }),
+               isOwnMoneyArrival(transaction) {
+                continue
+            }
             notificationCenter.post(
                 name: .cashuTokenReceived,
                 object: nil,

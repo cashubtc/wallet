@@ -170,6 +170,14 @@ class OnchainPaymentRail(
     )
     val arrivals: SharedFlow<OnchainArrival> = mutableArrivals.asSharedFlow()
 
+    /**
+     * True for a receive that is the wallet's own money arriving (a move to
+     * Savings, onchain-wallet.md §10): it is no arrival. Set by
+     * `SavingsMoveService`, which knows the moves (iOS `isOwnMoneyArrival`).
+     */
+    @Volatile
+    var isOwnMoneyArrival: (OnchainTransaction) -> Boolean = { false }
+
     /** The open wallet, for Settings → Bitcoin (coins, descriptor export). Null while unavailable. */
     @Volatile
     var service: OnchainWalletService? = null
@@ -389,7 +397,7 @@ class OnchainPaymentRail(
             }
             try {
                 val report = target.sync(fullScan)
-                announceArrivals(report)
+                announceArrivals(target, report)
                 publishSnapshot(target, phase = OnchainRailState.Phase.Ready, syncedAt = now())
             } catch (error: CancellationException) {
                 throw error
@@ -457,15 +465,20 @@ class OnchainPaymentRail(
         }
     }
 
-    private fun announceArrivals(report: OnchainSyncReport) {
+    private suspend fun announceArrivals(target: OnchainWalletService, report: OnchainSyncReport) {
         // A full scan replays the wallet's whole history: nothing new arrived.
         if (report.wasFullScan) {
             report.events.forEach { announced += it.txid }
             return
         }
-        report.events
+        val arrived = report.events
             .filter { it.isNew && it.isIncoming && it.kind != OnchainWalletEvent.Kind.Dropped }
             .filter { announced.add(it.txid) }
+        if (arrived.isEmpty()) return
+        // A move to Savings is the user's own money, not a payment received.
+        val transactions = target.transactions().associateBy { it.txid }
+        arrived
+            .filterNot { event -> transactions[event.txid]?.let(isOwnMoneyArrival) == true }
             .forEach { mutableArrivals.tryEmit(OnchainArrival(it.txid, it.netSat)) }
     }
 

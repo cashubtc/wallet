@@ -494,7 +494,8 @@ internal class MintQuoteCoordinator(
 
     /**
      * Receipt for ecash issued from a mint quote. A transfer's destination
-     * quote is the user's own money arriving, never a payment received.
+     * quote and a move's deposit quote are the user's own money arriving,
+     * never a payment received.
      */
     private fun publishMintQuoteReceipt(
         quoteId: String,
@@ -502,12 +503,13 @@ internal class MintQuoteCoordinator(
         unit: String,
         confirmationOwner: ReceiveConfirmationOwner,
     ) {
-        if (isMintTransferQuote(quoteId)) return
+        if (isOwnMoneyMintQuote(quoteId)) return
         receivedPayments.publishReceivedPayment(amount, unit, confirmationOwner)
     }
 
-    private fun isMintTransferQuote(quoteId: String): Boolean =
-        quoteId in walletStore.loadMintTransfers().ownedMintQuoteIds
+    private fun isOwnMoneyMintQuote(quoteId: String): Boolean =
+        quoteId in walletStore.loadMintTransfers().ownedMintQuoteIds ||
+            quoteId in walletStore.loadSavingsMoves().moveMintQuoteIds
 
     /** The invoice that tops up a mint for a Cashu Request. */
     suspend fun createTopUpQuote(amountSats: Long, targetMintUrl: String): MintQuoteInfo =

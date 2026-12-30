@@ -64,7 +64,7 @@ extension WalletManager {
         if shouldReloadTransactionsAfterMintQuoteRefresh(quoteId: quoteId, result: result) {
             await loadTransactions(holding: lease, includeRemoteObservations: false)
         }
-        if let confirmationOwner, !isMintTransferQuote(quoteId) {
+        if let confirmationOwner, !isOwnMoneyMintQuote(quoteId) {
             postReceivedMintNotification(
                 amount: result.newlyIssued, unit: result.quote.unit, confirmationOwner: confirmationOwner
             )
@@ -277,7 +277,7 @@ extension WalletManager {
 
         await failEndedMintTransfers(holding: lease)
         let transfers = walletStore.loadMintTransfers()
-        let transferQuoteIDs = transfers.ownedMintQuoteIDs
+        let ownMoneyQuoteIDs = ownMoneyMintQuoteIDs
 
         // The CDK database is the durable ledger. Union it with app-level
         // receive intents so an older/migrated BOLT12 row is still explicitly
@@ -328,9 +328,9 @@ extension WalletManager {
             focusedMintQuoteMonitor.publish(result.quote, retryStatus: result.retryStatus, isIssuing: false)
             if result.newlyIssued > 0 {
                 mintedAny = true
-                // A transfer finishing late is the user's own money arriving,
-                // not a payment received.
-                if !transferQuoteIDs.contains(quoteID) {
+                // A transfer or a move finishing late is the user's own money
+                // arriving, not a payment received.
+                if !ownMoneyQuoteIDs.contains(quoteID) {
                     postReceivedMintNotification(
                         amount: result.newlyIssued,
                         unit: result.quote.unit,

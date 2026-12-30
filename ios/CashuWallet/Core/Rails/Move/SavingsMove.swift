@@ -89,6 +89,18 @@ extension Array where Element == SavingsMoveRecord {
         Set(filter { $0.direction == .toSpending }.map(\.quoteID))
     }
 
+    /// Whether a Savings receive is a move's payout (to Savings): the user's
+    /// own money arriving, never a payment received. Found by its txid once
+    /// the move knows it, else by Savings' address and the move's amount.
+    func isPayout(txid: String, address: String?, amount: UInt64) -> Bool {
+        contains { record in
+            guard record.direction == .toSavings, record.state != .draft else { return false }
+            if record.txid == txid { return true }
+            return SavingsMoveProjection.sameAddress(address, record.address)
+                && (record.amount == 0 || record.amount == amount)
+        }
+    }
+
     /// Insert or replace by id, newest first, dropping the oldest finished
     /// records past the limit. Committed ones are never dropped.
     func upserting(_ record: SavingsMoveRecord) -> [SavingsMoveRecord] {

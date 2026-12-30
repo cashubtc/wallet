@@ -38,15 +38,18 @@ import com.cashu.me.rails.onchain.OnchainPaymentRail
 import com.cashu.me.rails.onchain.OnchainRailActivation
 import com.cashu.me.rails.onchain.OnchainRailState
 import com.cashu.me.rails.onchain.OnchainTransaction
+import com.cashu.me.rails.onchain.OnchainWalletEvent
 import com.cashu.me.settings.SettingsState
 import com.cashu.me.ui.bitcoin.SavingsMoveFlow
 import com.cashu.me.wallet.WalletState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -412,6 +415,55 @@ class SavingsMoveTest {
         withTimeout(5_000) { while (service.record(recordId)?.txid == null) delay(10) }
         assertEquals("e".repeat(64), service.record(recordId)!!.txid)
         h.scope.cancel()
+    }
+
+    @Test
+    fun `a move's payout arriving at Savings is no payment received`() = runBlocking {
+        val h = harness()
+        val service = h.service()
+        val plan = service.plan(SavingsMoveDirection.ToSavings, 10_000, false, mintUrl, null)
+        service.move(plan) as SavingsMoveOutcome.Moving
+        val arrivals = mutableListOf<String>()
+        val listening = h.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            h.rail.arrivals.collect { arrivals += it.txid }
+        }
+        val payout = "e".repeat(64)
+        val gift = "f".repeat(64)
+        h.wallet.history = listOf(
+            onchainTx(payout, OnchainDirection.Incoming, 10_000, savingsAddress),
+            onchainTx(gift, OnchainDirection.Incoming, 5_000, savingsAddress),
+        )
+        h.wallet.pendingEvents = listOf(
+            OnchainWalletEvent(payout, OnchainWalletEvent.Kind.Seen, netSat = 10_000, isNew = true),
+            OnchainWalletEvent(gift, OnchainWalletEvent.Kind.Seen, netSat = 5_000, isNew = true),
+        )
+        h.rail.refresh()
+        withTimeout(5_000) { while (arrivals.isEmpty()) delay(10) }
+        // Someone else's payment to the same address still arrives.
+        assertEquals(listOf(gift), arrivals)
+        listening.cancel()
+        h.scope.cancel()
+    }
+
+    @Test
+    fun `a payout is found by its transaction, else by Savings' address and the move's amount`() {
+        val record = SavingsMoveRecord(
+            id = "move",
+            direction = SavingsMoveDirection.ToSavings,
+            mintUrl = mintUrl,
+            quoteId = "melt",
+            address = savingsAddress,
+            amount = 10_000,
+            createdAtEpochMillis = 1,
+            state = SavingsMoveRecord.State.Committed,
+        )
+        val records = listOf(record)
+        assertTrue(records.isPayout("a".repeat(64), savingsAddress.uppercase(), 10_000))
+        assertFalse(records.isPayout("a".repeat(64), savingsAddress, 9_999))
+        assertFalse(records.isPayout("a".repeat(64), depositAddress, 10_000))
+        assertTrue(listOf(record.copy(txid = "b".repeat(64))).isPayout("b".repeat(64), null, 1))
+        // A move to Spending pays out nothing to Savings.
+        assertFalse(listOf(record.copy(direction = SavingsMoveDirection.ToSpending)).isPayout("a".repeat(64), savingsAddress, 10_000))
     }
 
     // --- History -------------------------------------------------------------------

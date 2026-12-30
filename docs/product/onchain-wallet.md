@@ -606,6 +606,10 @@ txid. Committed records are never dropped.
   Savings transaction BDK holds (outgoing to the deposit address, or the
   payout arriving at the address with the move's amount). Nothing is ever
   sent again automatically.
+- A move is the user's own money, like a transfer between mints: neither
+  the ecash issued for a move's deposit quote nor the payout arriving in
+  Savings (its txid, else the address and amount of a `committed` move)
+  plays the incoming-payment feedback (haptic, "+N", announcement).
 
 **History: one row per move.** Where History merges the Savings rows with the
 ecash rows (`PaymentRailRegistry.mergedTransactions`, Android

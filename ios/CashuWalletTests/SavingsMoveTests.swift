@@ -75,6 +75,7 @@ final class SavingsMoveTests: XCTestCase {
     private var onchainService: FakeOnchainWalletService!
     private var rail: OnchainPaymentRail!
     private var mints: FakeMoveMints!
+    private var center: NotificationCenter!
 
     override func setUp() async throws {
         storage = InMemoryStorage()
@@ -83,10 +84,11 @@ final class SavingsMoveTests: XCTestCase {
             snapshot: Self.snapshot(spendable: 500_000),
             nextAddress: Self.savingsAddress
         )
+        center = NotificationCenter()
         rail = OnchainPaymentRail(
             service: onchainService,
             settings: OnchainRailSettings(storage: InMemoryStorage()),
-            notificationCenter: NotificationCenter(),
+            notificationCenter: center,
             mnemonicProvider: { "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" }
         )
         rail.apply(.init(network: .signet, reason: .userEnabled))
@@ -485,6 +487,54 @@ final class SavingsMoveTests: XCTestCase {
         let service = makeService()
         service.reconcile()
         XCTAssertEqual(service.records.first?.txid, txid, "the receive with the move's amount")
+    }
+
+    func testAMovesPayoutArrivingAtSavingsIsNoPaymentReceived() async throws {
+        let service = makeService()
+        let plan = try await service.plan(.toSavings, amountSat: 20_000, sendMax: false, mintURL: mintURL, options: RailQuoteOptions())
+        guard case .moving = await service.move(plan) else { return XCTFail("expected the move to start") }
+        var received: [UInt64] = []
+        let observer = center.addObserver(forName: .cashuTokenReceived, object: nil, queue: nil) { note in
+            if let amount = note.userInfo?["amount"] as? UInt64 { received.append(amount) }
+        }
+        defer { center.removeObserver(observer) }
+
+        let payout = String(repeating: "ef", count: 32)
+        let gift = String(repeating: "fe", count: 32)
+        await onchainService.configure(
+            snapshot: Self.snapshot(
+                spendable: 500_000,
+                transactions: [
+                    incoming(payout, to: Self.savingsAddress, amount: 20_000),
+                    incoming(gift, to: Self.savingsAddress, amount: 5_000),
+                ]
+            ),
+            events: [
+                .received(txid: payout, amount: 20_000, confirmed: false),
+                .received(txid: gift, amount: 5_000, confirmed: false),
+            ]
+        )
+        await rail.syncNow()
+        XCTAssertEqual(received, [5_000], "only someone else's payment to the same address arrives")
+    }
+
+    func testAPayoutIsFoundByItsTransactionElseByAddressAndAmount() {
+        let record = SavingsMoveRecord(
+            id: "s1", direction: .toSavings, mintURL: mintURL, quoteID: "melt-1",
+            address: Self.savingsAddress, amount: 20_000, createdAt: Date(), state: .committed
+        )
+        let txid = String(repeating: "ab", count: 32)
+        XCTAssertTrue([record].isPayout(txid: txid, address: Self.savingsAddress.uppercased(), amount: 20_000))
+        XCTAssertFalse([record].isPayout(txid: txid, address: Self.savingsAddress, amount: 19_999))
+        XCTAssertFalse([record].isPayout(txid: txid, address: Self.depositAddress, amount: 20_000))
+        var linked = record
+        linked.txid = txid
+        XCTAssertTrue([linked].isPayout(txid: txid, address: nil, amount: 1))
+        let toSpending = SavingsMoveRecord(
+            id: "s2", direction: .toSpending, mintURL: mintURL, quoteID: "deposit-1",
+            address: Self.savingsAddress, amount: 20_000, createdAt: Date(), state: .committed
+        )
+        XCTAssertFalse([toSpending].isPayout(txid: txid, address: Self.savingsAddress, amount: 20_000))
     }
 
     // MARK: - History without a record

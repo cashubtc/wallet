@@ -86,6 +86,15 @@ final class SavingsMoveService: ObservableObject {
         self.mintSource = mints
         self.now = now
         records = store.loadSavingsMoves()
+        // A move's payout is the user's own money arriving: no arrival plays.
+        onchain.isOwnMoneyArrival = { [weak self] transaction in
+            guard let self, transaction.isIncoming else { return false }
+            return self.records.isPayout(
+                txid: transaction.txid,
+                address: transaction.ownAddress,
+                amount: transaction.amount
+            )
+        }
         // A Savings transaction seen for a move whose id wasn't saved yet
         // (cut off right after signing, or a payout arriving) is linked here.
         onchain.$snapshot
