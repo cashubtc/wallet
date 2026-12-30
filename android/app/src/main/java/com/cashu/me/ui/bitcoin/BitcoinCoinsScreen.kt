@@ -6,7 +6,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -17,7 +24,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -32,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.cashu.me.Core.AmountFormatter
@@ -44,17 +49,16 @@ import com.cashu.me.Core.WalletHaptic
 import com.cashu.me.Core.rememberWalletHaptics
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.NoticeSeverity
-import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.components.ToolbarIcon
 import com.cashu.me.ui.theme.withMonoDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * Settings → Bitcoin → Coins: every coin of the on-chain wallet with its
- * amount, confirmations and address, each with a Frozen switch. A frozen coin
- * is never picked by automatic coin selection, Send max included; the choice
- * is saved with the wallet.
+ * Settings → Savings → Coins: every coin of the on-chain wallet with its
+ * amount, confirmations and address, each with a lock chip ("Freeze" /
+ * "Frozen", the same as iOS). A frozen coin is never picked by automatic coin
+ * selection, Send max included; the choice is saved with the wallet.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -120,27 +124,38 @@ fun BitcoinCoinsScreen(
                         )
                     }
                 }
-                item("footer") {
-                    SettingsFooterText(
-                        if (list.isEmpty()) {
-                            "No coins yet. Coins appear once Bitcoin arrives at this wallet."
-                        } else {
-                            "Frozen coins are never spent by a payment, Send max included."
-                        },
-                    )
+                if (list.isEmpty()) {
+                    item("empty") {
+                        Text(
+                            text = SavingsCopy.NoCoins,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(com.cashu.me.ui.theme.CashuTheme.spacing.comfortable)
+                                .testTag(CoinsEmptyTag),
+                        )
+                    }
                 }
                 items(list, key = { it.outpoint.id }) { coin ->
+                    val amountSpoken = formatter.formatWalletSats(coin.amountSat, useBitcoinSymbol = false)
                     ListItem(
-                        modifier = Modifier
-                            .animateItem()
-                            .toggleable(
-                                value = coin.isFrozen,
-                                role = Role.Switch,
-                                onValueChange = { frozen ->
+                        modifier = Modifier.animateItem(),
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = {
+                            Text(
+                                text = formatter.formatWalletSats(coin.amountSat, settings.useBitcoinSymbol),
+                                style = MaterialTheme.typography.bodyLarge.withMonoDigits(),
+                            )
+                        },
+                        supportingContent = { Text(coinSubtitle(coin, sayFrozen = false)) },
+                        trailingContent = {
+                            FilterChip(
+                                selected = coin.isFrozen,
+                                onClick = {
                                     haptics.perform(WalletHaptic.Selection)
                                     scope.launch {
                                         try {
-                                            rail.setFrozen(coin.outpoint, frozen)
+                                            rail.setFrozen(coin.outpoint, !coin.isFrozen)
                                             error = null
                                         } catch (cancellation: CancellationException) {
                                             throw cancellation
@@ -151,20 +166,25 @@ fun BitcoinCoinsScreen(
                                         reload()
                                     }
                                 },
-                            )
-                            .semantics { stateDescription = if (coin.isFrozen) "Frozen" else "Spendable" },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        headlineContent = {
-                            Text(
-                                text = formatter.formatWalletSats(coin.amountSat, settings.useBitcoinSymbol),
-                                style = MaterialTheme.typography.bodyLarge.withMonoDigits(),
+                                label = { Text(if (coin.isFrozen) "Frozen" else "Freeze") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (coin.isFrozen) Icons.Filled.Lock else Icons.Outlined.LockOpen,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(FilterChipDefaults.IconSize),
+                                    )
+                                },
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Freeze coin of $amountSpoken"
+                                    stateDescription = if (coin.isFrozen) "Frozen" else "Spendable"
+                                },
                             )
                         },
-                        supportingContent = { Text(coinSubtitle(coin, sayFrozen = false)) },
-                        trailingContent = { Switch(checked = coin.isFrozen, onCheckedChange = null) },
                     )
                 }
             }
         }
     }
 }
+
+internal const val CoinsEmptyTag = "cashu.settings.savings.coins.empty"

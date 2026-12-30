@@ -1,6 +1,17 @@
 package com.cashu.me.ui.bitcoin
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import com.cashu.me.Core.Rails.Onchain.OnchainStopGap
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -68,7 +79,6 @@ import com.cashu.me.Core.Rails.Onchain.OnchainNetwork
 import com.cashu.me.Core.Rails.Onchain.OnchainPaymentRail
 import com.cashu.me.Core.Rails.PaymentPrivacy
 import com.cashu.me.Core.Rails.Onchain.OnchainPublicDescriptors
-import com.cashu.me.Core.Rails.Onchain.OnchainRailActivation
 import com.cashu.me.Core.Rails.Onchain.OnchainRailState
 import com.cashu.me.Core.Rails.Onchain.OnchainWalletException
 import com.cashu.me.Core.Rails.Onchain.ServerValidation
@@ -87,7 +97,6 @@ import com.cashu.me.ui.components.PrimaryButton
 import com.cashu.me.ui.components.SecondaryButton
 import com.cashu.me.ui.components.SectionHeader
 import com.cashu.me.ui.components.SelectionRow
-import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.ToggleRow
 import com.cashu.me.ui.components.ToolbarIcon
@@ -99,25 +108,42 @@ import com.cashu.me.ui.theme.withMonoDigits
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** Footer under Server (§1): what the server sees, in the user's terms. */
-const val BitcoinServerPrivacyFooter =
-    "Your Bitcoin addresses and balance are visible to this server. Use your own for full privacy."
-
-/** Footer under the descriptor export (§5). */
-const val DescriptorExportFooter = "Lets apps watch this wallet. It can't spend."
-
-/** Footer under Backup (export + rescan). */
-const val BackupSectionFooter =
-    "Export lets apps watch this wallet without spending. Rescan reads the blockchain again if a payment is missing."
-
-/** The Defaults footer (§5): what each source means, and that it is per payment. */
-const val SourceDefaultsFooter =
-    "Spending pays through your mint. Savings uses your own Bitcoin; its payments are public on the " +
-        "Bitcoin network. You can change it on each payment."
-
-/** Settings → Payments' row into this screen (§5). */
+/** Settings → Payments' row into this screen (§5): a plain row like its neighbours. */
 const val SavingsSettingsTitle = "Savings"
-const val SavingsSettingsSubtitle = "Your own Bitcoin: server, coins, backup"
+
+/** Short words on the Savings screens, the same as iOS (`BitcoinSettingsCopy`). */
+internal object SavingsCopy {
+    const val Balance = "Balance"
+    const val Incoming = "Incoming"
+    const val LastUpdated = "Last updated"
+    const val Updating = "Updating…"
+    const val CouldNotUpdate = "Couldn't update"
+    const val PublicDescriptor = "Public descriptor"
+    const val Rescan = "Rescan"
+    const val DeepRescan = "Deep rescan"
+    const val RescanTitle = "Rescan wallet?"
+    const val RescanMessage = "Checks the blockchain again for this wallet's payments."
+    const val NoCoins = "No coins yet"
+    const val UseDefault = "Use default"
+
+    fun connected(height: Int): String = "Connected · block ${"%,d".format(height)}"
+}
+
+/**
+ * "Last updated"'s value: "Updating…", "Just now", "2 min ago", "3 hr ago",
+ * "2 days ago", or "Not yet" before the first sync. The same words as iOS.
+ */
+internal fun savingsLastUpdated(updating: Boolean, lastSyncEpochMillis: Long?, nowEpochMillis: Long): String {
+    if (updating) return SavingsCopy.Updating
+    lastSyncEpochMillis ?: return "Not yet"
+    val minutes = ((nowEpochMillis - lastSyncEpochMillis).coerceAtLeast(0) / 60_000).toInt()
+    if (minutes < 1) return "Just now"
+    if (minutes < 60) return "$minutes min ago"
+    val hours = minutes / 60
+    if (hours < 24) return "$hours hr ago"
+    val days = hours / 24
+    return if (days == 1) "1 day ago" else "$days days ago"
+}
 
 /** A source as Settings names it: Spending (ecash at your mints) or Savings (your own Bitcoin). */
 internal fun sourceName(privacy: PaymentPrivacy): String = when (privacy) {
@@ -126,12 +152,11 @@ internal fun sourceName(privacy: PaymentPrivacy): String = when (privacy) {
 }
 
 /**
- * Settings → Savings (§5), always reachable under Settings → Payments: the
- * "Enable savings" toggle (mainnet by default; auto-enables if an on-chain
- * mint is added and stays on while holding Bitcoin), Savings balance, Defaults
- * ("Pay from" and "Receive to"), Server, Coins, and Backup (descriptor export
- * and rescan). Debug builds also show a Developer Network picker for testing
- * on Signet (mutinynet).
+ * Settings → Savings (§5): a "Savings" switch (on by default; hidden while
+ * Savings holds Bitcoin, which keeps it on), Balance, Incoming and Last
+ * updated, then Defaults ("Pay from", "Receive to"), Wallet (Server, Coins)
+ * and Backup (Public descriptor, Rescan). No footers: every row says what it
+ * is. Debug builds add a compact Developer section with a Network picker.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -150,6 +175,7 @@ fun BitcoinSettingsScreen(
     var descriptorOpen by remember { mutableStateOf(false) }
     var networkOpen by remember { mutableStateOf(false) }
     var confirmRescan by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     var defaultSheet by remember { mutableStateOf<RouteDefault?>(null) }
     val savingsBalance by rail.balance.collectAsState()
     val formatter = remember { AmountFormatter() }
@@ -164,15 +190,27 @@ fun BitcoinSettingsScreen(
     val overridden = if (isDebugBuild) OnchainNetwork.fromRaw(settings.onchainNetworkOverride) else null
     val hasFunds = savingsBalance.spendableSat + savingsBalance.pendingIncomingSat > 0 ||
         settings.onchainFundedNetworks.isNotEmpty()
-    val otherFundedNetworksNote = remember(network, settings.onchainFundedNetworks, isDebugBuild) {
-        if (!isDebugBuild) return@remember null
-        val active = network ?: return@remember null
-        val others = OnchainNetwork.entries.filter { it != active && it.raw in settings.onchainFundedNetworks }
-        if (others.isEmpty()) {
-            null
-        } else {
-            val names = others.joinToString(", ") { it.displayName }
-            "You also have Savings funds on $names. Switch Network below to access them."
+    // The switch shows only when it can be changed: Savings holding Bitcoin stays on.
+    val showsSwitch = !(state.isAvailable && hasFunds)
+    // "Just now" ages into "1 min ago" while the screen is open.
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val retry: () -> Unit = {
+        if (!refreshing) {
+            refreshing = true
+            scope.launch {
+                try {
+                    rail.refresh()
+                } finally {
+                    refreshing = false
+                    now = System.currentTimeMillis()
+                }
+            }
         }
     }
 
@@ -190,178 +228,142 @@ fun BitcoinSettingsScreen(
             )
         },
     ) { padding ->
-        LazyColumn(
+        // Pull to update Savings now, as on iOS.
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = retry,
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(bottom = CashuTheme.spacing.section),
         ) {
-            item("enable-savings") {
-                ToggleRow(
-                    title = "Enable savings",
-                    subtitle = when {
-                        state.isAvailable && hasFunds -> "Savings stays on while it holds Bitcoin."
-                        state.isAvailable -> "Your own on-chain Bitcoin wallet, derived from your seed phrase."
-                        else -> "Hold and spend your own on-chain Bitcoin alongside your Cashu mints."
-                    },
-                    leadingIcon = Icons.Outlined.CurrencyBitcoin,
-                    checked = state.isAvailable,
-                    enabled = !(state.isAvailable && hasFunds),
-                    onCheckedChange = { enabled ->
-                        if (!enabled && hasFunds) return@ToggleRow
-                        settingsManager.setOnchainSavingsEnabled(enabled)
-                    },
-                    modifier = Modifier.testTag(EnableSavingsRowTag),
-                )
-            }
-            if (state.isAvailable) {
-                item("savings-balance") {
-                    ListItem(
-                        modifier = Modifier.testTag(SavingsBalanceRowTag),
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = {
-                            Icon(
-                                imageVector = Icons.Outlined.CurrencyBitcoin,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                        headlineContent = { Text("Savings balance") },
-                        trailingContent = {
-                            Text(
-                                text = formatter.formatWalletSats(savingsBalance.spendableSat, settings.useBitcoinSymbol),
-                                style = MaterialTheme.typography.bodyLarge.withMonoDigits(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        },
-                    )
-                }
-                if (savingsBalance.pendingIncomingSat > 0) {
-                    item("savings-incoming") {
-                        ListItem(
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            leadingContent = {
-                                Icon(
-                                    imageVector = Icons.Outlined.Schedule,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = CashuTheme.spacing.section),
+            ) {
+                // The screen is titled Savings: its first group needs no header.
+                if (showsSwitch) {
+                    item("enable-savings") {
+                        ToggleRow(
+                            title = SavingsSettingsTitle,
+                            leadingIcon = Icons.Outlined.CurrencyBitcoin,
+                            checked = state.isAvailable,
+                            onCheckedChange = { enabled ->
+                                if (!enabled && hasFunds) return@ToggleRow
+                                settingsManager.setOnchainSavingsEnabled(enabled)
                             },
-                            headlineContent = { Text("Incoming") },
-                            trailingContent = {
-                                Text(
-                                    text = formatter.formatWalletSats(
-                                        savingsBalance.pendingIncomingSat,
-                                        settings.useBitcoinSymbol,
-                                    ),
-                                    style = MaterialTheme.typography.bodyLarge.withMonoDigits(),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            },
+                            modifier = Modifier.testTag(EnableSavingsRowTag),
                         )
                     }
                 }
-                item("status") {
-                    ListItem(
-                        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        leadingContent = {
-                            Icon(
-                                imageVector = Icons.Outlined.Sync,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (state.isAvailable) {
+                    item("savings-balance") {
+                        SavingsValueRow(
+                            title = SavingsCopy.Balance,
+                            icon = Icons.Outlined.AccountBalanceWallet,
+                            value = formatter.formatWalletSats(savingsBalance.spendableSat, settings.useBitcoinSymbol),
+                            monoDigits = true,
+                            modifier = Modifier.testTag(SavingsBalanceRowTag),
+                        )
+                    }
+                    if (savingsBalance.pendingIncomingSat > 0) {
+                        item("savings-incoming") {
+                            SavingsValueRow(
+                                title = SavingsCopy.Incoming,
+                                icon = Icons.Outlined.Schedule,
+                                value = formatter.formatWalletSats(
+                                    savingsBalance.pendingIncomingSat,
+                                    settings.useBitcoinSymbol,
+                                ),
+                                monoDigits = true,
                             )
-                        },
-                        headlineContent = { Text("Status") },
-                        trailingContent = {
-                            Text(
-                                text = bitcoinSyncStatus(state, System.currentTimeMillis()),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        }
+                    }
+                    item("last-updated") {
+                        val failed = state.syncError != null && !state.isBusy && !refreshing
+                        SavingsValueRow(
+                            title = SavingsCopy.LastUpdated,
+                            icon = Icons.Outlined.Sync,
+                            value = if (failed) {
+                                SavingsCopy.CouldNotUpdate
+                            } else {
+                                savingsLastUpdated(
+                                    updating = state.isBusy || refreshing ||
+                                        state.phase == OnchainRailState.Phase.Idle,
+                                    lastSyncEpochMillis = state.lastSyncEpochMillis,
+                                    nowEpochMillis = now,
+                                )
+                            },
+                            trailingIcon = if (failed) Icons.Outlined.Refresh else null,
+                            onClick = if (failed) retry else null,
+                            onClickLabel = "Try again",
+                            modifier = Modifier
+                                .testTag(LastUpdatedRowTag)
+                                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
+                    savingsMoveItems()
+                    // What Send and Receive start with (§1). Each also saves itself
+                    // when a payment is submitted or a request is used from another
+                    // source.
+                    item("defaults-header") { SectionHeader("Defaults") }
+                    RouteDefault.entries.forEach { default ->
+                        item("default-${default.name}") {
+                            NavRow(
+                                title = default.title,
+                                leadingIcon = default.icon,
+                                trailingValue = sourceName(default.current(settings)),
+                                onClick = { defaultSheet = default },
+                                modifier = Modifier.testTag(default.testTag),
                             )
-                        },
-                    )
-                }
-                // What Send and Receive start with (§1). Each also saves itself
-                // when a payment is submitted or a request is used from another
-                // source.
-                item("defaults-header") { SectionHeader("Defaults") }
-                RouteDefault.entries.forEach { default ->
-                    item("default-${default.name}") {
+                        }
+                    }
+                    item("wallet-header") { SectionHeader("Wallet") }
+                    item("server") {
                         NavRow(
-                            title = default.title,
-                            leadingIcon = default.icon,
-                            trailingValue = sourceName(default.current(settings)),
-                            onClick = { defaultSheet = default },
-                            modifier = Modifier.testTag(default.testTag),
+                            title = "Server",
+                            leadingIcon = Icons.Outlined.Dns,
+                            trailingValue = state.server?.takeIf { it.url.isNotBlank() }?.host ?: "None",
+                            onClick = { serverOpen = true },
+                            modifier = Modifier.testTag(ServerRowTag),
+                        )
+                    }
+                    item("coins") {
+                        NavRow(
+                            title = "Coins",
+                            leadingIcon = Icons.Outlined.Toll,
+                            onClick = onOpenCoins,
+                            modifier = Modifier.testTag(CoinsRowTag),
+                        )
+                    }
+                    item("backup-header") { SectionHeader("Backup") }
+                    item("export") {
+                        NavRow(
+                            title = SavingsCopy.PublicDescriptor,
+                            leadingIcon = Icons.Outlined.Visibility,
+                            onClick = { descriptorOpen = true },
+                            modifier = Modifier.testTag(DescriptorRowTag),
+                        )
+                    }
+                    item("rescan") {
+                        NavRow(
+                            title = SavingsCopy.Rescan,
+                            leadingIcon = Icons.Outlined.Refresh,
+                            loading = state.phase == OnchainRailState.Phase.Scanning,
+                            enabled = !state.isBusy,
+                            showChevron = false,
+                            onClick = { confirmRescan = true },
+                            modifier = Modifier.testTag(RescanRowTag),
                         )
                     }
                 }
-                item("defaults-footer") { SettingsFooterText(SourceDefaultsFooter) }
-                item("wallet-header") { SectionHeader("Wallet") }
-                item("server") {
-                    NavRow(
-                        title = "Server",
-                        leadingIcon = Icons.Outlined.Dns,
-                        trailingValue = state.server?.takeIf { it.url.isNotBlank() }?.host ?: "None",
-                        onClick = { serverOpen = true },
-                    )
-                }
-                item("coins") {
-                    NavRow(
-                        title = "Coins",
-                        leadingIcon = Icons.Outlined.Toll,
-                        onClick = onOpenCoins,
-                    )
-                }
-                item("wallet-footer") { SettingsFooterText(BitcoinServerPrivacyFooter) }
-                item("backup-header") { SectionHeader("Backup") }
-                item("export") {
-                    NavRow(
-                        title = "Export public descriptor",
-                        leadingIcon = Icons.Outlined.Visibility,
-                        onClick = { descriptorOpen = true },
-                    )
-                }
-                item("rescan") {
-                    NavRow(
-                        title = "Rescan wallet",
-                        leadingIcon = Icons.Outlined.Refresh,
-                        loading = state.phase == OnchainRailState.Phase.Scanning,
-                        enabled = !state.isBusy,
-                        showChevron = false,
-                        onClick = { confirmRescan = true },
-                    )
-                }
-                item("backup-footer") { SettingsFooterText(BackupSectionFooter) }
-            }
-            if (isDebugBuild) {
-                otherFundedNetworksNote?.let { note ->
-                    item("other-funded-networks") {
-                        InlineNotice(
-                            text = note,
-                            severity = NoticeSeverity.Caution,
-                            modifier = Modifier.padding(
-                                horizontal = CashuTheme.spacing.comfortable,
-                                vertical = CashuTheme.spacing.snug,
-                            ),
+                if (isDebugBuild) {
+                    item("developer-header") { SectionHeader("Developer") }
+                    item("network") {
+                        NavRow(
+                            title = "Network",
+                            leadingIcon = Icons.Outlined.AccountTree,
+                            trailingValue = overridden?.displayName ?: "Automatic (${defaultNetwork.displayName})",
+                            onClick = { networkOpen = true },
                         )
                     }
-                }
-                item("developer-header") { SectionHeader("Developer") }
-                item("network") {
-                    NavRow(
-                        title = "Network",
-                        leadingIcon = Icons.Outlined.AccountTree,
-                        trailingValue = when {
-                            overridden != null -> overridden.displayName
-                            else -> "Automatic (${defaultNetwork.displayName})"
-                        },
-                        onClick = { networkOpen = true },
-                    )
-                }
-                item("developer-footer") {
-                    SettingsFooterText(
-                        "Debug builds only. Automatic uses ${defaultNetwork.displayName} (or your on-chain mint's network).",
-                    )
                 }
             }
         }
@@ -399,7 +401,6 @@ fun BitcoinSettingsScreen(
     if (networkOpen && isDebugBuild) {
         NetworkSheet(
             title = "Network",
-            footer = "Debug builds only. Automatic uses ${defaultNetwork.displayName} (or your on-chain mint's network). Each network keeps its own wallet.",
             options = listOf<OnchainNetwork?>(null) + OnchainNetwork.entries,
             selected = overridden,
             label = { it?.displayName ?: "Automatic (${defaultNetwork.displayName})" },
@@ -411,52 +412,91 @@ fun BitcoinSettingsScreen(
         )
     }
     if (confirmRescan) {
-        ActionConfirmationSheet(
-            title = "Rescan wallet?",
-            message = "The wallet forgets what it knows about the chain and scans it again. " +
-                "Your Bitcoin stays where it is. This can take a few minutes.",
-            actionLabel = "Rescan",
-            onConfirm = {
-                confirmRescan = false
-                scope.launch {
-                    val message = try {
-                        rail.rescan()
-                        "Rescan complete."
-                    } catch (cancellation: CancellationException) {
-                        throw cancellation
-                    } catch (error: Throwable) {
-                        (error as? OnchainWalletException)?.message ?: "Rescan didn't finish. Try again."
-                    }
-                    toast?.show(message)
+        val startRescan: (Int) -> Unit = { stopGap ->
+            confirmRescan = false
+            scope.launch {
+                val message = try {
+                    rail.rescan(stopGap)
+                    "Rescan complete"
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Throwable) {
+                    (error as? OnchainWalletException)?.message ?: "Rescan didn't finish. Try again."
                 }
-            },
+                toast?.show(message)
+            }
+        }
+        ActionConfirmationSheet(
+            title = SavingsCopy.RescanTitle,
+            message = SavingsCopy.RescanMessage,
+            actionLabel = SavingsCopy.Rescan,
+            onConfirm = { startRescan(OnchainStopGap.Standard) },
+            secondaryActionLabel = SavingsCopy.DeepRescan,
+            onSecondaryAction = { startRescan(OnchainStopGap.Deep) },
             onDismiss = { confirmRescan = false },
         )
     }
 }
 
 /**
- * Settings → Savings' Status row, the same words as iOS: scanning, syncing,
- * the last error, or when it last synced.
+ * Slot for the "Move" group ("Move to Spending" / "Move to Savings"), right
+ * after the balance rows. Adds nothing until those rows exist.
  */
-internal fun bitcoinSyncStatus(state: OnchainRailState, nowEpochMillis: Long): String {
-    state.network ?: return when (state.decision.reason) {
-        OnchainRailActivation.Reason.WalletNotReady -> "Opening…"
-        else -> "Not synced yet"
-    }
-    return when {
-        state.phase == OnchainRailState.Phase.Scanning -> "Scanning the chain…"
-        state.phase == OnchainRailState.Phase.Syncing -> "Syncing…"
-        state.syncError != null -> state.syncError
-        state.lastSyncEpochMillis != null ->
-            "Synced " + android.text.format.DateUtils.getRelativeTimeSpanString(
-                state.lastSyncEpochMillis,
-                nowEpochMillis,
-                android.text.format.DateUtils.MINUTE_IN_MILLIS,
-            ).toString().replaceFirstChar { it.lowercase() }
-        state.phase == OnchainRailState.Phase.Opening -> "Opening…"
-        else -> "Not synced yet"
-    }
+@Suppress("UnusedReceiverParameter")
+private fun LazyListScope.savingsMoveItems() = Unit
+
+/** A Savings row with a value on the right; tappable only with [onClick]. */
+@Composable
+private fun SavingsValueRow(
+    title: String,
+    icon: ImageVector,
+    value: String,
+    modifier: Modifier = Modifier,
+    monoDigits: Boolean = false,
+    trailingIcon: ImageVector? = null,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+) {
+    ListItem(
+        modifier = if (onClick != null) {
+            Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick).then(modifier)
+        } else {
+            modifier
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        leadingContent = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        headlineContent = { Text(title) },
+        trailingContent = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.tight),
+            ) {
+                Text(
+                    text = value,
+                    style = if (monoDigits) {
+                        MaterialTheme.typography.bodyLarge.withMonoDigits()
+                    } else {
+                        MaterialTheme.typography.bodyLarge
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                trailingIcon?.let {
+                    Icon(
+                        imageVector = it,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        },
+    )
 }
 
 /** Server: Esplora or Electrum URL, Test connection, and back to the default. */
@@ -495,7 +535,7 @@ private fun ServerSheet(
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
             ) {
-                FlowSheetTitle(title = "${network.displayName} server")
+                FlowSheetTitle(title = "Server")
                 val kinds = OnchainChainServer.Kind.entries
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     kinds.forEachIndexed { index, option ->
@@ -544,7 +584,7 @@ private fun ServerSheet(
                         scope.launch {
                             testResult = try {
                                 val height = rail.testConnection(server)
-                                true to "Connected. The chain is at block $height."
+                                true to SavingsCopy.connected(height)
                             } catch (cancellation: CancellationException) {
                                 throw cancellation
                             } catch (error: Throwable) {
@@ -562,13 +602,12 @@ private fun ServerSheet(
                 )
                 if (isCustom && network.defaultServer != null) {
                     GhostButton(
-                        text = "Use the default server",
+                        text = SavingsCopy.UseDefault,
                         onClick = { dismiss { onSave(null) } },
                         context = TextButtonContext.Screen,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                SettingsFooterText(BitcoinServerPrivacyFooter, contentPadding = PaddingValues(0.dp))
                 Spacer(Modifier.height(CashuTheme.spacing.snug))
             }
         }
@@ -608,15 +647,12 @@ private fun DescriptorSheet(rail: OnchainPaymentRail, onDismiss: () -> Unit) {
                     .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.default),
             ) {
-                FlowSheetTitle(title = "Public descriptor")
+                FlowSheetTitle(title = SavingsCopy.PublicDescriptor)
                 error?.let { InlineNotice(text = it, severity = NoticeSeverity.Error) }
                 descriptors?.let { pair ->
                     val text = exportedDescriptorText(pair)
-                    Text(
-                        text = text,
-                        style = CashuTheme.type.monoBody,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    DescriptorBlock(label = "Receive", descriptor = pair.external)
+                    DescriptorBlock(label = "Change", descriptor = pair.change)
                     PrimaryButton(
                         text = "Copy",
                         onClick = {
@@ -629,9 +665,23 @@ private fun DescriptorSheet(rail: OnchainPaymentRail, onDismiss: () -> Unit) {
                         onClick = { context.shareText(text, subject = "Watch-only descriptor") },
                     )
                 }
-                SettingsFooterText(DescriptorExportFooter, contentPadding = PaddingValues(0.dp))
                 Spacer(Modifier.height(CashuTheme.spacing.snug))
             }
+        }
+    }
+}
+
+/** One keychain's descriptor under its label, selectable. */
+@Composable
+private fun DescriptorBlock(label: String, descriptor: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.tight)) {
+        SectionHeader(label, contentPadding = PaddingValues(0.dp))
+        SelectionContainer {
+            Text(
+                text = descriptor,
+                style = CashuTheme.type.monoBody,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
@@ -644,7 +694,6 @@ internal fun exportedDescriptorText(descriptors: OnchainPublicDescriptors): Stri
 @Composable
 private fun NetworkSheet(
     title: String,
-    footer: String,
     options: List<OnchainNetwork?>,
     selected: OnchainNetwork?,
     label: (OnchainNetwork?) -> String,
@@ -671,7 +720,7 @@ private fun NetworkSheet(
                         )
                     }
                 }
-                SettingsFooterText(footer)
+                Spacer(Modifier.height(CashuTheme.spacing.snug))
             }
         }
     }
@@ -729,7 +778,7 @@ private fun SourceDefaultSheet(
                         )
                     }
                 }
-                SettingsFooterText(SourceDefaultsFooter)
+                Spacer(Modifier.height(CashuTheme.spacing.snug))
             }
         }
     }
@@ -737,3 +786,8 @@ private fun SourceDefaultSheet(
 
 internal const val SavingsBalanceRowTag = "cashu.settings.savings.balance"
 internal const val EnableSavingsRowTag = "cashu.settings.savings.enable"
+internal const val LastUpdatedRowTag = "cashu.settings.savings.last-updated"
+internal const val ServerRowTag = "cashu.settings.savings.server"
+internal const val CoinsRowTag = "cashu.settings.savings.coins"
+internal const val DescriptorRowTag = "cashu.settings.savings.descriptor"
+internal const val RescanRowTag = "cashu.settings.savings.rescan"

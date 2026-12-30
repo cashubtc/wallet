@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// Settings → Savings: the wallet's own on-chain Bitcoin. Always reachable
-/// under Settings → Payments with a simple "Enable savings" toggle (mainnet
-/// by default; auto-enables if an on-chain mint is added, and stays on while
-/// it holds Bitcoin). Includes balance, Pay from / Receive to defaults, chain
-/// server, coins, watch-only descriptor export, and wallet rescan.
+/// Settings → Savings: the wallet's own on-chain Bitcoin. A "Savings" switch
+/// (on by default; hidden while Savings holds Bitcoin, which keeps it on),
+/// then balance and last update, the Pay from / Receive to defaults, the
+/// chain server and coins, and backup (public descriptor, rescan). No
+/// footers: every row says what it is.
 struct BitcoinSettingsView: View {
     @EnvironmentObject private var rails: PaymentRailRegistry
 
@@ -30,12 +30,21 @@ private struct BitcoinSettingsContent: View {
         OnchainRailSettings.shared.debugLaunchForcedNetwork
     }
 
+    /// The switch shows only when it can be changed: Savings holding Bitcoin
+    /// stays on, and a debug launch argument forces it on.
+    private var showsSwitch: Bool {
+        !(rail.isAvailable && hasFunds) && launchForced == nil
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 savingsSection
                 if rail.isAvailable {
-                    availableSections
+                    moveSection
+                    defaultsSection
+                    walletSection
+                    backupSection
                 }
                 #if DEBUG
                 BitcoinDeveloperSection(rail: rail)
@@ -45,6 +54,7 @@ private struct BitcoinSettingsContent: View {
             .padding(.bottom, 32)
             .frame(maxWidth: 720)
             .frame(maxWidth: .infinity)
+            .animation(CashuMotion.crossFade, value: rail.isAvailable)
         }
         .refreshable { await rails.refreshOnchain() }
         .navigationTitle(PaymentSourceCopy.savings)
@@ -52,46 +62,51 @@ private struct BitcoinSettingsContent: View {
         .accessibilityIdentifier("settings-savings-screen")
         .backdropSheet(isPresented: $showRescanConfirm) {
             ActionConfirmationSheet(
-                title: "Rescan wallet?",
-                message: "The wallet forgets what it knows about the chain and scans it again. Your Bitcoin stays where it is. This can take a few minutes.",
-                actionLabel: "Rescan",
-                destructive: false
+                title: BitcoinSettingsCopy.rescanTitle,
+                message: BitcoinSettingsCopy.rescanMessage,
+                actionLabel: BitcoinSettingsCopy.rescan,
+                secondaryActionLabel: BitcoinSettingsCopy.deepRescan,
+                secondaryAction: { rescan(stopGap: OnchainStopGap.deep) }
             ) {
-                rescan()
+                rescan(stopGap: OnchainStopGap.standard)
             }
         }
         .bottomSheetBackdropHost()
     }
 
+    // MARK: Savings
+
+    /// The screen is titled Savings: its first section needs no header.
     @ViewBuilder
     private var savingsSection: some View {
-        // The screen is titled Savings: its first section needs no header.
         SettingsSectionGroup {
-            Toggle(isOn: Binding(
-                get: { rail.isAvailable },
-                set: { value in
-                    if !value && hasFunds { return }
-                    OnchainRailSettings.shared.savingsEnabled = value
-                    rails.reevaluate()
+            if showsSwitch {
+                Toggle(isOn: Binding(
+                    get: { rail.isAvailable },
+                    set: { value in
+                        if !value && hasFunds { return }
+                        OnchainRailSettings.shared.savingsEnabled = value
+                        rails.reevaluate()
+                    }
+                )) {
+                    HStack(spacing: 14) {
+                        SettingsRowIcon(systemName: "bitcoinsign.circle")
+                        Text(PaymentSourceCopy.savings)
+                    }
                 }
-            )) {
-                HStack(spacing: 14) {
-                    SettingsRowIcon(systemName: "bitcoinsign.circle")
-                    Text("Enable savings")
-                }
+                .accessibilityLabel(PaymentSourceCopy.savings)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 14)
+                .accessibilityIdentifier("settings-savings-enable")
             }
-            .accessibilityLabel("Enable savings")
-            .padding(.horizontal, 4)
-            .padding(.vertical, 14)
-            .disabled((rail.isAvailable && hasFunds) || launchForced != nil)
-            .accessibilityIdentifier("settings-savings-enable")
 
             if rail.isAvailable {
                 BitcoinValueRow(
-                    title: "Savings balance",
+                    title: "Balance",
                     icon: "creditcard",
                     value: AmountFormatter.sats(rail.balance.spendableSat, useBitcoinSymbol: settings.useBitcoinSymbol)
                 )
+                .accessibilityIdentifier("settings-savings-balance")
                 if rail.balance.pendingIncomingSat > 0 {
                     BitcoinValueRow(
                         title: "Incoming",
@@ -99,23 +114,69 @@ private struct BitcoinSettingsContent: View {
                         value: AmountFormatter.sats(rail.balance.pendingIncomingSat, useBitcoinSymbol: settings.useBitcoinSymbol)
                     )
                 }
-                BitcoinValueRow(title: "Status", icon: "arrow.triangle.2.circlepath", value: syncStatus)
+                lastUpdatedRow
             }
-        }
-        SettingsSectionFooter {
-            Text(savingsFooter)
         }
     }
 
-    private var savingsFooter: String {
-        if rail.isAvailable && hasFunds {
-            return "Savings stays on while it holds Bitcoin."
+    /// "Last updated": a short relative time, "Updating…", or, after a
+    /// failed sync, "Couldn't update" with a tap to try again.
+    @ViewBuilder
+    private var lastUpdatedRow: some View {
+        if rail.syncError != nil, !rail.isSyncing {
+            Button {
+                HapticFeedback.selection()
+                Task { await rails.refreshOnchain() }
+            } label: {
+                HStack(spacing: 14) {
+                    SettingsRowIcon(systemName: "arrow.triangle.2.circlepath")
+                    Text(BitcoinSettingsCopy.lastUpdated)
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    Text(BitcoinSettingsCopy.couldNotUpdate)
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .font(.body)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(BitcoinSettingsCopy.lastUpdated)
+            .accessibilityValue(BitcoinSettingsCopy.couldNotUpdate)
+            .accessibilityHint("Tries again")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("settings-savings-last-updated")
+        } else {
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                BitcoinValueRow(
+                    title: BitcoinSettingsCopy.lastUpdated,
+                    icon: "arrow.triangle.2.circlepath",
+                    value: BitcoinSettingsCopy.lastUpdatedValue(
+                        isUpdating: rail.isSyncing || rail.isFullScanning || !rail.isLoaded,
+                        lastSyncedAt: rail.lastSyncedAt,
+                        now: context.date
+                    )
+                )
+            }
+            .accessibilityIdentifier("settings-savings-last-updated")
         }
-        if rail.isAvailable {
-            return "Your own on-chain Bitcoin wallet, derived from your seed phrase."
-        }
-        return "Hold and spend your own on-chain Bitcoin alongside your Cashu mints."
     }
+
+    // MARK: Move
+
+    /// Slot for the "Move" group ("Move to Spending" / "Move to Savings"),
+    /// right after the balance. Empty until those rows exist.
+    @ViewBuilder
+    private var moveSection: some View {
+        EmptyView()
+    }
+
+    // MARK: Defaults
 
     /// One direction's remembered source: a settings row (icon, title, value)
     /// that opens a native menu with the two sources.
@@ -137,8 +198,7 @@ private struct BitcoinSettingsContent: View {
         }
     }
 
-    @ViewBuilder
-    private var availableSections: some View {
+    private var defaultsSection: some View {
         SettingsSectionGroup("Defaults") {
             sourcePreferencePicker(
                 title: PaymentSourceCopy.listTitle(.send),
@@ -153,33 +213,39 @@ private struct BitcoinSettingsContent: View {
                 identifier: "settings-savings-receive-to"
             )
         }
-        SettingsSectionFooter {
-            Text(BitcoinSettingsCopy.defaultsFooter)
-        }
+    }
 
+    // MARK: Wallet
+
+    private var walletSection: some View {
         SettingsSectionGroup("Wallet") {
             BitcoinNavRow(title: "Server", icon: "server.rack", value: rail.server?.host ?? "None") {
                 BitcoinServerSettingsView(rail: rail)
             }
+            .accessibilityIdentifier("settings-savings-server")
             BitcoinNavRow(title: "Coins", icon: "circle.grid.2x2", value: nil) {
                 BitcoinCoinsView(rail: rail)
             }
+            .accessibilityIdentifier("settings-savings-coins")
         }
-        SettingsSectionFooter {
-            Text(BitcoinSettingsCopy.serverPrivacyFooter)
-        }
+    }
 
+    // MARK: Backup
+
+    @ViewBuilder
+    private var backupSection: some View {
         SettingsSectionGroup("Backup") {
-            BitcoinNavRow(title: "Export public descriptor", icon: "eye", value: nil) {
+            BitcoinNavRow(title: BitcoinSettingsCopy.publicDescriptor, icon: "eye", value: nil) {
                 BitcoinDescriptorExportView(rail: rail)
             }
+            .accessibilityIdentifier("settings-savings-descriptor")
             Button {
                 HapticFeedback.selection()
                 showRescanConfirm = true
             } label: {
                 HStack(spacing: 14) {
                     SettingsRowIcon(systemName: "arrow.clockwise")
-                    Text(isRescanning ? "Rescanning…" : "Rescan wallet")
+                    Text(BitcoinSettingsCopy.rescan)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 8)
                     if isRescanning || rail.isFullScanning {
@@ -193,9 +259,7 @@ private struct BitcoinSettingsContent: View {
             }
             .buttonStyle(.plain)
             .disabled(isRescanning || rail.isFullScanning)
-        }
-        SettingsSectionFooter {
-            Text(BitcoinSettingsCopy.backupFooter)
+            .accessibilityIdentifier("settings-savings-rescan")
         }
 
         if let rescanError {
@@ -204,35 +268,49 @@ private struct BitcoinSettingsContent: View {
         }
     }
 
-    private func rescan() {
+    private func rescan(stopGap: UInt32) {
         isRescanning = true
         rescanError = nil
         Task { @MainActor in
             defer { isRescanning = false }
             do {
-                try await rail.rescan()
+                try await rail.rescan(stopGap: stopGap)
             } catch {
                 rescanError = OnchainPaymentRail.message(for: error)
             }
         }
     }
-
-    private var syncStatus: String {
-        if rail.isFullScanning { return "Scanning the chain…" }
-        if rail.isSyncing { return "Syncing…" }
-        if let error = rail.syncError { return error }
-        guard let last = rail.lastSyncedAt else { return rail.isLoaded ? "Not synced yet" : "Opening…" }
-        return "Synced \(last.formatted(.relative(presentation: .named)))"
-    }
 }
 
 enum BitcoinSettingsCopy {
-    /// The Settings row's supporting text.
-    static let rowSupportingText = "Your own Bitcoin: server, coins, backup"
-    static let defaultsFooter = "Spending pays through your mint. Savings uses your own Bitcoin; its payments are public on the Bitcoin network. You can change it on each payment."
-    static let serverPrivacyFooter = "Your Bitcoin addresses and balance are visible to this server. Use your own for full privacy."
-    static let descriptorFooter = "Lets apps watch this wallet. It can't spend."
-    static let backupFooter = "Export lets apps watch this wallet without spending. Rescan reads the blockchain again if a payment is missing."
+    static let lastUpdated = "Last updated"
+    static let updating = "Updating…"
+    static let couldNotUpdate = "Couldn't update"
+    static let publicDescriptor = "Public descriptor"
+    static let rescan = "Rescan"
+    static let deepRescan = "Deep rescan"
+    static let rescanTitle = "Rescan wallet?"
+    static let rescanMessage = "Checks the blockchain again for this wallet's payments."
+    static let noCoins = "No coins yet"
+    static let invalidServer = "That server address isn't valid."
+
+    static func connected(height: UInt32) -> String {
+        "Connected · block \(height.formatted())"
+    }
+
+    /// "Last updated"'s value: "Updating…", "Just now", "2 min ago",
+    /// "3 hr ago", "2 days ago", or "Not yet" before the first sync.
+    static func lastUpdatedValue(isUpdating: Bool, lastSyncedAt: Date?, now: Date) -> String {
+        if isUpdating { return updating }
+        guard let lastSyncedAt else { return "Not yet" }
+        let minutes = Int(max(0, now.timeIntervalSince(lastSyncedAt)) / 60)
+        if minutes < 1 { return "Just now" }
+        if minutes < 60 { return "\(minutes) min ago" }
+        let hours = minutes / 60
+        if hours < 24 { return "\(hours) hr ago" }
+        let days = hours / 24
+        return days == 1 ? "1 day ago" : "\(days) days ago"
+    }
 }
 
 // MARK: - Rows
@@ -323,7 +401,7 @@ struct BitcoinServerSettingsView: View {
             LazyVStack(spacing: 0) {
                 SettingsSectionGroup("In use") {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(rail.server?.url ?? "No server for this network")
+                        Text(rail.server?.url ?? "No server")
                             .font(.body)
                             .textSelection(.enabled)
                         Text(serverCaption)
@@ -334,9 +412,6 @@ struct BitcoinServerSettingsView: View {
                     .padding(.horizontal, 4)
                     .padding(.vertical, 14)
                     .accessibilityElement(children: .combine)
-                }
-                SettingsSectionFooter {
-                    Text(BitcoinSettingsCopy.serverPrivacyFooter)
                 }
 
                 SettingsSectionGroup("Your server") {
@@ -364,19 +439,16 @@ struct BitcoinServerSettingsView: View {
                     actionRow("Save", systemImage: "checkmark.circle", disabled: input.isEmpty, action: save)
                     actionRow(testTitle, systemImage: "network", disabled: test == .testing, action: testConnection)
                     if customServer != nil {
-                        actionRow("Use the default server", systemImage: "arrow.counterclockwise", disabled: false) {
+                        actionRow("Use default", systemImage: "arrow.counterclockwise", disabled: false) {
                             Task { await rail.setCustomServer(nil) }
                             input = ""
                             test = .idle
                         }
                     }
                 }
-                SettingsSectionFooter {
-                    Text("Esplora: an https:// address. Electrum: ssl://host:port.")
-                }
 
                 if case .reachable(let height) = test {
-                    InlineNotice(message: "Connected. The chain is at block \(height.formatted()).", severity: .success)
+                    InlineNotice(message: BitcoinSettingsCopy.connected(height: height), severity: .success)
                         .padding(.horizontal, 6)
                 } else if case .failed(let message) = test {
                     InlineNotice(message: message, severity: .error)
@@ -393,7 +465,7 @@ struct BitcoinServerSettingsView: View {
     }
 
     private var serverCaption: String {
-        guard let server = rail.server else { return "Set your own below." }
+        guard let server = rail.server else { return "None" }
         let kind = server.kindName
         return customServer == nil ? "\(kind) · Default" : "\(kind) · Yours"
     }
@@ -427,7 +499,7 @@ struct BitcoinServerSettingsView: View {
 
     private func save() {
         guard let server = parsedInput else {
-            inputError = "That isn't a server address. Use https://… for Esplora or ssl://host:port for Electrum."
+            inputError = BitcoinSettingsCopy.invalidServer
             return
         }
         guard let network, server.isAllowed(on: network) else {
@@ -448,7 +520,7 @@ struct BitcoinServerSettingsView: View {
             target = parsedInput
         }
         guard let target else {
-            inputError = "That isn't a server address. Use https://… for Esplora or ssl://host:port for Electrum."
+            inputError = BitcoinSettingsCopy.invalidServer
             return
         }
         guard let network, target.isAllowed(on: network) else {
@@ -471,8 +543,8 @@ struct BitcoinServerSettingsView: View {
 
 // MARK: - Coins
 
-/// Settings → Bitcoin → Coins: every unspent coin, with Freeze. A frozen
-/// coin is never spent until it is unfrozen.
+/// Settings → Savings → Coins: every unspent coin, each with a lock toggle
+/// ("Freeze" / "Frozen"). A frozen coin is never spent until it is unfrozen.
 struct BitcoinCoinsView: View {
     @ObservedObject var rail: OnchainPaymentRail
     @ObservedObject private var settings = SettingsManager.shared
@@ -487,21 +559,32 @@ struct BitcoinCoinsView: View {
             } else if let errorMessage, coins.isEmpty {
                 Text(errorMessage).foregroundStyle(.secondary)
             } else if coins.isEmpty {
-                Text("No coins yet. Bitcoin you receive to Savings shows up here.")
+                Text(BitcoinSettingsCopy.noCoins)
                     .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("settings-savings-coins-empty")
             } else {
                 Section {
                     ForEach(coins) { coin in
-                        Toggle(isOn: Binding(
-                            get: { coin.isFrozen },
-                            set: { frozen in setFrozen(frozen, coin: coin) }
-                        )) {
+                        HStack(spacing: 12) {
                             OnchainCoinSummary(coin: coin, tipHeight: rail.snapshot.tipHeight)
+                            Spacer(minLength: 8)
+                            Toggle(isOn: Binding(
+                                get: { coin.isFrozen },
+                                set: { frozen in setFrozen(frozen, coin: coin) }
+                            )) {
+                                Label(
+                                    coin.isFrozen ? "Frozen" : "Freeze",
+                                    systemImage: coin.isFrozen ? "lock.fill" : "lock.open"
+                                )
+                                .font(.subheadline.weight(.medium))
+                            }
+                            .toggleStyle(.button)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .fixedSize()
+                            .accessibilityLabel("Freeze coin of \(AmountFormatter.satsParts(coin.amount, useBitcoinSymbol: false).spoken)")
                         }
-                        .accessibilityLabel("Freeze coin of \(AmountFormatter.satsParts(coin.amount, useBitcoinSymbol: false).spoken)")
                     }
-                } footer: {
-                    Text("Switch a coin on to freeze it. Frozen coins are never used to pay, until you unfreeze them.")
                 }
             }
             if let errorMessage, !coins.isEmpty {
@@ -558,9 +641,6 @@ struct BitcoinDescriptorExportView: View {
                     SettingsSectionGroup("Change") {
                         descriptorText(descriptors.internal)
                     }
-                    SettingsSectionFooter {
-                        Text(BitcoinSettingsCopy.descriptorFooter)
-                    }
                     HStack(spacing: 12) {
                         Button("Copy") {
                             UIPasteboard.general.string = descriptors.exportText
@@ -586,7 +666,7 @@ struct BitcoinDescriptorExportView: View {
             .padding(.horizontal)
             .padding(.bottom, 32)
         }
-        .navigationTitle("Public Descriptor")
+        .navigationTitle(BitcoinSettingsCopy.publicDescriptor)
         .toolbarBackground(.hidden, for: .navigationBar)
         .task {
             do {
@@ -664,66 +744,39 @@ struct BitcoinDeveloperSection: View {
     @State private var networkOverride: OnchainNetwork? = OnchainRailSettings.shared.networkOverride
     private let launchForced = OnchainRailSettings.shared.debugLaunchForcedNetwork
 
+    private var automaticLabel: String {
+        "Automatic (\(OnchainRailSettings.shared.defaultNetwork.displayName))"
+    }
+
     private var displayedNetworkValue: String {
         if let launchForced { return launchForced.displayName }
         if let networkOverride { return networkOverride.displayName }
-        return "Automatic (\(OnchainRailSettings.shared.defaultNetwork.displayName))"
-    }
-
-    private var otherFundedNetworksNote: String? {
-        guard let active = rail.network else { return nil }
-        let others = OnchainNetwork.allCases.filter {
-            $0 != active && OnchainRailSettings.shared.fundedNetworks.contains($0)
-        }
-        guard !others.isEmpty else { return nil }
-        let names = others.map(\.displayName).joined(separator: ", ")
-        return "You also have Savings funds on \(names). Switch Network below to access them."
+        return automaticLabel
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            if let otherFundedNote = otherFundedNetworksNote {
-                InlineNotice(message: otherFundedNote, severity: .caution)
-                    .padding(.top, 12)
-            }
-            SettingsSectionGroup("Developer") {
-                SettingsMenuPickerRow(
-                    title: "Network",
-                    icon: "network",
-                    value: displayedNetworkValue,
-                    selection: Binding(
-                        get: { networkOverride },
-                        set: { value in
-                            networkOverride = value
-                            OnchainRailSettings.shared.networkOverride = value
-                            rails.reevaluate()
-                        }
-                    ),
-                    identifier: "settings-bitcoin-network"
-                ) {
-                    Text("Automatic (\(OnchainRailSettings.shared.defaultNetwork.displayName))").tag(OnchainNetwork?.none)
-                    ForEach(OnchainNetwork.allCases) { network in
-                        Text(network.displayName).tag(Optional(network))
+        SettingsSectionGroup("Developer") {
+            SettingsMenuPickerRow(
+                title: "Network",
+                icon: "network",
+                value: displayedNetworkValue,
+                selection: Binding(
+                    get: { networkOverride },
+                    set: { value in
+                        networkOverride = value
+                        OnchainRailSettings.shared.networkOverride = value
+                        rails.reevaluate()
                     }
+                ),
+                identifier: "settings-bitcoin-network"
+            ) {
+                Text(automaticLabel).tag(OnchainNetwork?.none)
+                ForEach(OnchainNetwork.allCases) { network in
+                    Text(network.displayName).tag(Optional(network))
                 }
-                .disabled(launchForced != nil)
             }
-            SettingsSectionFooter {
-                Text(developerFooter)
-            }
+            .disabled(launchForced != nil)
         }
-    }
-
-    private var developerFooter: String {
-        let settings = OnchainRailSettings.shared
-        var lines = ["Debug builds only. Automatic uses \(settings.defaultNetwork.displayName) (or your on-chain mint's network)."]
-        if let forced = settings.debugLaunchForcedNetwork {
-            lines.append("Launch argument forces \(forced.displayName).")
-        }
-        if settings.debugLaunchEsploraURL != nil {
-            lines.append("Launch argument sets the Esplora server.")
-        }
-        return lines.joined(separator: " ")
     }
 }
 #endif

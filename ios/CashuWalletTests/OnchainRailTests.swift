@@ -1077,3 +1077,34 @@ final class OnchainPaymentRailTests: XCTestCase {
         XCTAssertNil(OnchainChainServer.parse("https://user:pass@mempool.space/api"))
     }
 }
+
+// MARK: - Settings → Savings copy
+
+final class SavingsSettingsCopyTests: XCTestCase {
+    func testLastUpdatedSaysWhenInShortWords() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func value(_ secondsAgo: TimeInterval?, updating: Bool = false) -> String {
+            BitcoinSettingsCopy.lastUpdatedValue(
+                isUpdating: updating,
+                lastSyncedAt: secondsAgo.map { now.addingTimeInterval(-$0) },
+                now: now
+            )
+        }
+        XCTAssertEqual(value(0, updating: true), "Updating…")
+        XCTAssertEqual(value(nil), "Not yet")
+        XCTAssertEqual(value(59), "Just now")
+        XCTAssertEqual(value(120), "2 min ago")
+        XCTAssertEqual(value(3 * 3_600), "3 hr ago")
+        XCTAssertEqual(value(25 * 3_600), "1 day ago")
+        XCTAssertEqual(value(49 * 3_600), "2 days ago")
+        XCTAssertEqual(value(-5), "Just now", "a clock running behind reads as now")
+    }
+
+    func testRescanCopyIsShortAndMatchesAndroid() {
+        XCTAssertEqual(BitcoinSettingsCopy.rescanTitle, "Rescan wallet?")
+        XCTAssertEqual(BitcoinSettingsCopy.rescanMessage, "Checks the blockchain again for this wallet's payments.")
+        XCTAssertEqual(BitcoinSettingsCopy.rescan, "Rescan")
+        XCTAssertEqual(BitcoinSettingsCopy.deepRescan, "Deep rescan")
+        XCTAssertEqual(BitcoinSettingsCopy.connected(height: 850_000), "Connected · block 850,000")
+    }
+}

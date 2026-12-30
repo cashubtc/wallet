@@ -14,17 +14,28 @@ import org.junit.Test
 
 class OnchainCopyTest {
     @Test
-    fun `Settings names the sources Spending and Savings, with the per-payment footer`() {
+    fun `Settings names the sources Spending and Savings, with short row titles`() {
         assertEquals("Spending", sourceName(PaymentPrivacy.Private))
         assertEquals("Savings", sourceName(PaymentPrivacy.Standard))
         assertEquals("Savings", SavingsSettingsTitle)
-        assertEquals("Your own Bitcoin: server, coins, backup", SavingsSettingsSubtitle)
-        assertEquals(
-            "Spending pays through your mint. Savings uses your own Bitcoin; its payments are public on the " +
-                "Bitcoin network. You can change it on each payment.",
-            SourceDefaultsFooter,
-        )
         assertEquals(listOf("Pay from", "Receive to"), RouteDefault.entries.map { it.title })
+        assertEquals("Rescan wallet?", SavingsCopy.RescanTitle)
+        assertEquals("Checks the blockchain again for this wallet's payments.", SavingsCopy.RescanMessage)
+        assertEquals("Deep rescan", SavingsCopy.DeepRescan)
+        assertEquals("Connected · block 850,000", SavingsCopy.connected(850_000))
+    }
+
+    @Test
+    fun `Last updated says when, in short words`() {
+        val now = 1_800_000_000_000L
+        assertEquals("Updating…", savingsLastUpdated(updating = true, lastSyncEpochMillis = now, nowEpochMillis = now))
+        assertEquals("Not yet", savingsLastUpdated(updating = false, lastSyncEpochMillis = null, nowEpochMillis = now))
+        assertEquals("Just now", savingsLastUpdated(false, now - 59_000, now))
+        assertEquals("2 min ago", savingsLastUpdated(false, now - 2 * 60_000, now))
+        assertEquals("3 hr ago", savingsLastUpdated(false, now - 3 * 3_600_000, now))
+        assertEquals("1 day ago", savingsLastUpdated(false, now - 25 * 3_600_000, now))
+        assertEquals("2 days ago", savingsLastUpdated(false, now - 49 * 3_600_000, now))
+        assertEquals("a clock running behind reads as now", "Just now", savingsLastUpdated(false, now + 5_000, now))
     }
 
     @Test

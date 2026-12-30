@@ -192,7 +192,6 @@ fun SettingsScreen(
                     NavRow(
                         title = com.cashu.me.ui.bitcoin.SavingsSettingsTitle,
                         leadingIcon = Icons.Outlined.CurrencyBitcoin,
-                        subtitle = com.cashu.me.ui.bitcoin.SavingsSettingsSubtitle,
                         onClick = onOpenBitcoin,
                         modifier = Modifier.testTag(UiTestTags.SettingsBitcoin),
                     )
