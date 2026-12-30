@@ -121,8 +121,14 @@ fun MintDetailScreen(
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
     val scope = rememberCoroutineScope()
-    val mint = walletState.mints.firstOrNull { it.url == mintUrl }
-    val isActive = walletState.activeMint?.url == mintUrl
+    // The mint leaves the wallet's list before its removal has finished. The
+    // page goes on showing it until it closes.
+    var mintBeingRemoved by remember(mintUrl) { mutableStateOf<MintInfo?>(null) }
+    val mint = walletState.mints.firstOrNull { it.url == mintUrl } ?: mintBeingRemoved
+    // Another mint takes over as the default before the page closes; the page
+    // keeps saying what it said when the removal began.
+    var removesDefault by remember(mintUrl) { mutableStateOf(false) }
+    val isActive = walletState.activeMint?.url == mintUrl || (mintBeingRemoved != null && removesDefault)
     var confirmingRemove by remember { mutableStateOf(false) }
     var settingDefault by remember(mintUrl) { mutableStateOf(false) }
     var setDefaultError by remember(mintUrl) { mutableStateOf<String?>(null) }
@@ -452,6 +458,8 @@ fun MintDetailScreen(
                     PrimaryButton(
                         text = "Set as Default",
                         loading = settingDefault,
+                        // A removed mint must not be saved as the default.
+                        enabled = mintBeingRemoved == null,
                         onClick = {
                             if (settingDefault) return@PrimaryButton
                             settingDefault = true
@@ -506,6 +514,8 @@ fun MintDetailScreen(
                 confirmingRemove = false
                 val target = mint ?: return@ActionConfirmationSheet
                 removingMint = true
+                removesDefault = isActive
+                mintBeingRemoved = target
                 removalError = null
                 scope.launch {
                     try {
@@ -514,6 +524,7 @@ fun MintDetailScreen(
                     } catch (cancellation: CancellationException) {
                         throw cancellation
                     } catch (error: Throwable) {
+                        mintBeingRemoved = null
                         removalError = error.userFacingWalletMessage
                     } finally {
                         removingMint = false
