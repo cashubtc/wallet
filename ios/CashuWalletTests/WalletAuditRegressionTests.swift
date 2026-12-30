@@ -1247,6 +1247,59 @@ final class SendMaxMeltAmountTests: XCTestCase {
         }
     }
 
+    /// An on-chain melt's review adds the input and swap fees of the proofs
+    /// it spends (the melt hardening): Max fits them too, never a shortfall.
+    private func largestReviewed(
+        balance: UInt64,
+        reserve: UInt64,
+        fees: MeltPreparationFees,
+        coversFees: @escaping (UInt64) -> Bool = { _ in true }
+    ) async throws -> (payable: PayableMeltQuote?, quotes: Int, reviews: Int) {
+        var quotes = 0
+        var reviews = 0
+        let payable = try await largestPayableMeltAmount(
+            balance: balance,
+            rounds: reviewedMeltMaxRounds,
+            probe: { amount in
+                quotes += 1
+                return .quote(self.makeQuote(id: "quote-\(quotes)-\(amount)", amount: amount, feeReserve: reserve))
+            },
+            review: { quote in
+                reviews += 1
+                return coversFees(quote.amount) ? .fees(fees) : .unaffordable
+            }
+        )
+        return (payable, quotes, reviews)
+    }
+
+    func testReviewedFeesAreTakenOffMax() async throws {
+        let fees = MeltPreparationFees(input: 2, swap: 1)
+        let result = try await largestReviewed(balance: 1_314, reserve: 13, fees: fees)
+        let winner = try XCTUnwrap(result.payable)
+        XCTAssertEqual(winner.amount, 1_298)
+        XCTAssertEqual(winner.quote.preparationFees, fees)
+        XCTAssertEqual(winner.quote.amount + winner.quote.maximumFee, 1_314)
+        XCTAssertEqual(result.quotes, 3)
+        XCTAssertEqual(result.reviews, 2)
+    }
+
+    func testProofsThatCannotCoverTheirFeesStepDownUntilTheyDo() async throws {
+        // The wallet refuses to prepare a melt its proofs can't cover with
+        // their fees, without saying what they would be.
+        let result = try await largestReviewed(
+            balance: 1_314, reserve: 13, fees: MeltPreparationFees(input: 3, swap: 0),
+            coversFees: { $0 + 13 + 3 <= 1_314 }
+        )
+        let winner = try XCTUnwrap(result.payable)
+        XCTAssertEqual(winner.amount, 1_298)
+        XCTAssertLessThanOrEqual(winner.quote.amount + winner.quote.maximumFee, 1_314)
+    }
+
+    func testNoReviewedFeesKeepTheReserveOnlyMax() async throws {
+        let result = try await largestReviewed(balance: 1_314, reserve: 13, fees: MeltPreparationFees(input: 0, swap: 0))
+        XCTAssertEqual(try XCTUnwrap(result.payable).amount, 1_301)
+    }
+
     func testCachedMaxMeltQuoteMatchesOnlyFreshMatchingSelection() {
         let quote = makeQuote(id: "q-498", amount: 498, feeReserve: 2, expiry: 2_000)
         let cached = CachedMaxMeltQuote(

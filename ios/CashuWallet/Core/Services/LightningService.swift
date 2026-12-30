@@ -101,6 +101,18 @@ enum MeltMaxQuoteProbe {
     case insufficientBalance(requiredTotal: UInt64)
 }
 
+/// What preparing a Max candidate's melt found (Android `MeltPreparationProbe`):
+/// the input and swap fees its proofs add on top of the quote, or that the
+/// proofs can't cover them as well.
+enum MeltPreparationProbe: Equatable {
+    case fees(MeltPreparationFees)
+    case unaffordable
+}
+
+/// Max with a reviewed melt can take a few more quotes to settle than one
+/// sized by its reserve alone.
+let reviewedMeltMaxRounds = 8
+
 /// Winning Send Max result: the largest amount the mint can pay from its
 /// balance paired with the `MeltQuoteInfo` that proved it, so Confirm can reuse
 /// the quote instead of creating a duplicate one.
@@ -144,18 +156,27 @@ struct CachedMaxMeltQuote {
 /// so each round steps down by the overshoot and a second quote normally
 /// settles it. Nil when nothing fits.
 /// Ecash Max stays the gross balance: its fees are the receiver's.
+///
+/// An on-chain melt's review also charges the input and swap fees of the
+/// proofs it spends (the melt hardening). With `review`, a candidate that fits
+/// by its reserve is prepared too, and fits only with those fees: an overshoot
+/// steps down by what they add, and proofs that can't cover them at all step
+/// down by 1, 2, 4… sat until they do. The winning quote carries its reviewed
+/// fees. Android parity: `largestPayableMeltAmount` in MeltMaxAmount.kt.
 func largestPayableMeltAmount(
     balance: UInt64,
     rounds: Int = 4,
-    probe: (UInt64) async throws -> MeltMaxQuoteProbe
+    probe: (UInt64) async throws -> MeltMaxQuoteProbe,
+    review: ((MeltQuoteInfo) async throws -> MeltPreparationProbe)? = nil
 ) async throws -> PayableMeltQuote? {
     var amount = balance
+    var unknownFeeStep: UInt64 = 1
     for _ in 0..<rounds {
         guard amount > 0 else { return nil }
         try Task.checkCancellation()
         let attempt = try await probe(amount)
         try Task.checkCancellation()
-        let total: UInt64
+        var total: UInt64
         switch attempt {
         case .quote(let quote):
             let sum = quote.amount.addingReportingOverflow(quote.feeReserve)
@@ -164,7 +185,29 @@ func largestPayableMeltAmount(
             }
             total = sum.partialValue
             if total <= balance {
-                return PayableMeltQuote(amount: amount, quote: quote)
+                guard let review else { return PayableMeltQuote(amount: amount, quote: quote) }
+                let preparation = try await review(quote)
+                try Task.checkCancellation()
+                switch preparation {
+                case .fees(let fees):
+                    let withFees = total.addingReportingOverflow(fees.total)
+                    guard !withFees.overflow, fees.total != .max else {
+                        throw WalletError.networkError("The mint returned an invalid payment amount or fee.")
+                    }
+                    var reviewed = quote
+                    reviewed.preparationFees = fees
+                    total = withFees.partialValue
+                    if total <= balance {
+                        return PayableMeltQuote(amount: amount, quote: reviewed)
+                    }
+                case .unaffordable:
+                    // The proofs can't cover their own fees, and the wallet
+                    // doesn't say what they are: they are small, so step
+                    // down by 1, 2, 4… sat until they fit.
+                    amount = amount > unknownFeeStep ? amount - unknownFeeStep : 0
+                    unknownFeeStep = unknownFeeStep < UInt64.max / 2 ? unknownFeeStep * 2 : unknownFeeStep
+                    continue
+                }
             }
         case .insufficientBalance(let requiredTotal):
             guard requiredTotal > balance else {

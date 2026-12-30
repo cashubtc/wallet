@@ -19,6 +19,7 @@ import com.cashu.me.model.WalletTransaction
 import com.cashu.me.model.moveMintQuoteIds
 import com.cashu.me.model.upserting
 import com.cashu.me.quotes.findReusableOnchainAddress
+import com.cashu.me.rails.FeeTier
 import com.cashu.me.rails.PaymentDestination
 import com.cashu.me.rails.PaymentPrivacy
 import com.cashu.me.rails.PaymentRailID
@@ -132,7 +133,12 @@ class SavingsMoveTest {
             )
         }
 
-        override suspend fun maxMelt(address: String, mintUrl: String, balance: Long): Long? = balance - meltFee
+        var maxFeeTiers = mutableListOf<FeeTier?>()
+
+        override suspend fun maxMelt(address: String, mintUrl: String, balance: Long, feeTier: FeeTier?): Long? {
+            maxFeeTiers += feeTier
+            return balance - meltFee
+        }
 
         override suspend fun payMelt(quote: RailQuote): RailPaymentResult {
             paid += quote
@@ -355,6 +361,20 @@ class SavingsMoveTest {
         // Paid once, by the mint the review named.
         assertEquals(outcome, service.move(plan))
         assertEquals(1, h.mints.paid.size)
+        h.scope.cancel()
+    }
+
+    @Test
+    fun `Max for a move to Savings asks the mint at the review's speed`() = runBlocking {
+        val h = harness()
+        val service = h.service()
+        val max = service.maxAmount(
+            SavingsMoveDirection.ToSavings,
+            mintUrl,
+            com.cashu.me.rails.cashu.CashuQuoteOptions(feeTier = FeeTier.Fast),
+        )
+        assertEquals(SavingsMoveMax.Amount(50_000L - h.mints.meltFee), max)
+        assertEquals(listOf<FeeTier?>(FeeTier.Fast), h.mints.maxFeeTiers)
         h.scope.cancel()
     }
 

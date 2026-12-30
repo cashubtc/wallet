@@ -1,5 +1,6 @@
 package com.cashu.me.quotes
 
+import com.cashu.me.model.MeltPreparationFees
 import com.cashu.me.model.MeltQuoteInfo
 import com.cashu.me.model.MeltQuoteState
 import com.cashu.me.model.PaymentMethodKind
@@ -93,6 +94,68 @@ class MeltMaxAmountTest {
     @Test(expected = IllegalStateException::class)
     fun quoteFailuresReachTheCaller() {
         runBlocking { largestPayableMeltAmount(100) { error("mint down") } }
+    }
+
+    /**
+     * An on-chain melt's review adds the input and swap fees of the proofs it
+     * spends (the melt hardening): Max fits them too, never a shortfall.
+     */
+    private fun largestReviewed(
+        balance: Long,
+        reserve: Long,
+        preparationFees: MeltPreparationFees,
+        coversFees: (amount: Long) -> Boolean = { true },
+    ): Triple<PayableMeltQuote?, Int, Int> = runBlocking {
+        var quotes = 0
+        var reviews = 0
+        val payable = largestPayableMeltAmount(
+            balance = balance,
+            rounds = REVIEWED_MELT_MAX_ROUNDS,
+            review = { quote ->
+                reviews += 1
+                if (coversFees(quote.amount)) {
+                    MeltPreparationProbe.Fees(preparationFees)
+                } else {
+                    MeltPreparationProbe.Unaffordable
+                }
+            },
+        ) { amount ->
+            quotes += 1
+            fakeQuote(id = "quote-$quotes-$amount", amount = amount, feeReserve = reserve)
+                .copy(paymentMethod = PaymentMethodKind.Onchain)
+        }
+        Triple(payable, quotes, reviews)
+    }
+
+    @Test
+    fun reviewedFeesAreTakenOffMax() {
+        val fees = MeltPreparationFees(input = 2, swap = 1)
+        val (payable, quotes, reviews) = largestReviewed(1_314, reserve = 13, preparationFees = fees)
+        val winner = checkNotNull(payable)
+        assertEquals(1_298L, winner.amount)
+        assertEquals(fees, winner.quote.preparationFees)
+        assertEquals(1_314L, winner.quote.amount + winner.quote.maximumFee)
+        assertEquals(3, quotes)
+        assertEquals(2, reviews)
+    }
+
+    @Test
+    fun proofsThatCannotCoverTheirFeesStepDownUntilTheyDo() {
+        val fees = MeltPreparationFees(input = 3, swap = 0)
+        // The wallet refuses to prepare a melt its proofs can't cover with
+        // their fees, without saying what they would be.
+        val (payable, _, _) = largestReviewed(1_314, reserve = 13, preparationFees = fees) { amount ->
+            amount + 13 + 3 <= 1_314
+        }
+        val winner = checkNotNull(payable)
+        assertEquals(1_298L, winner.amount)
+        assertTrue(winner.quote.amount + winner.quote.maximumFee <= 1_314)
+    }
+
+    @Test
+    fun noReviewedFeesKeepTheReserveOnlyMax() {
+        val (payable, _, _) = largestReviewed(1_314, reserve = 13, preparationFees = MeltPreparationFees(0, 0))
+        assertEquals(1_301L, checkNotNull(payable).amount)
     }
 
     @Test

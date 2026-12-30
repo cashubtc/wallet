@@ -359,7 +359,7 @@ class WalletManager(
     ): MeltQuoteInfo = melts.createOnchainMeltQuote(request, amountSats, preferredMintURL, feeTier)
 
     /** See [MeltCoordinator.reviewMeltPreparation]. */
-    suspend fun reviewMeltPreparation(quoteId: String, mintUrl: String?): com.cashu.me.model.MeltPreparationFees =
+    override suspend fun reviewMeltPreparation(quoteId: String, mintUrl: String?): com.cashu.me.model.MeltPreparationFees =
         melts.reviewMeltPreparation(quoteId, mintUrl)
 
     /** Melts [quoteId], paying only the [reviewedFees] the user saw; see [MeltCoordinator.meltTokens]. */

@@ -22,8 +22,10 @@ import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.quotes.AmountlessMeltBlock
 import com.cashu.me.quotes.CachedMaxMeltQuote
+import com.cashu.me.quotes.REVIEWED_MELT_MAX_ROUNDS
 import com.cashu.me.quotes.amountlessMeltBlock
 import com.cashu.me.quotes.largestPayableMeltAmount
+import com.cashu.me.quotes.meltPreparationProbe
 import com.cashu.me.quotes.meltUnavailableReason
 import com.cashu.me.rails.PaymentDestination
 import com.cashu.me.rails.PaymentPrivacy
@@ -477,7 +479,18 @@ internal class SendFlow(
         isFindingMax = true
         maxJob = scope.launch {
             try {
-                val payable = largestPayableMeltAmount(mint.balance) { candidate ->
+                // An on-chain melt's review adds the input and swap fees of
+                // the proofs it spends, so its Max is sized with them too.
+                val reviewsPreparation = isBitcoinDestination
+                val payable = largestPayableMeltAmount(
+                    balance = mint.balance,
+                    rounds = if (reviewsPreparation) REVIEWED_MELT_MAX_ROUNDS else 4,
+                    review = if (reviewsPreparation) {
+                        { quote -> meltPreparationProbe { wallet.reviewMeltPreparation(quote.id, quote.mintUrl) } }
+                    } else {
+                        null
+                    },
+                ) { candidate ->
                     wallet.createMeltQuote(
                         request = rail.raw,
                         amountSats = candidate,

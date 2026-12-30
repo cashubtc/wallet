@@ -2,7 +2,10 @@ package com.cashu.me.rails.move
 
 import com.cashu.me.model.MintInfo
 import com.cashu.me.model.SavingsMoveRecord
+import com.cashu.me.quotes.REVIEWED_MELT_MAX_ROUNDS
 import com.cashu.me.quotes.largestPayableMeltAmount
+import com.cashu.me.quotes.meltPreparationProbe
+import com.cashu.me.rails.FeeTier
 import com.cashu.me.rails.RailPaymentResult
 import com.cashu.me.rails.RailQuote
 import com.cashu.me.rails.RailQuoteRequest
@@ -40,9 +43,22 @@ class WalletSavingsMoveMints(
 
     override suspend fun quoteMelt(request: RailQuoteRequest): RailQuoteResult = cashu.quote(request)
 
-    override suspend fun maxMelt(address: String, mintUrl: String, balance: Long): Long? =
-        largestPayableMeltAmount(balance) { candidate ->
-            walletManager.createMeltQuote(request = address, amountSats = candidate, preferredMintURL = mintUrl)
+    /**
+     * The review charges the input and swap fees of the proofs the melt
+     * spends on top of the mint's reserve, so Max is sized with them too
+     * (iOS `CashuPaymentRail.maxSendable`).
+     */
+    override suspend fun maxMelt(address: String, mintUrl: String, balance: Long, feeTier: FeeTier?): Long? =
+        largestPayableMeltAmount(
+            balance = balance,
+            rounds = REVIEWED_MELT_MAX_ROUNDS,
+            review = { quote -> meltPreparationProbe { walletManager.reviewMeltPreparation(quote.id, quote.mintUrl) } },
+        ) { candidate ->
+            if (feeTier == null) {
+                walletManager.createMeltQuote(request = address, amountSats = candidate, preferredMintURL = mintUrl)
+            } else {
+                walletManager.createOnchainMeltQuote(address, candidate, mintUrl, feeTier)
+            }
         }?.amount
 
     override suspend fun payMelt(quote: RailQuote): RailPaymentResult = cashu.pay(quote)

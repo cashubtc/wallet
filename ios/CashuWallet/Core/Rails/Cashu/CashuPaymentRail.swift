@@ -289,22 +289,30 @@ final class CashuPaymentRail: SendingRail {
             return .unavailable
         }
         cachedMaxQuote = nil
+        // An on-chain melt's review adds the input and swap fees of the
+        // proofs it spends, so its Max is sized with them too.
+        let reviewsPreparation = request.destination.kind == .bitcoinAddress
         do {
-            let payable = try await largestPayableMeltAmount(balance: mint.balance) { amount in
-                do {
-                    let quote = try await self.meltQuote(
-                        destination: request.destination,
-                        target: target,
-                        amount: amount,
-                        mintURL: mint.url,
-                        feeTier: request.options.mintFeeTier
-                    )
-                    return .quote(quote)
-                } catch NFCPaymentError.insufficientBalance(let required, _) where required > mint.balance {
-                    // The quote didn't fit; its required total is what we need.
-                    return .insufficientBalance(requiredTotal: required)
-                }
-            }
+            let payable = try await largestPayableMeltAmount(
+                balance: mint.balance,
+                rounds: reviewsPreparation ? reviewedMeltMaxRounds : 4,
+                probe: { amount in
+                    do {
+                        let quote = try await self.meltQuote(
+                            destination: request.destination,
+                            target: target,
+                            amount: amount,
+                            mintURL: mint.url,
+                            feeTier: request.options.mintFeeTier
+                        )
+                        return .quote(quote)
+                    } catch NFCPaymentError.insufficientBalance(let required, _) where required > mint.balance {
+                        // The quote didn't fit; its required total is what we need.
+                        return .insufficientBalance(requiredTotal: required)
+                    }
+                },
+                review: reviewsPreparation ? { quote in try await self.preparationProbe(quote) } : nil
+            )
             guard let payable else {
                 let canChooseAnother = meltMints.count > 1
                 return .unaffordable(
@@ -321,6 +329,17 @@ final class CashuPaymentRail: SendingRail {
             return .amount(payable.amount, adjustedForFee: payable.amount < mint.balance)
         } catch {
             return .failed(RailQuoteFailure(error: error))
+        }
+    }
+
+    /// Max's look at a candidate melt's preparation: proofs that can't cover
+    /// their own fees are a smaller Max, not an error.
+    private func preparationProbe(_ quote: MeltQuoteInfo) async throws -> MeltPreparationProbe {
+        guard let walletManager else { throw WalletError.notInitialized }
+        do {
+            return .fees(try await walletManager.reviewMeltPreparation(quoteId: quote.id, mintUrl: quote.mintUrl))
+        } catch where error.isInsufficientBalanceError {
+            return .unaffordable
         }
     }
 

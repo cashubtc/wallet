@@ -555,7 +555,9 @@ Savings". Each opens one sheet titled the same.
    available" / "Not enough in Spending. N sat available", as on Send (§5),
    and Continue is disabled. Max drains Savings (→ Spending; the review
    prices it again to the mint's own address) or asks the mint what fits
-   (→ Savings).
+   (→ Savings): the reserve at the review's speed plus the input and swap
+   fees the melt's proofs add, so the review never shows a shortfall. Send's
+   Max to a Bitcoin address from Spending is sized the same way.
 2. *Mint*: a route-style row on the review, To "Spending · <mint>"
    (→ Spending) or From "Spending · <mint>" (→ Savings), limited to the
    mints that can take part. It starts on the active mint when it can (and,

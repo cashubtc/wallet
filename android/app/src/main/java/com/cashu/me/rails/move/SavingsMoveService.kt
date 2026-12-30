@@ -7,6 +7,7 @@ import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.model.SavingsMoveDirection
 import com.cashu.me.model.SavingsMoveRecord
 import com.cashu.me.model.upserting
+import com.cashu.me.rails.FeeTier
 import com.cashu.me.rails.PaymentDestination
 import com.cashu.me.rails.PaymentRailID
 import com.cashu.me.rails.RailPaymentResult
@@ -59,8 +60,12 @@ interface SavingsMoveMints {
 
     suspend fun quoteMelt(request: RailQuoteRequest): RailQuoteResult
 
-    /** The largest amount [mintUrl] can pay out to [address] from [balance], fee included; null when none. */
-    suspend fun maxMelt(address: String, mintUrl: String, balance: Long): Long?
+    /**
+     * The largest amount [mintUrl] can pay out to [address] from [balance] at
+     * the speed of [feeTier] (null: the mint's first), with the fee reserve
+     * and the input and swap fees the review adds; null when none.
+     */
+    suspend fun maxMelt(address: String, mintUrl: String, balance: Long, feeTier: FeeTier?): Long?
 
     suspend fun payMelt(quote: RailQuote): RailPaymentResult
 }
@@ -319,7 +324,8 @@ class SavingsMoveService(
             SavingsMoveDirection.ToSavings -> {
                 val address = savingsAddress()
                 val balance = availableSat(direction, mintUrl)
-                mintSource.maxMelt(address, mintUrl, balance)?.let { SavingsMoveMax.Amount(it) }
+                val feeTier = (options as? CashuQuoteOptions)?.feeTier
+                mintSource.maxMelt(address, mintUrl, balance, feeTier)?.let { SavingsMoveMax.Amount(it) }
                     ?: SavingsMoveMax.Failed("This mint's balance can't cover the network fee for this payment.")
             }
         }
