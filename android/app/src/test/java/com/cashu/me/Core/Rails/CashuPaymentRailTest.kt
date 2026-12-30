@@ -249,7 +249,7 @@ class CashuPaymentRailTest {
             MELT_FEE_CHANGED_MESSAGE,
             com.cashu.me.Core.Wallet.WalletErrorMessages.classify(failed.error).text,
         )
-        assertEquals("The fee changed. Review the payment again.", MELT_FEE_CHANGED_MESSAGE)
+        assertEquals("The mint's fee changed. Check it and send again.", MELT_FEE_CHANGED_MESSAGE)
         scope.cancel()
     }
 

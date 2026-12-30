@@ -464,7 +464,8 @@ extension CashuPaymentRail {
 
     /// What the review shows when the proofs a reviewed melt spends would now
     /// cost other input or swap fees. Nothing was sent.
-    nonisolated static let feeChangedMessage = "The fee changed. Review the payment again."
+    /// Same words as `priceChangedMessage`: to the user both are a changed fee.
+    nonisolated static let feeChangedMessage = priceChangedMessage
 
     /// A melt quote that has expired, or will within a few seconds (the time a
     /// melt request takes to reach the mint).

@@ -642,7 +642,7 @@ final class WalletAuditRegressionTests: XCTestCase {
     }
 
     func testAChangedFeeAsksForTheReviewAgainInPlainWords() {
-        XCTAssertEqual(CashuPaymentRail.feeChangedMessage, "The fee changed. Review the payment again.")
+        XCTAssertEqual(CashuPaymentRail.feeChangedMessage, "The mint's fee changed. Check it and send again.")
     }
 
     private func onchainMeltMint(balance: UInt64) -> CashuWallet.MintInfo {

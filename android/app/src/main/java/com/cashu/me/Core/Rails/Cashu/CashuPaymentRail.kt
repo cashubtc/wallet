@@ -491,7 +491,8 @@ const val MELT_PRICE_CHANGED_MESSAGE = "The mint's fee changed. Check it and sen
 class MeltPriceChanged : Exception(MELT_PRICE_CHANGED_MESSAGE)
 
 /** Shown when the proofs a reviewed melt spends would now cost other input or swap fees. */
-const val MELT_FEE_CHANGED_MESSAGE = "The fee changed. Review the payment again."
+// Same words as MELT_PRICE_CHANGED_MESSAGE: to the user both are a changed fee.
+const val MELT_FEE_CHANGED_MESSAGE = MELT_PRICE_CHANGED_MESSAGE
 
 /** A reviewed melt's preparation would charge other fees than the review showed; nothing was paid. */
 class MeltFeeChanged : Exception(MELT_FEE_CHANGED_MESSAGE)
