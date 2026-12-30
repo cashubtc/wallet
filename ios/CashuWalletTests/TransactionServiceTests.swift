@@ -299,6 +299,25 @@ final class TransactionServiceTests: XCTestCase {
         ]).map(\.id), ["failed"])
     }
 
+    func testAFailedClaimStaysPendingWhileTheMintHoldsThePayment() {
+        let attempts = [mintAttempt("first", status: .failed, time: 10), mintAttempt("last", status: .failed, time: 20)]
+        let held = MintReceiptProjection.project(
+            MintReceiptProjection.keepingClaimable(attempts, paidQuoteIDs: ["quote"])
+        )
+        XCTAssertEqual(held.map(\.id), ["last"])
+        XCTAssertEqual(held.map(\.status), [.pending])
+
+        XCTAssertEqual(MintReceiptProjection.keepingClaimable(attempts, paidQuoteIDs: ["another"]).map(\.status),
+                       [.failed, .failed])
+        let completed = mintAttempt("completed", status: .completed, time: 30)
+        XCTAssertEqual(MintReceiptProjection.keepingClaimable([completed], paidQuoteIDs: ["quote"]).map(\.status),
+                       [.completed])
+        let outgoing = WalletTransaction(id: "out", amount: 64, type: .outgoing, kind: .lightning,
+            date: Date(), status: .failed, sagaId: "out", paymentMethod: .bolt11, quoteId: "quote")
+        XCTAssertEqual(MintReceiptProjection.keepingClaimable([outgoing], paidQuoteIDs: ["quote"]).map(\.status),
+                       [.failed])
+    }
+
     func testMintReceiptProjectionPreservesDistinctPaymentsAndUncertainRecords() {
         let first = mintAttempt("first", status: .failed, time: 1)
         let second = mintAttempt("second", status: .completed, time: 2)
