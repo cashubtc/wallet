@@ -978,14 +978,17 @@ class RestoreProgressState internal constructor(
             (phase as? RestoreMintPhase.Recovered)?.result?.unspent ?: 0L
         }
 
-    val subhead: String
-        get() = when {
-            !allSettled -> "Checking your mints…"
-            totalRecovered > 0L -> "Here's what we restored."
-            // Zero back is the outcome the user fears most. Name the one cause
-            // they can still act on instead of leaving them to guess.
-            else -> "No funds on these mints. If you used others, continue and restore them in Settings."
-        }
+    val subhead: String get() = subhead(inSettings = false)
+
+    /** Settings can't send people to Settings, so there it only says what was found (as on iOS). */
+    fun subhead(inSettings: Boolean): String = when {
+        !allSettled -> "Checking your mints…"
+        totalRecovered > 0L -> "Here's what we restored."
+        inSettings -> "No funds found on these mints."
+        // Zero back is the outcome the user fears most. Name the one cause
+        // they can still act on instead of leaving them to guess.
+        else -> "No funds on these mints. If you used others, continue and restore them in Settings."
+    }
 
     internal suspend fun restoreMint(url: String) {
         phases[url] = RestoreMintPhase.Restoring
@@ -1148,7 +1151,7 @@ fun RestoreProgressStep(
                 textAlign = titleTextAlign,
             )
             Text(
-                text = state.subhead,
+                text = state.subhead(inSettings = true),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = titleTextAlign,
