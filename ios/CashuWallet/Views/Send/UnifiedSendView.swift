@@ -46,10 +46,19 @@ struct UnifiedSendView: View {
     @EnvironmentObject var walletManager: WalletManager
     @Environment(WalletMints.self) private var walletMints
     @Environment(WalletBalances.self) private var walletBalances
+    /// The payment rails. Send asks their router how a payment is made and
+    /// runs the quote it gets back; it never names a rail.
+    @EnvironmentObject private var rails: PaymentRailRegistry
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openURL) private var openURL
     @ObservedObject private var settings = SettingsManager.shared
     @ObservedObject private var priceService = PriceService.shared
     @State private var flow: SendFlow
+    /// The routed payment under review: its plan, quotes and the review's
+    /// choices (docs/product/onchain-wallet.md §7). The flow drives it.
+    @StateObject private var route = RoutedPaymentSession()
+    /// The "Pay from" source list is open.
+    @State private var showingSourceList = false
 
     /// Whether the routed sheet has its X or back arrow. A failed Cashu Request
     /// and pending ecash keep the X, since neither is sure to offer Done.
@@ -292,6 +301,9 @@ struct UnifiedSendView: View {
                     .canvasSheetBackground()
             }
             .sheet(isPresented: $showingMintPicker) { mintPickerSheet }
+            .sheet(isPresented: $showingSourceList) {
+                PaymentSourceSheet(direction: .send, options: sendSourceOptions, onPick: { flow.pickSource($0) })
+            }
             .sheet(item: Binding(get: { flow.topUp }, set: { if $0 == nil { flow.closeTopUp() } })) { context in
                 CashuTopUpInvoiceSheet(context: context, flow: flow)
                 .wallet(walletManager)
@@ -306,7 +318,11 @@ struct UnifiedSendView: View {
             .onChange(of: flow.needsAcquire) { flow.repriceRequest() }
             .keepsAmountEntry($flow.typedAmount, as: flow.amount)
             .onChange(of: flow.amount.primary) { flow.displayChanged() }
-            .onAppear { flow.start() }
+            .onChange(of: route.plan?.selected?.result) { flow.planChanged() }
+            .onAppear {
+                flow.attach(rails: rails, routing: route)
+                flow.start()
+            }
             .onDisappear { flow.stopPreparing() }
         }
         .onSheetClosingChange { flow.sheetClosing($0) }
@@ -333,9 +349,10 @@ struct UnifiedSendView: View {
 
     @ViewBuilder
     private var inputContent: some View {
-        if walletMints.all.isEmpty {
+        // Funds outside the mints (on-chain) stay spendable with no mint at all.
+        if walletMints.all.isEmpty && !rails.canPayWithoutMint {
             noMintsState
-        } else if !walletBalances.hasAny {
+        } else if !walletBalances.hasAny && !rails.hasSpendableFundsOutsideMints {
             noBalanceState
         } else {
             inputForm
@@ -544,8 +561,20 @@ struct UnifiedSendView: View {
                             .padding(.bottom, 8)
                     }
 
-                    // Keep the source selector in the same pre-keypad slot as Receive.
-                    if let mint = flow.mint, !flow.isRequestUnitUnsupported {
+                    // Keep the source selector in the same pre-keypad slot as
+                    // Receive. A Bitcoin address shows one line, what the rail
+                    // the payment would take can spend (§8); review names it.
+                    if flow.isBitcoinDestination {
+                        let available = flow.amountRoute?.spendableSat ?? 0
+                        AvailableBalanceLine(
+                            balance: available,
+                            isFindingMax: flow.isFindingMax,
+                            onUseMax: available > 0 ? { flow.useMax() } : nil
+                        )
+                        // Aligned to the number pad below, not the CTA.
+                        .padding(.horizontal, NumberPadMetrics.gutter)
+                        .padding(.bottom, 8)
+                    } else if let mint = flow.mint, !flow.isRequestUnitUnsupported {
                         amountMintRow(mint)
                             // Aligned to the number pad below, not the CTA.
                             .padding(.horizontal, NumberPadMetrics.gutter)
@@ -607,8 +636,8 @@ struct UnifiedSendView: View {
             return AmountNote(text: SendPaymentCopy.unsupportedCashuRequestUnit, severity: .caution)
         }
         if flow.amountExceedsBalance {
-            // The mint row states the available balance, so repeating it
-            // here would add visual noise.
+            // The source line states the available balance, so repeating
+            // it here would add visual noise.
             return AmountNote(text: "Insufficient balance", severity: .caution)
         }
         return flow.maxNotice
@@ -655,8 +684,10 @@ struct UnifiedSendView: View {
     @ViewBuilder
     private var confirmStep: some View {
         switch flow.locked {
+        case .melt where flow.isBitcoinDestination:
+            bitcoinReview
         case .melt:
-            meltConfirmBody
+            routeConfirmBody
         case .cashuRequest(let summary, _):
             creqConfirmBody(summary)
         case nil:
@@ -664,158 +695,311 @@ struct UnifiedSendView: View {
         }
     }
 
-    /// Melt confirm. The quote lifecycle owns the hero slot with the status
-    /// screens' anatomy, so every wait and failure in the pay flow reads the
-    /// same: a lone centered spinner while the quote is in flight (no skeleton
-    /// rows), a centered glyph + message when the preflight fails (no corner
-    /// notice), and the amount over its fee/total rows once the quote lands.
-    private var meltConfirmBody: some View {
-        let meltQuote = flow.meltQuote
+    // MARK: Routing (docs/product/onchain-wallet.md §7)
+
+    /// Savings exists, so a Bitcoin-address review names its source in the
+    /// route row (onchain-wallet.md §1). Without it the review is the
+    /// Cashu-only one: no route row, and the Mint row chooses the mint.
+    private var showsRouteRow: Bool {
+        flow.isBitcoinDestination && rails.isOnchainAvailable
+    }
+
+    /// The mint whose answer the plan's Spending candidate carries.
+    private var evaluatedSpendingMintURL: String? {
+        let result = route.plan?.candidates.first { $0.privacy == .private }?.result
+        if case .ecashMelt(let melt)? = result?.quote?.payload ?? result?.shortfall?.detail?.payload {
+            return melt.mintUrl
+        }
+        return route.options.mintURL ?? flow.meltMint?.url
+    }
+
+    /// "Pay from": each mint that can pay this address, then Savings.
+    private var sendSourceOptions: [PaymentSourceOption] {
+        guard flow.paymentDestination != nil else { return [] }
+        return PaymentSourceList.send(
+            plan: route.plan,
+            amountSat: flow.knownMeltAmount ?? flow.amountSats,
+            spendingMints: flow.meltMints,
+            evaluatedMintURL: evaluatedSpendingMintURL,
+            savingsCanPay: flow.savingsCanPay,
+            savingsSpendableSat: flow.savingsAvailableSat,
+            pendingSelection: flow.amountRoute?.selectedRailID == .onchain ? .standard : flow.currentPreference
+        )
+    }
+
+    /// The route row: the selected source, a chevron when there is another.
+    private var routeRow: some View {
+        let options = sendSourceOptions
+        let fallback = flow.amountRoute?.selectedRailID == .onchain
+            ? PaymentSourceCopy.savings
+            : PaymentSourceCopy.spendingTitle(flow.meltMint?.name)
+        return PaymentRouteRow(
+            direction: .send,
+            value: PaymentSourceList.selectedTitle(in: options) ?? fallback,
+            onOpen: options.count > 1 ? { showingSourceList = true } : nil
+        )
+    }
+
+    private func reviewContext(for plan: RoutePlan?) -> RailReviewContext {
+        let kind = plan?.selected.map(RailReviewKind.init)
+            ?? RailReviewKind(railID: flow.amountRoute?.selectedRailID ?? .cashu)
+        return RailReviewContext(
+            requestedAmount: flow.knownMeltAmount ?? 0,
+            sendMaxRailID: plan?.request.sendMaxRailID ?? flow.sendMaxRailID,
+            options: route.options,
+            isWorking: flow.isWorking,
+            isRefreshing: route.isPlanning,
+            noteExplainsShortfall: plan?.note == .keepPrivateCannotPay,
+            fallbackMint: flow.meltMint,
+            mintForURL: mintInfo(url:),
+            canChangeMint: flow.canChangeMint,
+            onChooseMint: { showingMintPicker = true },
+            updateOptions: { flow.updateRouteOptions($0) },
+            railKind: kind,
+            mintChosenInSourceList: showsRouteRow
+        )
+    }
+
+    private func mintInfo(url: String) -> MintInfo? {
+        walletMints.all.first { $0.url == url }
+            ?? (walletMints.active?.url == url ? walletMints.active : nil)
+    }
+
+    /// Review for a routed payment (Lightning, Bitcoin address). The plan's
+    /// selected quote owns the hero with the status screens' anatomy: the
+    /// amount over its rows once priced, a centered glyph and message when
+    /// the rail can't pay. Rail-specific rows (mint and fee reserve, fee
+    /// speed and coins) come from the rail's own view (`RailReviewPart`).
+    @ViewBuilder
+    private var routeConfirmBody: some View {
+        if let plan = route.plan {
+            routeReview(plan)
+        } else {
+            noRouteBody
+        }
+    }
+
+    /// Review for a Bitcoin address: one anatomy and height for both rails
+    /// (onchain-wallet.md §8). The selected rail fills the values; a pick, a
+    /// re-quote or the first plan only change values in place.
+    private var bitcoinReview: some View {
+        let plan = route.plan
+        let candidate = plan?.selected
+        let context = reviewContext(for: plan)
+        let rows = BitcoinReviewRows.make(
+            candidate: candidate,
+            pendingRailID: flow.amountRoute?.selectedRailID,
+            context: context,
+            rails: rails
+        )
+        let amount = candidate?.result.quote?.amountSat ?? flow.knownMeltAmount ?? 0
+        let useSymbol = settings.useBitcoinSymbol
+        let planning = plan == nil || route.isPlanning
+        let noCandidates = plan?.hasNoCandidates == true
         let failure = flow.reviewFailure
-        let displayAmount = meltQuote?.amount ?? flow.knownMeltAmount ?? 0
-        let payButtonTitle = "Pay \(AmountFormatter.sats(displayAmount, useBitcoinSymbol: settings.useBitcoinSymbol))"
-        // VoiceOver reads the unit as a word, never a bare ₿.
-        let payButtonSpoken = "Pay \(AmountFormatter.satsParts(displayAmount, useBitcoinSymbol: settings.useBitcoinSymbol).spoken)"
-        let canPay = meltQuote.map { flow.hasSufficientBalance(for: $0) } ?? false
-        let quotePending = meltQuote == nil && failure == nil
-        // A quote that landed but exceeds the mint's balance is the same user
-        // situation as a mint refusing the quote for balance — both wear the
-        // one centered caution face, never an inline banner on one platform
-        // and a face on the other.
-        let shortQuote = meltQuote.flatMap { flow.hasSufficientBalance(for: $0) ? nil : $0 }
-        // Both shortfall shapes — the mint refusing the quote for balance, and
-        // a landed quote the balance can't cover — share one recovery CTA.
-        let shortfall = shortQuote != nil
-            || (meltQuote == nil && failure?.showsMintAction == true)
-        return VStack(spacing: 0) {
+        let note: (text: String, severity: ErrorSeverity)? = plan.flatMap { RouteCopy.note(for: $0, savingsAvailableSat: flow.savingsAvailableSat) }
+            ?? (noCandidates ? ("No mint supports \(flow.meltPaymentMethod.displayName) payments.", .caution) : nil)
+            ?? rows.problem.map { ($0, candidate?.result.failure != nil ? .error : .caution) }
+            ?? failure.map { ($0.message.text, $0.message.severity) }
+        let needsRetry = noCandidates || candidate?.result.failure != nil
+        let commit: BitcoinAddressReviewBody<AnyView>.Commit
+        if needsRetry {
+            commit = .init(title: "Try Again", spokenTitle: "Try again", isEnabled: !planning, action: { flow.retryRouteQuote() })
+        } else {
+            commit = .init(
+                title: "Send \(AmountFormatter.sats(amount, useBitcoinSymbol: useSymbol))",
+                spokenTitle: "Send \(AmountFormatter.satsParts(amount, useBitcoinSymbol: useSymbol).spoken)",
+                isEnabled: plan?.payable == true && !planning && !flow.isWorking,
+                action: { flow.pay() }
+            )
+        }
+        return BitcoinAddressReviewBody(
+            rows: rows,
+            amount: amount,
+            amountIsDimmed: plan != nil && !planning && plan?.payable == false,
+            isPending: planning,
+            isWorking: flow.isWorking,
+            note: note,
+            commit: commit,
+            context: context
+        ) {
+            AnyView(Group {
+                if showsRouteRow { routeRow }
+            })
+        }
+    }
+
+    /// No plan and no quote: a planning failure surfaced as an error.
+    private var noRouteBody: some View {
+        VStack(spacing: 0) {
             PayFlowScaffold {
-                VStack(spacing: 8) {
-                    if let quote = shortQuote {
-                        ConfirmCautionFace(
-                            message: "Not enough balance.",
-                            detail: flow.heldMint(of: quote).map { mint in
-                                "This mint holds \(AmountFormatter.sats(mint.balance, useBitcoinSymbol: settings.useBitcoinSymbol)); the payment reserves up to \(AmountFormatter.sats(quote.totalAmount, useBitcoinSymbol: settings.useBitcoinSymbol))."
-                            }
-                        )
-                        .transition(.opacity)
-                    } else if let quote = meltQuote {
-                        CurrencyAmountDisplay(amount: quote.amount, primary: $settings.amountDisplayPrimary)
-                            .transition(.opacity)
-                    } else if let failure {
-                        ConfirmCautionFace(
-                            message: failure.message.text,
-                            detail: failure.showsMintAction ? insufficientDetail : nil
-                        )
-                        .transition(.opacity)
-                    } else {
-                        SpinnerRing()
-                            .transition(.opacity)
-                    }
-                    if !quotePending {
-                        confirmMintSelector(mint: meltQuote.flatMap { flow.heldMint(of: $0) } ?? flow.meltMint)
-                    }
+                if let failure = flow.reviewFailure {
+                    ConfirmCautionFace(message: failure.message.text)
+                } else {
+                    SpinnerRing()
                 }
             } details: {
-                if let quote = meltQuote, shortQuote == nil {
-                    VStack(spacing: 0) {
-                        meltConfirmRows(quote)
-
-                        // Post-payment-failure context (Try Again returns here with
-                        // the quote intact) — the hero stays the amount, so the
-                        // message rides inline under the rows.
-                        DetailNotes {
-                            if let failure {
-                                failureNotice(failure)
-                            }
-                        }
-                    }
-                    .padding(.horizontal)
-                }
+                EmptyView()
             } footer: {
                 EmptyView()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Group {
-                if quotePending {
-                    // Reserve the CTA footprint while the hero spinner owns the
-                    // wait (PaymentStatusView.processing parity) — no second
-                    // spinner in the button.
-                    Button(action: {}) { Text(verbatim: " ") }
-                        .flatSheetSecondaryButton()
-                        .disabled(true)
-                        .opacity(0)
-                        .accessibilityHidden(true)
-                } else if shortfall {
-                    // A balance shortfall can never be fixed by re-fetching
-                    // the same quote. Offer the recovery that actually works:
-                    if flow.canChangeAmount {
-                        // re-enter an amount that leaves room for the fee…
-                        Button(action: { flow.back() }) { Text("Change Amount") }
-                            .flatSheetSecondaryButton()
-                            .settlesBeforeTaps()
-                    } else if flow.meltMints.count > 1 {
-                        // …or, when the invoice fixes the amount, a mint that
-                        // can cover it (picking re-fetches the quote).
-                        Button(action: {
-                            HapticFeedback.selection()
-                            showingMintPicker = true
-                        }) { Text("Choose Another Mint") }
-                            .flatSheetSecondaryButton()
-                    } else {
-                        // Nothing actionable — the X closes; the ask stays
-                        // visible on the disabled commit.
-                        Button(action: { flow.pay() }) { Text(payButtonTitle) }
-                            .flatSheetSecondaryButton()
-                            .accessibilityLabel(payButtonSpoken)
-                            .disabled(true)
-                    }
-                } else if meltQuote == nil {
-                    // Quiet secondary, kept only for transient failures
-                    // (network, mint down) where retrying can actually work.
-                    Button(action: { flow.retryQuote() }) { Text("Retry Quote") }
-                        .flatSheetSecondaryButton()
-                } else {
-                    // Quiet tonal, like the Cashu request's Pay and Transfer's
-                    // commit; Android's neutral fill is the same.
-                    Button(action: { flow.pay() }) { Text(payButtonTitle) }
-                        .flatSheetSecondaryButton()
-                        .accessibilityLabel(payButtonSpoken)
-                        .disabled(flow.isWorking || !canPay)
-                        .settlesBeforeTaps()
-                }
-            }
-            .padding(.horizontal)
-            .padding(.bottom, 16)
+            Button(action: { flow.retryRouteQuote() }) { Text("Retry Quote") }
+                .flatSheetSecondaryButton()
+                .padding(.horizontal)
+                .padding(.bottom, 16)
         }
-        .animation(CashuMotion.reflow, value: meltQuote != nil)
+    }
+
+    private func routeReview(_ plan: RoutePlan) -> some View {
+        let candidate = plan.selected
+        let traits = RailReviewTraits.of(candidate)
+        let context = reviewContext(for: plan)
+        let quote = candidate?.result.quote
+        let failure = flow.reviewFailure
+        let displayAmount = quote?.amountSat ?? flow.knownMeltAmount ?? 0
+        let useSymbol = settings.useBitcoinSymbol
+        let payTitle = "\(traits.payVerb) \(AmountFormatter.sats(displayAmount, useBitcoinSymbol: useSymbol))"
+        // VoiceOver reads the unit as a word, never a bare ₿.
+        let paySpoken = "\(traits.payVerb) \(AmountFormatter.satsParts(displayAmount, useBitcoinSymbol: useSymbol).spoken)"
+        let showsRows = quote != nil || traits.keepsRowsWithoutQuote
+        let note = RouteCopy.note(for: plan, savingsAvailableSat: flow.savingsAvailableSat)
+        return VStack(spacing: 0) {
+            PayFlowScaffold(heroBand: traits.compactHero ? .compact : .standard) {
+                VStack(spacing: 8) {
+                    if let candidate {
+                        RailReviewPart(part: .hero, candidate: candidate, context: context)
+                        RailReviewPart(part: .heroAccessory, candidate: candidate, context: context)
+                    } else {
+                        // No rail can take this destination.
+                        ConfirmCautionFace(message: "No mint supports \(flow.meltPaymentMethod.displayName) payments.")
+                            .transition(.opacity)
+                    }
+                }
+            } details: {
+                // The rows in their grouped box. No To row: the pinned To
+                // row above already shows the address.
+                DetailRowGroup {
+                    if showsRows, let explanation = flow.activeRouteExplanation {
+                        CashuRequestRouteExplanationRow(explanation: explanation)
+                    }
+                    if showsRows, let candidate {
+                        RailReviewPart(part: .rows, candidate: candidate, context: context)
+                    }
+                }
+                .padding(.top, 16)
+                .padding(.horizontal)
+
+                DetailNotes {
+                    if let note {
+                        InlineNotice(message: note.text, severity: note.severity)
+                    }
+                    if let candidate {
+                        RailReviewPart(part: .notes, candidate: candidate, context: context)
+                    }
+                    // Post-payment-failure context (Try Again returns here
+                    // with the quote intact): the hero stays the amount, so
+                    // the message rides inline under the rows.
+                    if quote != nil, let failure {
+                        failureNotice(failure)
+                    }
+                }
+                .padding(.horizontal)
+            } footer: {
+                EmptyView()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            routeFooter(plan, traits: traits, payTitle: payTitle, paySpoken: paySpoken)
+                .padding(.horizontal)
+                .padding(.bottom, 16)
+        }
+        .animation(CashuMotion.reflow, value: quote != nil)
+        .animation(CashuMotion.reflow, value: plan.selected?.railID)
         .animation(CashuMotion.reflow, value: failure != nil)
     }
 
-    /// Read-only summary rows: the network fee and the total that leaves the
-    /// balance — equal-weight details beneath the amount. The address is not
-    /// repeated here: the pinned To row above already shows it. Rendered only
-    /// once the quote has landed; the in-flight state is the hero spinner,
-    /// never skeleton rows. A quote's fee is a bound, so its row always shows;
-    /// only a fee known to be zero leaves it out.
-    private func meltConfirmRows(_ quote: MeltQuoteInfo) -> some View {
-        let summary = MeltPaymentSummary(quote: quote)
-        return DetailRowGroup {
-            if let explanation = flow.activeRouteExplanation {
-                CashuRequestRouteExplanationRow(explanation: explanation)
+    @ViewBuilder
+    private func routeFooter(
+        _ plan: RoutePlan,
+        traits: RailReviewTraits,
+        payTitle: String,
+        paySpoken: String
+    ) -> some View {
+        let result = plan.selected?.result
+        if plan.hasNoCandidates || result?.failure != nil {
+            // Quiet secondary, for transient failures (network, mint down)
+            // where pricing again can actually work.
+            Button(action: { flow.retryRouteQuote() }) { Text(traits.retryTitle) }
+                .flatSheetSecondaryButton()
+        } else if result?.shortfall != nil, traits.offersShortfallRecovery, plan.note != .keepPrivateCannotPay {
+            // A balance shortfall can never be fixed by re-fetching the same
+            // quote. Offer the recovery that actually works:
+            if flow.canChangeAmount {
+                // re-enter an amount that leaves room for the fee…
+                Button(action: { flow.back() }) { Text("Change Amount") }
+                    .flatSheetSecondaryButton()
+                    .settlesBeforeTaps()
+            } else if flow.meltMints.count > 1 {
+                // …or, when the invoice fixes the amount, a mint that can
+                // cover it (picking re-prices).
+                Button(action: {
+                    HapticFeedback.selection()
+                    showingMintPicker = true
+                }) { Text("Choose Another Mint") }
+                    .flatSheetSecondaryButton()
+            } else {
+                // Nothing actionable — the X closes; the ask stays visible
+                // on the disabled commit.
+                payButton(traits: traits, title: payTitle, spoken: paySpoken, enabled: false)
             }
-            if !summary.isFree {
-                PaymentDetailTextRow(
-                    label: "Network fee",
-                    value: summary.feeText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
-                )
-            }
-            PaymentDetailTextRow(
-                label: summary.totalLabel,
-                value: summary.totalText { AmountFormatter.sats($0, useBitcoinSymbol: settings.useBitcoinSymbol) }
+        } else {
+            // Quiet tonal, like the Cashu request's Pay and Transfer's
+            // commit; Android's neutral fill is the same.
+            payButton(
+                traits: traits,
+                title: payTitle,
+                spoken: paySpoken,
+                enabled: plan.payable && !route.isPlanning && !flow.isWorking
             )
         }
-        .padding(.top, 16)
+    }
+
+    @ViewBuilder
+    private func payButton(traits: RailReviewTraits, title: String, spoken: String, enabled: Bool) -> some View {
+        let button = Button(action: { flow.pay() }) { Text(title) }
+            .flatSheetSecondaryButton()
+            .accessibilityLabel(spoken)
+            .disabled(!enabled)
+            // It arrives where Continue was just tapped.
+            .settlesBeforeTaps()
+        if let identifier = traits.payButtonIdentifier {
+            button.accessibilityIdentifier(identifier)
+        } else {
+            button
+        }
+    }
+
+    /// "Check Again" on a payment that may be out: asks about the same
+    /// payment, never builds a new one.
+    private var recheckCTA: PaymentStatusView.CTA? {
+        guard flow.uncertainPayment != nil, let quote = flow.committedQuote else { return nil }
+        let traits = RailReviewTraits.of(RailReviewKind(quote))
+        return .init(title: flow.isRecheckingPayment ? OnchainSendCopy.checkingAction : traits.checkAgainTitle) {
+            HapticFeedback.selection()
+            flow.recheckPayment()
+        }
+    }
+
+    private var explorerCTA: PaymentStatusView.CTA? {
+        guard case .sent = flow.step, let url = flow.paymentReceipt?.explorerURL,
+              let quote = flow.committedQuote else { return nil }
+        let traits = RailReviewTraits.of(RailReviewKind(quote))
+        return .init(title: traits.explorerTitle) {
+            HapticFeedback.selection()
+            openURL(url)
+        }
     }
 
     /// Shared mint detail row (used by both the melt and Cashu-request confirms):
@@ -876,10 +1060,38 @@ struct UnifiedSendView: View {
     /// facts as rows. Branches on the locked destination (melt vs Cashu request).
     private func statusView(_ phase: PaymentStatusView.Phase) -> some View {
         var rows: [PaymentStatusView.DetailRow] = []
-        let settlementPending = flow.meltResult?.settlement == .pending
+        let settlementPending = flow.meltResult?.settlement == .pending || flow.settlementPending
+        let committedTraits = flow.committedQuote.map { RailReviewTraits.of(RailReviewKind($0)) }
         switch flow.locked {
+        case .melt(let request, _, _) where flow.isBitcoinDestination && rails.isOnchainAvailable:
+            // With Savings, the same rows for both sources; a Cashu-only
+            // wallet keeps the mint's rows below.
+            if let quote = flow.committedQuote {
+                rows = RailStatusRows.bitcoinRows(
+                    for: quote,
+                    receipt: flow.paymentReceipt,
+                    destination: request,
+                    mintForURL: mintInfo(url:),
+                    fallbackMint: flow.meltMint,
+                    useBitcoinSymbol: settings.useBitcoinSymbol
+                )
+            }
         case .melt(let request, _, let decoded):
-            if let quote = flow.meltQuote {
+            if let quote = flow.committedQuote {
+                rows = RailStatusRows.rows(
+                    for: quote,
+                    receipt: flow.paymentReceipt,
+                    context: RailStatusRows.Context(
+                        // The fixed 8…6 cut, as on the review before it.
+                        destination: PaymentRequestDecoder.displayRequest(request, result: decoded),
+                        methodName: flow.meltPaymentMethod.displayName,
+                        routeExplanation: flow.activeRouteExplanation,
+                        mintForURL: mintInfo(url:),
+                        fallbackMint: flow.meltMint,
+                        useBitcoinSymbol: settings.useBitcoinSymbol
+                    )
+                )
+            } else if let quote = flow.meltQuote {
                 let summary = MeltPaymentSummary(quote: quote, result: flow.meltResult)
                 // Status rows run Method → To → Amount →
                 // fee → total → Mint) so both Lightning/on-chain pay screens read alike and the
@@ -950,10 +1162,19 @@ struct UnifiedSendView: View {
             phase: phase,
             // An async-accepted (NUT-05) melt — typical for on-chain — isn't settled
             // yet: the mint took the payment and pays out in the background.
-            successTitle: settlementPending ? "Payment Processing" : "Payment Sent",
-            settlementPending: settlementPending,
-            awaitingMint: flow.failure?.message.awaitsMintConfirmation == true,
+            successTitle: flow.isBitcoinDestination
+                ? RailStatusRows.bitcoinSentTitle
+                : committedTraits?.successTitle ?? (settlementPending ? "Payment Processing" : "Payment Sent"),
+            settlementPending: settlementPending
+                || (flow.isBitcoinDestination && flow.committedQuote?.railID == .onchain),
+            settlementMessage: flow.isBitcoinDestination
+                ? (flow.committedQuote?.railID == .onchain ? "Confirming" : "Processing")
+                : nil,
+            awaitingMint: flow.uncertainPayment != nil || flow.failure?.message.awaitsMintConfirmation == true,
+            awaitingTitle: flow.uncertainPayment != nil ? committedTraits?.checkingTitle : nil,
+            awaitingCTA: recheckCTA,
             fundsReturned: flow.failure?.message.fundsReturned == true,
+            successCTA: explorerCTA,
             onViewHistory: onViewHistory,
             onDone: onClose,
             onRetry: { flow.retryPayment() }

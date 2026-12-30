@@ -5,6 +5,7 @@ import com.cashu.me.format.AmountDisplayContext
 import com.cashu.me.format.AmountDisplayPrimary
 import com.cashu.me.mints.CashuPaymentRequestRoute
 import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltPreparationFees
 import com.cashu.me.model.MeltQuoteInfo
 import com.cashu.me.model.MeltQuoteState
 import com.cashu.me.model.MeltSettlement
@@ -688,6 +689,8 @@ class SendFlowTest {
             calls += "quote $request $amountSats ${name(preferredMintURL)}"
             return quote(request, amountSats, preferredMintURL)
         }
+
+        override suspend fun reviewMeltPreparation(quoteId: String, mintUrl: String?) = MeltPreparationFees(input = 0, swap = 0)
 
         override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltPaymentResult {
             calls += "melt $quoteId ${name(mintUrl)}"

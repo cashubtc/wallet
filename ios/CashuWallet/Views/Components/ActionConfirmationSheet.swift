@@ -1,11 +1,15 @@
 import SwiftUI
 
-/// The shared compact confirmation, also used by Generate new key.
+/// The shared compact confirmation, also used by Generate new key. An
+/// optional second action (Rescan's "Deep rescan") stacks the buttons:
+/// action, second action, Cancel.
 struct ActionConfirmationSheet: View {
     let title: String
     let message: String
     let actionLabel: String
     var destructive = false
+    var secondaryActionLabel: String? = nil
+    var secondaryAction: (() -> Void)? = nil
     let action: () -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -26,7 +30,20 @@ struct ActionConfirmationSheet: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if dynamicTypeSize.isAccessibilitySize {
+                if let secondaryActionLabel, let secondaryAction {
+                    VStack(spacing: 12) {
+                        confirmButton
+                        Button(secondaryActionLabel) {
+                            guard !submitted else { return }
+                            submitted = true
+                            dismiss()
+                            secondaryAction()
+                        }
+                        .flatSheetSecondaryButton()
+                        .disabled(submitted)
+                        cancelButton
+                    }
+                } else if dynamicTypeSize.isAccessibilitySize {
                     VStack(spacing: 12) {
                         confirmButton
                         cancelButton

@@ -181,6 +181,9 @@ class WalletManager: ObservableObject {
     /// When this process began managing the wallet. A transfer draft older than
     /// this belongs to a review screen that no longer exists.
     let startedAt = Date()
+    /// State kept outside the CDK database (the on-chain rail's wallet) that
+    /// must be cleared when this wallet is deleted or replaced.
+    weak var walletBoundaryParticipant: WalletBoundaryParticipant?
     
     // MARK: - Initialization
     

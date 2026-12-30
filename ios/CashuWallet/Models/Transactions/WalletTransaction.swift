@@ -84,12 +84,36 @@ struct WalletTransaction: Identifiable {
     /// Bitcoin has been seen at the address, but the ecash is not in the
     /// wallet yet. Never titled "received" until it is.
     var isPendingOnchainDeposit: Bool {
-        kind == .onchain && type == .incoming && status == .pending && !isUnfundedAddress
+        onchainRail == nil && kind == .onchain && type == .incoming && status == .pending && !isUnfundedAddress
     }
 
     /// Set when this row stands for a whole transfer between two held mints
     /// rather than for the Lightning payment that carried it.
     var transfer: MintTransferLeg? = nil
+
+    /// Set when this row comes from the wallet's own on-chain rail (BDK), not
+    /// from a mint. Such a payment is not private: it is on the blockchain.
+    var onchainRail: OnchainRailDetails? = nil
+
+    /// Set when this row stands for a whole move between Savings and
+    /// Spending, folding the Savings transaction and the mint's deposit or
+    /// melt into one row (`SavingsMoveProjection`).
+    var savingsMove: SavingsMoveDetails? = nil
+
+    /// A move between the wallet's own places or a transfer between its own
+    /// mints: neither received nor sent.
+    var isOwnTransfer: Bool { transfer != nil || savingsMove != nil }
+
+    /// Whether the payment went through a mint as ecash (Spending) or
+    /// on-chain from this wallet (Savings).
+    var isPrivatePayment: Bool { onchainRail == nil }
+
+    /// The on-chain rail's row note: "Pending" until the first confirmation,
+    /// then nil so the row shows its date.
+    var onchainRowNote: String? {
+        guard onchainRail != nil || savingsMove != nil else { return nil }
+        return statusNote
+    }
 
     /// The Quiet Pending treatment (bare, muted amount) covers expired too:
     /// an expired invoice never credited the balance.
@@ -179,6 +203,11 @@ struct WalletTransaction: Identifiable {
     /// paid"). Single source of truth for the History/Home rows and the
     /// transaction detail nav title.
     var displayTitle: String {
+        // One wallet, one vocabulary: the wallet's own on-chain payments read
+        // like the mint's on-chain ones. Only the receipt's From/To row
+        // ("Spending · <mint>" / "Savings") tells the sources apart.
+        if onchainRail != nil { return type == .incoming ? "Bitcoin received" : "Bitcoin sent" }
+        if let savingsMove { return status == .failed ? "Move failed" : savingsMove.direction.doneTitle }
         if transfer != nil { return "Transfer" }
         if isPendingReceiveToken { return "Ecash to claim" }
         // Nothing has been received while the invoice awaits payment.

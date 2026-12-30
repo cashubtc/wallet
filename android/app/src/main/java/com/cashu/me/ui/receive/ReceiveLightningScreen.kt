@@ -34,6 +34,20 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Schedule
+import com.cashu.me.rails.PaymentPrivacy
+import com.cashu.me.rails.RailReceiveRequest
+import com.cashu.me.ui.bitcoin.BitcoinAddressReceiveFace
+import com.cashu.me.ui.bitcoin.LocalPaymentRails
+import com.cashu.me.ui.bitcoin.OnchainOwnAddressFace
+import com.cashu.me.ui.bitcoin.collectOnchainRailState
+import com.cashu.me.ui.rails.RouteDirection
+import com.cashu.me.ui.rails.RouteRow
+import com.cashu.me.ui.rails.RouteSource
+import com.cashu.me.ui.rails.RouteSourceKey
+import com.cashu.me.ui.rails.SourceListSheet
+import com.cashu.me.ui.rails.receiveRouteSources
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CurrencyBitcoin
 import androidx.compose.material.icons.outlined.IosShare
@@ -55,6 +69,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -256,6 +271,14 @@ fun ReceiveLightningScreen(
     var reusableDescriptionSaved by remember { mutableStateOf(false) }
 
     val amountDisplay = AmountDisplayContext.of(settings, priceState)
+    // Savings (docs/product/onchain-wallet.md §5): "On-chain address" is
+    // offered whenever Savings is available, mint or not. The To route row
+    // under the QR opens "Receive to": a mint's deposit address (Spending) or
+    // the wallet's own (Savings).
+    val rails = LocalPaymentRails.current
+    val onchainRail = rails?.onchain
+    val onchainState by collectOnchainRailState()
+    val ownOnchainAvailable = onchainRail != null && onchainState?.isAvailable == true
     val flow = remember {
         ReceiveRequestFlow(
             wallet = walletManager,
@@ -264,6 +287,9 @@ fun ReceiveLightningScreen(
             walletState = { walletState },
             display = amountDisplay,
             initialQuote = initialQuote,
+            // Read through the state, so the flow follows Savings turning on or off.
+            ownOnchainAvailable = { onchainRail != null && onchainState?.isAvailable == true },
+            initialReceivePrivacy = settings.receivePrivacyPreference,
         )
     }
     val face = flow.face
@@ -277,7 +303,15 @@ fun ReceiveLightningScreen(
     val onchainDepositSeen = shownRequest?.depositStatus?.isSeen == true
     var onchainShowsQr by remember(displayedQuote?.id) { mutableStateOf(false) }
     val onchainShowsPayment = onchainDepositSeen && !onchainShowsQr
+    // When the shown deposit address was created: a ⋯ menu item on the
+    // Bitcoin-address face (§8), which keeps its rows the same both ways.
+    var onchainCreatedAt by remember(displayedQuote?.id) { mutableStateOf<Long?>(null) }
     var methodPickerOpen by remember { mutableStateOf(false) }
+    // What the own-address face shows, for the header's Share and deposit-seen toggle.
+    var ownAddressRequest by remember { mutableStateOf<RailReceiveRequest?>(null) }
+    var ownAddressDepositSeen by remember(ownAddressRequest?.address) { mutableStateOf(false) }
+    var ownAddressShowsQr by remember(ownAddressRequest?.address) { mutableStateOf(false) }
+    val ownAddressShowsPayment = ownAddressDepositSeen && !ownAddressShowsQr
 
     var technicalDetailsOpen by remember(displayedQuote?.id) { mutableStateOf(false) }
     val detailRequest = cashuRequestState.requests.firstOrNull { it.quoteId == displayedQuote?.id }
@@ -303,7 +337,59 @@ fun ReceiveLightningScreen(
     LaunchedEffect(flow.offerDescriptionContext, cashuRequestState.requests, flow.supportsOfferDescription) {
         flow.restoreOfferDescription()
     }
-    LaunchedEffect(activeMint) { flow.mintChanged() }
+    LaunchedEffect(activeMint, ownOnchainAvailable) { flow.mintChanged() }
+
+    /**
+     * The shown on-chain request was committed to (§1): copied, shared, or
+     * paid. Its source becomes Receive's remembered preference, when there
+     * was a choice to make.
+     */
+    fun commitReceivePrivacy() {
+        if (flow.onchainPrivacyChoice.size > 1) settingsManager.setReceivePrivacyPreference(flow.onchainPrivacy)
+    }
+
+    // "Receive to" (§1): Spending's mints, then Savings while it is available.
+    val onchainTargetMint = flow.onchainTargetMint
+    val mintOnchainAvailable = PaymentPrivacy.Private in flow.onchainPrivacyChoice
+    val onchainRouteKey = if (flow.onchainPrivacy == PaymentPrivacy.Standard && ownOnchainAvailable) {
+        RouteSourceKey.Savings
+    } else {
+        onchainTargetMint?.let { RouteSourceKey.spending(it.url) }
+    }
+    val receiveRouteSources = receiveRouteSources(
+        spendingMints = if (mintOnchainAvailable) flow.spendingMints else emptyList(),
+        savingsAvailable = ownOnchainAvailable,
+        selected = onchainRouteKey,
+    )
+    var receiveSourceListOpen by remember { mutableStateOf(false) }
+
+    /** A source picked in "Receive to": swaps the mint's address and the wallet's own, in place. */
+    fun pickReceiveSource(source: RouteSource) {
+        if (source.selected) return
+        val mintUrl = source.key.mintUrl
+        if (mintUrl == null) flow.useOwnAddress() else flow.addressAt(mintUrl)
+    }
+
+    /**
+     * The To route row under a Bitcoin address's QR (§1). Without Savings
+     * there is nothing to choose: the row only names the mint.
+     */
+    @Composable
+    fun ReceiveRouteRow(enabled: Boolean) {
+        if (!ownOnchainAvailable) {
+            // Without Savings there is no source to pick: name the mint the
+            // address comes from, as before (iOS parity).
+            InspectorRow(label = "Mint", value = onchainTargetMint?.name ?: "—")
+            return
+        }
+        val selected = receiveRouteSources.firstOrNull { it.selected }
+        RouteRow(
+            direction = RouteDirection.Receive,
+            value = selected?.title,
+            onClick = { receiveSourceListOpen = true }
+                .takeIf { receiveRouteSources.size > 1 && enabled },
+        )
+    }
 
 // Dismissal contract: system back = swipe = abandon to the wallet — the
     // sheet handles it at every face. Waiting for an invoice to be paid is a
@@ -322,7 +408,7 @@ fun ReceiveLightningScreen(
         }
     }
 
-    val compactRequest = flow.step is ReceiveRequestFlow.Step.Request
+    val compactRequest = flow.step is ReceiveRequestFlow.Step.Request || flow.step is ReceiveRequestFlow.Step.OwnAddress
     LaunchedEffect(compactRequest) { onCompactSheetChanged(compactRequest) }
 
     // The paid terminal replaces the sheet body while retaining the same header
@@ -376,6 +462,7 @@ fun ReceiveLightningScreen(
                 receiveRequestHeaderTitle(current.shown.quote.paymentMethod)
             }
             is ReceiveRequestFlow.Step.Failed -> receiveRequestHeaderTitle(current.failure.retry.method)
+            ReceiveRequestFlow.Step.OwnAddress -> receiveRequestHeaderTitle(PaymentMethodKind.Onchain)
             else -> "Receive"
         }
         val headerActions: @Composable RowScope.() -> Unit = {
@@ -409,6 +496,7 @@ fun ReceiveLightningScreen(
                                     displayedQuote.request,
                                     subject = if (isOnchainMenu) "Bitcoin Address" else "Reusable Invoice",
                                 )
+                                if (isOnchainMenu) commitReceivePrivacy()
                             },
                         )
                         DropdownMenuItem(
@@ -433,6 +521,36 @@ fun ReceiveLightningScreen(
                                 if (isOnchainMenu) flow.newAddress() else flow.newReusableOffer()
                             },
                         )
+                        // The deposit address's Created and Details live
+                        // here, not as rows (§8).
+                        if (isOnchainMenu && !onchainDepositSeen) {
+                            if (detailRequest != null || detailTransaction != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Details") },
+                                    leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
+                                    onClick = {
+                                        displayActionsOpen = false
+                                        // On a page, Details pushes a page of its
+                                        // own, as the Details row does (#548).
+                                        when {
+                                            asPage && detailRequest != null && onOpenRequestDetails != null ->
+                                                onOpenRequestDetails(detailRequest)
+                                            asPage && detailTransaction != null && onOpenTransactionDetails != null ->
+                                                onOpenTransactionDetails(detailTransaction)
+                                            else -> technicalDetailsOpen = true
+                                        }
+                                    },
+                                )
+                            }
+                            onchainCreatedAt?.let { created ->
+                                DropdownMenuItem(
+                                    text = { Text("Created ${formatReusableCreatedAt(created)}") },
+                                    leadingIcon = { Icon(Icons.Outlined.Schedule, contentDescription = null) },
+                                    enabled = false,
+                                    onClick = {},
+                                )
+                            }
+                        }
                         if (isOnchainMenu && onchainDepositSeen) {
                             DropdownMenuItem(
                                 text = { Text(if (onchainShowsPayment) "Show QR Code" else "Show Payment") },
@@ -457,6 +575,45 @@ fun ReceiveLightningScreen(
                         },
                     ) {
                         ToolbarIcon(Icons.Outlined.IosShare, contentDescription = "Share")
+                    }
+                }
+            } else if (face is ReceiveRequestFlow.Step.OwnAddress) {
+                // The same ⋯ as the mint's deposit address (§8).
+                val shared = ownAddressRequest
+                IconButton(onClick = { displayActionsOpen = true }) {
+                    ToolbarIcon(Icons.Filled.MoreVert, contentDescription = "More options")
+                }
+                DropdownMenu(
+                    expanded = displayActionsOpen,
+                    onDismissRequest = { displayActionsOpen = false },
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Share") },
+                        leadingIcon = { Icon(Icons.Outlined.IosShare, contentDescription = null) },
+                        enabled = shared != null,
+                        onClick = {
+                            displayActionsOpen = false
+                            shared?.let {
+                                context.shareText(it.uri, subject = "Bitcoin Address")
+                                commitReceivePrivacy()
+                            }
+                        },
+                    )
+                    if (ownAddressDepositSeen) {
+                        DropdownMenuItem(
+                            text = { Text(if (ownAddressShowsPayment) "Show QR Code" else "Show Payment") },
+                            leadingIcon = {
+                                Icon(
+                                    if (ownAddressShowsPayment) Icons.Outlined.QrCode else Icons.Outlined.CurrencyBitcoin,
+                                    contentDescription = null,
+                                )
+                            },
+                            onClick = {
+                                displayActionsOpen = false
+                                ownAddressShowsQr = ownAddressShowsPayment
+                            },
+                        )
                     }
                 }
             } else if (face is ReceiveRequestFlow.Step.Input) {
@@ -491,7 +648,9 @@ fun ReceiveLightningScreen(
             title = headerTitle,
             // Existing requests use the same dismissible sheet from Receive and History.
             // A back-to-input control would expose a different flow from History.
-            navigationIcon = Icons.Outlined.Close.takeUnless { face is ReceiveRequestFlow.Step.Request },
+            navigationIcon = Icons.Outlined.Close.takeUnless {
+                face is ReceiveRequestFlow.Step.Request || face is ReceiveRequestFlow.Step.OwnAddress
+            },
             navigationContentDescription = "Close",
             onNavigationClick = onClose,
             actions = headerActions,
@@ -506,6 +665,9 @@ fun ReceiveLightningScreen(
                 target !is ReceiveRequestFlow.Step.Input
             },
             label = "receive-lightning-face",
+            // A Bitcoin address either way is one anatomy (§8): picking a source
+            // cross-fades in place.
+            crossFade = { initial, target -> initial.isBitcoinAddressFace && target.isBitcoinAddressFace },
         ) { current ->
             when (current) {
                 is ReceiveRequestFlow.Step.Input -> {
@@ -577,9 +739,52 @@ fun ReceiveLightningScreen(
                         .firstOrNull { it.quoteId == liveQuote.id }
                     val depositStatus = shown.depositStatus
                     LaunchedEffect(liveQuote.mintUrl, depositStatus?.isSeen) {
-                        if (depositStatus?.isSeen == true) flow.depositSeen(shown)
+                        if (depositStatus?.isSeen == true) {
+                            flow.depositSeen(shown)
+                            // A payment to the mint's address arrived (§1).
+                            if (isOnchain) commitReceivePrivacy()
+                        }
                     }
-                    DisplayFace(
+                    // A reused address keeps the date it was made, the same
+                    // date its History row shows (its ⋯ menu says it, §8).
+                    val quoteCreatedAtMillis = remember(liveQuote.id) {
+                        liveQuote.updatedAtEpochSeconds.takeIf { it > 0 }?.times(1000)
+                            ?: System.currentTimeMillis()
+                    }
+                    val createdAt = quoteIntent?.createdAtEpochMillis ?: quoteCreatedAtMillis
+                    SideEffect { onchainCreatedAt = createdAt.takeIf { isOnchain } }
+                    if (isOnchain && depositStatus?.isSeen != true) {
+                        // The mint's deposit address in the same face as the
+                        // wallet's own (§8): picking a source only changes values.
+                        BitcoinAddressReceiveFace(
+                            qrContent = liveQuote.request.takeUnless { creating },
+                            address = liveQuote.request,
+                            routeRow = { ReceiveRouteRow(enabled = !creating) },
+                            amountValue = liveQuote.amount?.takeIf { it > 0 }
+                                ?.let { formatter.formatWalletSats(it, settings.useBitcoinSymbol) }
+                                ?: "Any amount",
+                            explorerUrl = OnchainExplorer.addressWebUrl(
+                                address = liveQuote.request,
+                                mintUrl = liveQuote.mintUrl ?: activeMint?.url,
+                            ),
+                            onOpenExplorer = { url -> context.openInBrowser(url) },
+                            onCopyAddress = {
+                                copyAction.copy(liveQuote.request, "Copied Bitcoin address", label = "Bitcoin address")
+                                commitReceivePrivacy()
+                            },
+                            onCopy = {
+                                copyAction.copy(liveQuote.request, "Copied Bitcoin address", label = "Bitcoin address")
+                                commitReceivePrivacy()
+                            },
+                            onQrUsed = ::commitReceivePrivacy,
+                            enabled = !creating,
+                        )
+                    } else DisplayFace(
+                        routeRow = if (isOnchain && flow.onchainPrivacyChoice.size > 1 && !onchainShowsPayment) {
+                            { ReceiveRouteRow(enabled = !creating) }
+                        } else {
+                            null
+                        },
                         quote = liveQuote,
                         creating = creating,
                         // On-chain carries its amount inside the Status row.
@@ -610,7 +815,11 @@ fun ReceiveLightningScreen(
                         } else {
                             "View transaction in block explorer"
                         },
-                        onCopy = { copyAction.copy(liveQuote.request, toastMessage = null, label = "Payment request") },
+                        onCopy = {
+                            copyAction.copy(liveQuote.request, toastMessage = null, label = "Payment request")
+                            if (isOnchain) commitReceivePrivacy()
+                        },
+                        onQrUsed = { if (isOnchain) commitReceivePrivacy() },
                         onRetryPendingMint = { flow.retryIssuing(shown) },
                         onEditReusableAmount = if (
                             liveQuote.paymentMethod == PaymentMethodKind.Bolt12
@@ -639,6 +848,22 @@ fun ReceiveLightningScreen(
                     )
                 }
 
+                ReceiveRequestFlow.Step.OwnAddress -> if (onchainRail != null) {
+                    OnchainOwnAddressFace(
+                        rail = onchainRail,
+                        amountSat = null,
+                        routeRow = { ReceiveRouteRow(enabled = !creating) },
+                        onRequestChanged = { ownAddressRequest = it },
+                        formatSats = { formatter.formatWalletSats(it, settings.useBitcoinSymbol) },
+                        // Copied, shared, or paid: the own address was committed to (§1).
+                        onRequestUsed = ::commitReceivePrivacy,
+                        showsQr = ownAddressShowsQr,
+                        onDepositSeenChanged = { ownAddressDepositSeen = it },
+                        onDone = onClose,
+                        useBitcoinSymbol = settings.useBitcoinSymbol,
+                    )
+                }
+
                 is ReceiveRequestFlow.Step.Failed -> PaymentStatusScreen(
                     phase = PaymentStatusPhase.Failure,
                     title = current.failure.title,
@@ -658,6 +883,18 @@ fun ReceiveLightningScreen(
     if (lightningAddressOpen) {
         LightningAddressReceiveModal(npcService, settingsManager, onDismiss = { lightningAddressOpen = false })
     }
+    if (receiveSourceListOpen) {
+        SourceListSheet(
+            direction = RouteDirection.Receive,
+            sources = receiveRouteSources,
+            onSelect = { source ->
+                receiveSourceListOpen = false
+                pickReceiveSource(source)
+            },
+            onDismiss = { receiveSourceListOpen = false },
+        )
+    }
+
     if (mintPickerOpen) {
         MintPickerSheet(
             mints = walletState.mints,
@@ -861,6 +1098,8 @@ private val PaymentMethodKind.copyActionTitle: String
 
 @Composable
 private fun DisplayFace(
+    // Under the QR of an on-chain address, when both sources can receive.
+    routeRow: (@Composable () -> Unit)?,
     quote: MintQuoteInfo,
     creating: Boolean,
     amountLabel: String?,
@@ -877,6 +1116,7 @@ private fun DisplayFace(
     onDone: () -> Unit,
     explorerLabel: String,
     onCopy: () -> Unit,
+    onQrUsed: () -> Unit = {},
     onRetryPendingMint: () -> Unit,
     onEditReusableAmount: (() -> Unit)?,
     onEditReusableDescription: (() -> Unit)?,
@@ -949,11 +1189,13 @@ private fun DisplayFace(
                             } else {
                                 "Copied payment request"
                             },
+                            onContentUsed = onQrUsed,
                         )
                     }
                 }
             },
         ) {
+            routeRow?.invoke()
             if (amountLabel != null) {
                 GeneratedInvoiceAmount(
                     amount = quote.amount ?: 0L,
@@ -1622,3 +1864,10 @@ internal fun receiveInvoiceIsExpired(
     settlementState: MintQuoteSettlementState?,
 ): Boolean = method != PaymentMethodKind.Bolt12 && settlementState == null &&
     mintQuoteDisplayExpiry(expirySeconds)?.let { nowSeconds >= it } == true
+
+private fun formatReusableCreatedAt(epochMillis: Long): String = com.cashu.me.format.DateDisplay().dateAndTime(epochMillis)
+
+/** A Bitcoin-address face, either rail's: the same anatomy, swapped with a cross-fade (§8). */
+private val ReceiveRequestFlow.Step.isBitcoinAddressFace: Boolean
+    get() = this is ReceiveRequestFlow.Step.OwnAddress ||
+        (this is ReceiveRequestFlow.Step.Request && shown.quote.paymentMethod == PaymentMethodKind.Onchain)

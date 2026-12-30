@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.map
 import com.cashu.me.R
 import com.cashu.me.App.AppContainer
 import com.cashu.me.App.AppStage
+import com.cashu.me.ui.bitcoin.LocalPaymentRails
 import com.cashu.me.security.AppLockManager
 import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.ui.components.rememberWalletHaptics
@@ -171,6 +172,9 @@ private fun CashuAppContent(container: AppContainer) {
     // AnimatedContent — so the curtain survives the onboarding teardown it
     // conceals. See OnboardingHandoff.kt.
     val onboardingHandoff = remember { OnboardingHandoffController() }
+    // Rails reach every screen (and their sheets' windows) from here; previews
+    // and component tests have none and stay the Cashu-only wallet.
+    CompositionLocalProvider(LocalPaymentRails provides container.paymentRails) {
     Box(modifier = Modifier.fillMaxSize()) {
         // Root gating cross-fades (fade-through) instead of hard-cutting.
         AnimatedContent(
@@ -204,6 +208,7 @@ private fun CashuAppContent(container: AppContainer) {
         // The handoff curtain — topmost, full cover; the gate flip plays
         // beneath it unseen.
         OnboardingHandoffHost(onboardingHandoff)
+    }
     }
 }
 
@@ -287,7 +292,8 @@ private fun AuthenticatedShell(container: AppContainer) {
         }
     }
     LaunchedEffect(homeArrival) {
-        container.walletManager.state
+        // One wallet: on-chain rail rows and balance arrive the same way.
+        container.paymentRails.unifiedWalletState
             .map { state ->
                 val rows = state.liveRecentRows()
                 Triple(state.homeSnapshot(rows), state.hasLoadedTransactions, rows)
@@ -300,6 +306,14 @@ private fun AuthenticatedShell(container: AppContainer) {
             homeArrival.receive(
                 HomeReceipt(event.amount, event.unit, homeOwned = event.homeOwnsSuccessHaptic),
             )
+        }
+    }
+    LaunchedEffect(homeArrival) {
+        // An incoming on-chain payment seen by a sync has no flow of its own
+        // to confirm it, so Home owns its haptic and beat, like a background
+        // ecash receipt.
+        container.onchainRail.arrivals.collect { arrival ->
+            homeArrival.receive(HomeReceipt(arrival.amountSat, "sat", homeOwned = true))
         }
     }
     val homeBackStack by navController.currentBackStackEntryAsState()
@@ -363,6 +377,9 @@ private fun AuthenticatedShell(container: AppContainer) {
             onAddMint = { presenter.openFromTabs(FlowHandoffDestination.Flow(WalletFlow.ConnectMint)) },
             onTransfer = { fromMintUrl ->
                 presenter.openFromTabs(FlowHandoffDestination.Flow(WalletFlow.Transfer(fromMintUrl)))
+            },
+            onMoveSavings = { direction ->
+                presenter.openFromTabs(FlowHandoffDestination.Flow(WalletFlow.SavingsMove(direction)))
             },
             pendingMintScan = presenter.mintPrefill,
             onPendingMintScanConsumed = presenter::onMintPrefillTaken,

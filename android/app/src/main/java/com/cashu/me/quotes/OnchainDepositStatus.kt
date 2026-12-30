@@ -23,19 +23,19 @@ data class StatusText(val text: String, val spoken: String)
  */
 @Serializable
 sealed interface OnchainDepositStatus {
-    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.Waiting")
+    @Serializable @SerialName("com.cashu.me.quotes.OnchainDepositStatus.Waiting")
     data object Waiting : OnchainDepositStatus
-    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.Expired")
+    @Serializable @SerialName("com.cashu.me.quotes.OnchainDepositStatus.Expired")
     data object Expired : OnchainDepositStatus
-    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.InMempool")
+    @Serializable @SerialName("com.cashu.me.quotes.OnchainDepositStatus.InMempool")
     data class InMempool(val amount: Long) : OnchainDepositStatus
-    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.Confirming")
+    @Serializable @SerialName("com.cashu.me.quotes.OnchainDepositStatus.Confirming")
     data class Confirming(val amount: Long, val confirmations: Int) : OnchainDepositStatus
-    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.Adding")
+    @Serializable @SerialName("com.cashu.me.quotes.OnchainDepositStatus.Adding")
     data class Adding(val amount: Long) : OnchainDepositStatus
-    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.Retrying")
+    @Serializable @SerialName("com.cashu.me.quotes.OnchainDepositStatus.Retrying")
     data class Retrying(val amount: Long, override val needsAttention: Boolean) : OnchainDepositStatus
-    @Serializable @SerialName("com.cashu.me.Core.OnchainDepositStatus.Received")
+    @Serializable @SerialName("com.cashu.me.quotes.OnchainDepositStatus.Received")
     data class Received(val amount: Long) : OnchainDepositStatus
 
     /**

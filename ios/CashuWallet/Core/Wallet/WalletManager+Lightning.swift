@@ -11,6 +11,27 @@ extension WalletManager {
         unit: String = "sat",
         description: String? = nil
     ) async throws -> MintQuoteInfo {
+        try await createMintQuote(
+            amount: amount,
+            method: method,
+            targetMintURL: targetMintURL,
+            unit: unit,
+            description: description,
+            onCreated: nil
+        )
+    }
+
+    /// `onCreated` sees the quote before History reloads, so a quote made
+    /// only to read the mint's network (on-chain rail activation) is marked
+    /// before it could list.
+    func createMintQuote(
+        amount: UInt64?,
+        method: PaymentMethodKind,
+        targetMintURL: String?,
+        unit: String = "sat",
+        description: String? = nil,
+        onCreated: ((MintQuoteInfo) -> Void)?
+    ) async throws -> MintQuoteInfo {
         try await operationCoordinator.perform(
             kind: .mintQuote,
             resourceID: targetMintURL
@@ -22,6 +43,7 @@ extension WalletManager {
                 unit: PaymentRequestDecoder.currencyUnit(from: unit),
                 description: description
             )
+            onCreated?(quote)
             self.rememberMintQuoteForScheduling(quote)
             await self.loadTransactions(holding: lease, includeRemoteObservations: false)
             return quote
@@ -46,7 +68,11 @@ extension WalletManager {
 
     func existingOnchainMintQuote(mintURL: String? = nil) async throws -> MintQuoteInfo? {
         try await operationCoordinator.perform(kind: .mintQuote) { _ in
-            let quote = try await self.lightningService.existingOnchainMintQuote(mintURL: mintURL)
+            // A move's deposit quote is never shown as an address to pay.
+            let quote = try await self.lightningService.existingOnchainMintQuote(
+                mintURL: mintURL,
+                excluding: self.walletStore.loadSavingsMoves().ownedMintQuoteIDs
+            )
             if let quote { self.rememberMintQuoteForScheduling(quote) }
             return quote
         }
@@ -107,6 +133,18 @@ extension WalletManager {
         amount: UInt64,
         preferredMintURL: String? = nil
     ) async throws -> MeltQuoteInfo {
+        try await createOnchainMeltQuote(
+            address: address, amount: amount, preferredMintURL: preferredMintURL, feeTier: nil
+        )
+    }
+
+    /// `feeTier` picks one of the mint's confirmation targets; nil takes its default.
+    func createOnchainMeltQuote(
+        address: String,
+        amount: UInt64,
+        preferredMintURL: String?,
+        feeTier: FeeTier?
+    ) async throws -> MeltQuoteInfo {
         try await operationCoordinator.perform(
             kind: .meltQuote,
             resourceID: preferredMintURL
@@ -114,8 +152,22 @@ extension WalletManager {
             try await self.lightningService.createOnchainMeltQuote(
                 address: address,
                 amount: amount,
-                preferredMintURL: preferredMintURL
+                preferredMintURL: preferredMintURL,
+                feeTier: feeTier
             )
+        }
+    }
+
+    /// The input and swap fees melting `quoteId` would charge on top of its fee
+    /// reserve, learned by preparing the melt and releasing it again; nothing
+    /// is sent. Pass them back as `.reviewed` so the melt pays only what was reviewed.
+    func reviewMeltPreparation(quoteId: String, mintUrl: String? = nil) async throws -> MeltPreparationFees {
+        try await operationCoordinator.perform(
+            kind: .melt,
+            resourceID: quoteId,
+            protectsBackgroundExecution: true
+        ) { _ in
+            try await self.lightningService.reviewMeltPreparation(quoteId: quoteId, mintUrl: mintUrl)
         }
     }
 

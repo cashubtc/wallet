@@ -45,6 +45,7 @@ struct CurrencyAmountDisplay: View {
         unit: String = "sat",
         primary: Binding<AmountDisplayPrimary>,
         role: CashuTextRole = .amountHero,
+        isDimmed: Bool = false,
         accessibilityPrefix: String? = nil
     ) {
         self.amount = amount
@@ -52,7 +53,7 @@ struct CurrencyAmountDisplay: View {
         self.entry = nil
         self._primary = primary
         self.role = role
-        self.isDimmed = false
+        self.isDimmed = isDimmed
         self.note = nil
         self.holdsNoteLine = false
         self.announcesNote = true

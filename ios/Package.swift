@@ -14,13 +14,15 @@ let package = Package(
         ),
     ],
     dependencies: [
-        .package(url: "https://github.com/cashubtc/cdk-swift", exact: "0.18.3")
+        .package(url: "https://github.com/cashubtc/cdk-swift", exact: "0.18.3"),
+        .package(url: "https://github.com/bitcoindevkit/bdk-swift", exact: "3.2.0")
     ],
     targets: [
         .target(
             name: "CashuWallet",
             dependencies: [
-                .product(name: "Cdk", package: "cdk-swift")
+                .product(name: "Cdk", package: "cdk-swift"),
+                .product(name: "BitcoinDevKit", package: "bdk-swift")
             ]
         ),
     ]

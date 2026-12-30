@@ -65,6 +65,12 @@ object WalletErrorMessages {
 
     fun classify(error: Throwable): WalletMessage {
         if (error is com.cashu.me.wallet.CashuRequestDeliveryReturned) return WalletMessage(error.message.orEmpty())
+        if (error is com.cashu.me.rails.cashu.MeltPriceChanged) return WalletMessage(error.message.orEmpty())
+        if (error is com.cashu.me.rails.cashu.MeltFeeChanged) return WalletMessage(error.message.orEmpty())
+        // The on-chain rail words its own failures; none of them carry data.
+        if (error is com.cashu.me.rails.onchain.OnchainWalletException) {
+            return WalletMessage(error.message.orEmpty())
+        }
         if (error is com.cashu.me.wallet.PaymentInProgress) {
             return WalletMessage(
                 text = error.message.orEmpty(),

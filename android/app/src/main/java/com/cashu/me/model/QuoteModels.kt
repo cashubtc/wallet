@@ -100,9 +100,44 @@ data class MeltQuoteInfo(
     val expiryEpochSeconds: Long?,
     val request: String? = null,
     val paymentProof: String? = null,
+    /** On-chain melts: the confirmation target of the selected fee option. */
+    val estimatedBlocks: Int? = null,
+    /**
+     * On-chain melts: every fee option the mint offered for this payment
+     * (NUT-05 on-chain `fee_options`), the selected one included.
+     */
+    val onchainFeeOptions: List<OnchainMeltFeeOption> = emptyList(),
+    /**
+     * The input and swap fees this wallet's proofs add to the melt, learned
+     * when the quote was reviewed; null when the melt wasn't prepared for review.
+     */
+    val preparationFees: MeltPreparationFees? = null,
 ) {
     val totalAmount: Long get() = amount + feeReserve
+
+    /** The most the melt can cost on top of [amount]: the fee reserve plus any reviewed preparation fees. */
+    val maximumFee: Long get() = feeReserve + (preparationFees?.total ?: 0L)
 }
+
+/**
+ * The fees a prepared melt charges on top of its quote: the mint's input fee
+ * on the proofs it spends, and the fee of a swap that makes exact change first.
+ * iOS `MeltPreparationFees` parity.
+ */
+@Serializable
+data class MeltPreparationFees(
+    val input: Long,
+    val swap: Long,
+) {
+    val total: Long get() = input + swap
+}
+
+/** One fee option of a mint's on-chain melt quote. */
+@Serializable
+data class OnchainMeltFeeOption(
+    val estimatedBlocks: Int,
+    val feeReserve: Long,
+)
 
 @Serializable
 enum class MeltSettlement {

@@ -22,15 +22,15 @@ class StoredTransactionsTest {
     val temporaryFolder = TemporaryFolder()
 
     private val stored = mapOf(
-        """{"type":"com.cashu.me.Core.OnchainDepositStatus.Waiting"}""" to OnchainDepositStatus.Waiting,
-        """{"type":"com.cashu.me.Core.OnchainDepositStatus.Expired"}""" to OnchainDepositStatus.Expired,
-        """{"type":"com.cashu.me.Core.OnchainDepositStatus.InMempool","amount":2317}""" to OnchainDepositStatus.InMempool(2_317),
-        """{"type":"com.cashu.me.Core.OnchainDepositStatus.Confirming","amount":2317,"confirmations":3}""" to
+        """{"type":"com.cashu.me.quotes.OnchainDepositStatus.Waiting"}""" to OnchainDepositStatus.Waiting,
+        """{"type":"com.cashu.me.quotes.OnchainDepositStatus.Expired"}""" to OnchainDepositStatus.Expired,
+        """{"type":"com.cashu.me.quotes.OnchainDepositStatus.InMempool","amount":2317}""" to OnchainDepositStatus.InMempool(2_317),
+        """{"type":"com.cashu.me.quotes.OnchainDepositStatus.Confirming","amount":2317,"confirmations":3}""" to
             OnchainDepositStatus.Confirming(2_317, confirmations = 3),
-        """{"type":"com.cashu.me.Core.OnchainDepositStatus.Adding","amount":2317}""" to OnchainDepositStatus.Adding(2_317),
-        """{"type":"com.cashu.me.Core.OnchainDepositStatus.Retrying","amount":2317,"needsAttention":true}""" to
+        """{"type":"com.cashu.me.quotes.OnchainDepositStatus.Adding","amount":2317}""" to OnchainDepositStatus.Adding(2_317),
+        """{"type":"com.cashu.me.quotes.OnchainDepositStatus.Retrying","amount":2317,"needsAttention":true}""" to
             OnchainDepositStatus.Retrying(2_317, needsAttention = true),
-        """{"type":"com.cashu.me.Core.OnchainDepositStatus.Received","amount":2317}""" to OnchainDepositStatus.Received(2_317),
+        """{"type":"com.cashu.me.quotes.OnchainDepositStatus.Received","amount":2317}""" to OnchainDepositStatus.Received(2_317),
     )
 
     @Test

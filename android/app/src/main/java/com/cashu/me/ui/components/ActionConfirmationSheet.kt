@@ -30,7 +30,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.theme.CashuTheme
 
-/** The shared compact confirmation, also used by Generate new key. */
+/**
+ * The shared compact confirmation, also used by Generate new key. An optional
+ * second action (Rescan's "Deep rescan") stacks the buttons: action, second
+ * action, Cancel.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActionConfirmationSheet(
@@ -40,6 +44,8 @@ fun ActionConfirmationSheet(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     destructive: Boolean = false,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     var submitted by remember { mutableStateOf(false) }
     ModalBottomSheet(
@@ -60,6 +66,15 @@ fun ActionConfirmationSheet(
                 }
             },
             onDismiss = onDismiss,
+            secondaryActionLabel = secondaryActionLabel,
+            onSecondaryAction = onSecondaryAction?.let { action ->
+                {
+                    if (!submitted) {
+                        submitted = true
+                        action()
+                    }
+                }
+            },
         )
     }
 }
@@ -73,6 +88,8 @@ internal fun ActionConfirmationContent(
     onDismiss: () -> Unit,
     destructive: Boolean = false,
     enabled: Boolean = true,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -109,7 +126,13 @@ internal fun ActionConfirmationContent(
         }
         val fontScale = LocalDensity.current.fontScale
         BoxWithConstraints {
-            if (maxWidth < 320.dp || fontScale >= 1.3f) {
+            if (secondaryActionLabel != null && onSecondaryAction != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug)) {
+                    PrimaryButton(actionLabel, onConfirm, actionModifier, enabled = enabled, colors = colors)
+                    SecondaryButton(secondaryActionLabel, onSecondaryAction, enabled = enabled)
+                    SecondaryButton("Cancel", onDismiss)
+                }
+            } else if (maxWidth < 320.dp || fontScale >= 1.3f) {
                 Column(verticalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug)) {
                     PrimaryButton(actionLabel, onConfirm, actionModifier, enabled = enabled, colors = colors)
                     SecondaryButton("Cancel", onDismiss)

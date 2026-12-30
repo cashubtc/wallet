@@ -319,7 +319,11 @@ class UITestBase: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         }
         XCTContext.runActivity(named: "Submit again: the first tap left the form unchanged") { _ in
-            tapWhenReady(submit, file: file, line: line)
+            // A slow submit (adding a mint fetches its info and keys) can
+            // close the form just as the wait ends. Then the first tap
+            // worked: don't tap a button that is gone.
+            guard field.exists, submit.exists, submit.isHittable, submit.label == idleLabel else { return }
+            submit.tap()
         }
     }
 

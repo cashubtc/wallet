@@ -1,16 +1,47 @@
 package com.cashu.me.cdk
 
+import com.cashu.me.model.MeltPreparationFees
 import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.rails.FeeTier
 
 /** Paying from ecash: melt quotes, payments, and settling the ones whose outcome is unclear. */
 interface MeltGateway {
     suspend fun createMeltQuote(request: String, amountSats: Long? = null, preferredMintURL: String? = null): MeltQuoteInfo
+
+    /**
+     * An on-chain melt quote at the fee option of [feeTier] (§8: the mint's
+     * `fee_options` mapped by `estimated_blocks`); null takes the mint's
+     * first option, as [createMeltQuote] does.
+     */
+    suspend fun createOnchainMeltQuote(
+        request: String,
+        amountSats: Long?,
+        preferredMintURL: String?,
+        feeTier: FeeTier?,
+    ): MeltQuoteInfo = createMeltQuote(request, amountSats, preferredMintURL)
     suspend fun listMeltQuotes(): List<MeltQuoteInfo>
 
     /** Re-check a melt quote against the mint (NUT-05 async settlement follow-up). */
     suspend fun checkMeltQuoteStatus(quoteId: String, mintUrl: String? = null): MeltQuoteInfo
 
-    suspend fun meltTokens(quoteId: String, mintUrl: String? = null): MeltConfirmation
+    /**
+     * Melt [quoteId]. With [reviewedFees], the preparation must charge exactly
+     * those input and swap fees: when it doesn't, the reservation is released
+     * and [MeltInputFeeChangedException] is thrown, having spent nothing.
+     */
+    suspend fun meltTokens(
+        quoteId: String,
+        mintUrl: String? = null,
+        reviewedFees: MeltPreparationFees? = null,
+    ): MeltConfirmation
+
+    /**
+     * Prepare [quoteId] to learn the input and swap fees it will charge, then
+     * release the reservation. Nothing is sent. A reservation a failed
+     * preparation left behind is handed to recovery before the failure is thrown.
+     */
+    suspend fun reviewMeltPreparation(quoteId: String, mintUrl: String?): MeltPreparationFees =
+        MeltPreparationFees(input = 0, swap = 0)
 
     /**
      * Quote the largest amount [sourceMintUrl] can move to [destinationMintUrl]

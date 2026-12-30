@@ -203,6 +203,7 @@ private val FirstMintSpinnerSize = 18.dp
 /** Hoisted first-mint selection state — the chassis reads the Continue rule
  * and commits pending drafts while the stage renders the list. */
 internal class FirstMintSelectionState(
+    /** Debug builds: `http://` on a loopback host (UiRuntimePolicy). */
     private val allowCleartextLocalTestMints: Boolean = false,
 ) {
     var selected by mutableStateOf(setOf<String>())

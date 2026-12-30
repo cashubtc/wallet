@@ -75,6 +75,13 @@ struct PaymentStatusView: View {
     /// it waits on, and the CTA points at History, where the payment resolves.
     var awaitingMint: Bool = false
 
+    /// The pending face's title when it waits on something other than the
+    /// mint (an on-chain payment being checked). Nil: "Waiting for Mint".
+    var awaitingTitle: String? = nil
+
+    /// The pending face's action when it has one of its own (Check Again).
+    /// Nil: View in History, or Done.
+    var awaitingCTA: CTA? = nil
     /// The failed payment's funds are back in the wallet, so a retryable
     /// failure offers Done under Try Again: leaving is as safe as retrying.
     var fundsReturned: Bool = false
@@ -117,6 +124,8 @@ struct PaymentStatusView: View {
         processingMessage: String? = nil,
         quietRetry: Bool = false,
         awaitingMint: Bool = false,
+        awaitingTitle: String? = nil,
+        awaitingCTA: CTA? = nil,
         fundsReturned: Bool = false,
         successCTA: CTA? = nil,
         onViewHistory: (() -> Void)? = nil,
@@ -133,6 +142,8 @@ struct PaymentStatusView: View {
         self.processingMessage = processingMessage
         self.quietRetry = quietRetry
         self.awaitingMint = awaitingMint
+        self.awaitingTitle = awaitingTitle
+        self.awaitingCTA = awaitingCTA
         self.fundsReturned = fundsReturned
         self.successCTA = successCTA
         self.onViewHistory = onViewHistory
@@ -160,7 +171,7 @@ struct PaymentStatusView: View {
         switch phase {
         case .processing: return processingTitle
         case .success:    return successTitle
-        case .failure:    return awaitingMint ? Self.awaitingMintTitle : failureTitle
+        case .failure:    return awaitingMint ? (awaitingTitle ?? Self.awaitingMintTitle) : failureTitle
         }
     }
 
@@ -399,11 +410,12 @@ struct PaymentStatusView: View {
         .frame(width: 72, height: 72)
     }
 
-    /// Shown only once the outcome is complete; until then it holds its place
-    /// invisibly, like the processing face's reserved Done.
+    /// Shown only once the outcome is complete (including broadcast on-chain
+    /// sends whose explorer link is immediately actionable); until then it
+    /// holds its place invisibly, like the processing face's reserved Done.
     private func successActionButton(_ cta: CTA) -> some View {
         let shown: Bool = {
-            if case .success = phase { return !settlementPending }
+            if case .success = phase { return true }
             return false
         }()
         return Button(action: cta.action) { Text(cta.title) }
@@ -433,7 +445,16 @@ struct PaymentStatusView: View {
             if awaitingMint {
                 // The same quiet secondary as Done: nothing to retry, and
                 // History is where the held payment resolves.
-                if let onViewHistory {
+                if let awaitingCTA {
+                    // Its own check, and Done: leaving is safe, the check
+                    // carries on with the next sync.
+                    VStack(spacing: 12) {
+                        Button(action: awaitingCTA.action) { Text(awaitingCTA.title) }
+                            .flatSheetSecondaryButton()
+                        Button(action: onDone) { Text("Done") }
+                            .flatSheetSecondaryButton()
+                    }
+                } else if let onViewHistory {
                     Button(action: onViewHistory) { Text("View in History") }
                         .flatSheetSecondaryButton()
                 } else {
@@ -495,7 +516,9 @@ struct PaymentStatusView: View {
         case .failure(_, let isCaution, _):
             HapticFeedback.notification(isCaution ? .warning : .error)
             if announce {
-                AccessibilityNotification.Announcement(awaitingMint ? Self.awaitingMintTitle : failureTitle).post()
+                AccessibilityNotification.Announcement(
+                    awaitingMint ? (awaitingTitle ?? Self.awaitingMintTitle) : failureTitle
+                ).post()
             }
         case .processing:
             break

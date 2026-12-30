@@ -52,6 +52,8 @@ internal data class WalletTransactionLoadResult(
 internal class WalletTransactionLoader(
     private val walletStore: WalletStore,
     private val gateway: CdkWalletGateway,
+    /** Network-detection probe quotes (§1): never a History row or an observed address. */
+    private val probeQuoteIds: () -> Set<String> = { emptySet() },
     private val observeOnchainPayment: suspend (String, String?, Long, Long) -> OnchainPaymentObservation? =
         OnchainExplorer::observePayment,
 ) {
@@ -149,7 +151,11 @@ internal class WalletTransactionLoader(
         // quote created a moment ago already has its record.
         val transfers = walletStore.loadMintTransfers()
         val transferQuoteIds = transfers.ownedMintQuoteIds
-        val unissuedMintQuotes = quoteRead.getOrDefault(emptyList()).filterNot { it.id in transferQuoteIds }
+        val unissuedMintQuotes = visibleUnissuedMintQuotes(
+            quotes = quoteRead.getOrDefault(emptyList()),
+            transferQuoteIds = transferQuoteIds,
+            probeQuoteIds = probeQuoteIds(),
+        )
         val retainedQuotes = if (quoteRead.isFailure) previous.filter {
             it.id == it.quoteId && it.id !in quoteIdsWithTransactions && it.id !in transferQuoteIds &&
                 trackedMintUrls.any { tracked -> com.cashu.me.cdk.mintRemovalUrlsMatch(tracked, it.mintUrl.orEmpty()) }
@@ -312,4 +318,22 @@ internal fun transactionUnitsByMint(mints: List<MintInfo>): Map<String, List<Str
             .filter(String::isNotEmpty)
             .distinctBy(String::lowercase)
         mint.url to units
+    }
+
+/**
+ * The unissued mint quotes History lists and observes: not a transfer's own
+ * quote (the wallet pays it), and not a network-detection probe nobody has
+ * been shown (docs/product/onchain-wallet.md §1 "Network").
+ */
+internal fun visibleUnissuedMintQuotes(
+    quotes: List<com.cashu.me.model.MintQuoteInfo>,
+    transferQuoteIds: Set<String>,
+    probeQuoteIds: Set<String>,
+): List<com.cashu.me.model.MintQuoteInfo> =
+    quotes.filterNot { quote ->
+        quote.id in transferQuoteIds ||
+            (quote.id in probeQuoteIds &&
+                quote.amountPaid == 0L &&
+                quote.amountIssued == 0L &&
+                quote.state == com.cashu.me.model.MintQuoteState.Unpaid)
     }

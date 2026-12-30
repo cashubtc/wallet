@@ -55,6 +55,10 @@ final class StoredSettingsTests: XCTestCase {
             read: { $0.appLockEnabled }, write: { $0.appLockEnabled = true }, stored: "true"),
         Pin(key: "settings.sentryEnabled", absent: "false",
             read: { $0.sentryEnabled }, write: { $0.sentryEnabled = true }, stored: "true"),
+        Pin(key: "settings.sendPrivacyPreference", legacyKey: "settings.privatePaymentsDefault", absent: "true",
+            read: { $0.sendIsPrivate }, write: { $0.sendIsPrivate = false }, stored: "false"),
+        Pin(key: "settings.receivePrivacyPreference", legacyKey: "settings.privatePaymentsDefault", absent: "true",
+            read: { $0.receiveIsPrivate }, write: { $0.receiveIsPrivate = false }, stored: "false"),
         Pin(key: "price.enabled", legacyKey: "priceServiceEnabled", absent: "false",
             read: { $0.priceEnabled }, write: { $0.priceEnabled = true }, stored: "true"),
         Pin(key: "price.currencyCode", legacyKey: "priceServiceCurrencyCode", absent: "USD",
@@ -196,6 +200,8 @@ final class StoredSettingsTests: XCTestCase {
         XCTAssertTrue(settings.hideBalances)
         XCTAssertTrue(settings.appLockEnabled)
         XCTAssertTrue(settings.sentryEnabled)
+        XCTAssertEqual(settings.sendPrivacyPreference, .standard)
+        XCTAssertEqual(settings.receivePrivacyPreference, .standard)
     }
 
     func testANewValueIsAnnouncedThenSavedAndKept() {
@@ -246,6 +252,9 @@ final class StoredSettingsTests: XCTestCase {
         let settings = stores.filter { store in
             store.kind == .defaultsKey && !store.isPrefix
                 && ["settings.", "price.", "npc.", "nwc."].contains { store.name.hasPrefix($0) }
+                // Savings keeps its own settings (`OnchainRailSettings`), pinned
+                // by `OnchainRailTests`.
+                && !store.name.hasPrefix("settings.onchain.")
         }
         XCTAssertEqual(
             Set(settings.map(\.name)),

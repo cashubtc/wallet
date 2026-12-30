@@ -43,6 +43,11 @@ struct MintInfo: Identifiable, Equatable, Codable {
     /// rather than reading as "unsupported".
     var bolt11Sat: Bolt11SatCapability? = nil
 
+    /// The amount limits the mint advertises for on-chain minting and
+    /// melting in sat (NUT-04/05 `onchain`). Nil until a live fetch reads
+    /// them; a nil bound means the mint sets none.
+    var onchainSat: OnchainSatLimits? = nil
+
     /// Last updated timestamp
     var lastUpdated: Date = Date()
 }
@@ -76,6 +81,28 @@ struct Bolt11SatCapability: Equatable, Codable {
         return Bolt11SatCapability(
             canMint: mintMethod != nil && !mintingDisabled,
             canMelt: meltMethod != nil && !meltingDisabled,
+            mintMin: mintMethod?.min,
+            mintMax: mintMethod?.max,
+            meltMin: meltMethod?.min,
+            meltMax: meltMethod?.max
+        )
+    }
+}
+
+/// The (onchain, sat) amount limits under NUT-04 (minting: a deposit) and
+/// NUT-05 (melting: a payout). Moving between Spending and Savings checks
+/// them before asking the mint for a quote.
+struct OnchainSatLimits: Equatable, Codable {
+    var mintMin: UInt64?
+    var mintMax: UInt64?
+    var meltMin: UInt64?
+    var meltMax: UInt64?
+
+    static func reported(mint: [Bolt11SatCapability.Advertised], melt: [Bolt11SatCapability.Advertised]) -> OnchainSatLimits? {
+        let mintMethod = mint.first { $0.method == .onchain && $0.isSat }
+        let meltMethod = melt.first { $0.method == .onchain && $0.isSat }
+        guard mintMethod != nil || meltMethod != nil else { return nil }
+        return OnchainSatLimits(
             mintMin: mintMethod?.min,
             mintMax: mintMethod?.max,
             meltMin: meltMethod?.min,
@@ -239,6 +266,7 @@ extension MintInfo {
         case supportsAmountlessBolt11Melt
         case onchainMintConfirmations
         case bolt11Sat
+        case onchainSat
         case lastUpdated
     }
 
@@ -260,6 +288,7 @@ extension MintInfo {
         supportsAmountlessBolt11Melt = try container.decodeIfPresent(Bool.self, forKey: .supportsAmountlessBolt11Melt)
         onchainMintConfirmations = try container.decodeIfPresent(Int.self, forKey: .onchainMintConfirmations)
         bolt11Sat = try container.decodeIfPresent(Bolt11SatCapability.self, forKey: .bolt11Sat)
+        onchainSat = try container.decodeIfPresent(OnchainSatLimits.self, forKey: .onchainSat)
         lastUpdated = try container.decodeIfPresent(Date.self, forKey: .lastUpdated) ?? Date()
     }
 
@@ -279,6 +308,7 @@ extension MintInfo {
         try container.encodeIfPresent(supportsAmountlessBolt11Melt, forKey: .supportsAmountlessBolt11Melt)
         try container.encodeIfPresent(onchainMintConfirmations, forKey: .onchainMintConfirmations)
         try container.encodeIfPresent(bolt11Sat, forKey: .bolt11Sat)
+        try container.encodeIfPresent(onchainSat, forKey: .onchainSat)
         try container.encode(lastUpdated, forKey: .lastUpdated)
     }
 }

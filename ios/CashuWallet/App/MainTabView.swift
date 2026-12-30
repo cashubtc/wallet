@@ -54,6 +54,8 @@ struct MainTabView: View {
         // `cashu:creq...`) can present Send over whichever tab is active
         // instead of failing silently when Wallet is not selected.
         .walletFlowSheets(onViewHistory: { selectedTab = .history })
+        // Sheets deeper in a tab (Settings → Savings → Move) open History too.
+        .environment(\.openHistory, { selectedTab = .history })
     }
 
     @ViewBuilder

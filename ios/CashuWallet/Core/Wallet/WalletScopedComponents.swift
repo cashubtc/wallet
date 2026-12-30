@@ -30,6 +30,7 @@ func walletScopedRegistry(
         NWCComponent(),
         CashuRequestsComponent(),
         MintLogosComponent(),
+        OnchainWalletComponent(),
     ])
 }
 
@@ -53,6 +54,13 @@ let deviceScopedStores: [DeviceScopedStore] = [
         .defaultsKey(StorageKeys.priceEnabled),
         .defaultsKey(StorageKeys.priceCurrencyCode),
         .defaultsKey("cashu.contactless.spendPolicy.v1"),
+        // The Private switch's remembered position, per direction.
+        .defaultsKey(StorageKeys.sendPrivacyPreference),
+        .defaultsKey(StorageKeys.receivePrivacyPreference),
+        // Settings → Savings: the switch, the chain servers and the network.
+        .defaultsKey(OnchainRailSettings.Keys.savingsEnabled),
+        .defaultsKey(OnchainRailSettings.Keys.servers),
+        .defaultsKey(OnchainRailSettings.Keys.networkOverride),
     ]),
     deviceScoped("device-scoped cache", [
         .defaultsPrefix(StorageKeys.cachedBTCPrice),
@@ -226,4 +234,14 @@ private struct MintLogosComponent: WalletScopedComponent {
     let stores: [PersistentStore] = [.file("MintLogos")]
 
     func delete(holding lease: borrowing WalletLease) throws { MintLogoCache.shared.clear() }
+}
+
+/// The on-chain (Savings) wallet's databases. They hold only public
+/// descriptors and chain data, rebuilt from the seed by a full scan; its
+/// markers are wallet data (`wallet.onchain.`). `WalletManager` closes and
+/// deletes them through its `walletBoundaryParticipant`: on delete, and on
+/// replace only once the next wallet is committed, so a rollback keeps any
+/// signed transaction that may already be out.
+private struct OnchainWalletComponent: WalletScopedComponent {
+    let stores: [PersistentStore] = [.file(OnchainWalletStorage.directoryName)]
 }

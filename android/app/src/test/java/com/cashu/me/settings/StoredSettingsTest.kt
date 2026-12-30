@@ -3,6 +3,7 @@ package com.cashu.me.settings
 import android.content.Context
 import com.cashu.me.model.P2PKKeyInfo
 import com.cashu.me.nostr.NPCService
+import com.cashu.me.rails.PaymentPrivacy
 import com.cashu.me.storage.DataStorePreferenceStore
 import com.cashu.me.storage.PreferenceSnapshot
 import com.cashu.me.wallet.DeviceScopedStore
@@ -69,6 +70,46 @@ class StoredSettingsTest {
         setting("settings.hideBalances", false, { hideBalances }, { copy(hideBalances = true) }, true),
         setting("settings.sentryEnabled", false, { sentryEnabled }, { copy(sentryEnabled = true) }, true),
         setting("settings.appLockEnabled", false, { appLockEnabled }, { copy(appLockEnabled = true) }, true),
+        // Savings (docs/product/onchain-wallet.md): the remembered sources and the switch are the device's.
+        setting(
+            "settings.sendPrivacyPreference", PaymentPrivacy.Private,
+            { sendPrivacyPreference }, { copy(sendPrivacyPreference = PaymentPrivacy.Standard) }, "standard", PaymentPrivacy.Standard,
+        ),
+        setting(
+            "settings.receivePrivacyPreference", PaymentPrivacy.Private,
+            { receivePrivacyPreference }, { copy(receivePrivacyPreference = PaymentPrivacy.Standard) }, "standard", PaymentPrivacy.Standard,
+        ),
+        Pin(
+            "settings.onchain.savingsEnabled", null,
+            { settings.onchainSavingsEnabled }, { update { copy(onchainSavingsEnabled = false) } }, "false", false,
+        ),
+        Pin(
+            "settings.onchain.networkOverride", null,
+            { settings.onchainNetworkOverride }, { update { copy(onchainNetworkOverride = "signet") } }, "signet",
+        ),
+        // …and these follow the wallet.
+        setting(
+            "settings.onchain.retainedNetworks", emptySet<String>(),
+            { onchainRetainedNetworks }, { copy(onchainRetainedNetworks = setOf("signet", "bitcoin")) },
+            "[\"bitcoin\",\"signet\"]", setOf("bitcoin", "signet"),
+        ),
+        setting(
+            "settings.onchain.fundedNetworks", emptySet<String>(),
+            { onchainFundedNetworks }, { copy(onchainFundedNetworks = setOf("signet")) }, "[\"signet\"]", setOf("signet"),
+        ),
+        setting(
+            "settings.onchain.mintNetworks", emptyMap<String, String>(),
+            { onchainMintNetworks }, { copy(onchainMintNetworks = mapOf("mint" to "signet")) },
+            "{\"mint\":\"signet\"}", mapOf("mint" to "signet"),
+        ),
+        setting(
+            "settings.onchain.probeQuoteIds", emptySet<String>(),
+            { onchainProbeQuoteIds }, { copy(onchainProbeQuoteIds = setOf("q")) }, "[\"q\"]", setOf("q"),
+        ),
+        setting(
+            "settings.onchain.pendingBroadcasts", emptySet<String>(),
+            { onchainPendingBroadcasts }, { copy(onchainPendingBroadcasts = setOf("signet:t")) }, "[\"signet:t\"]", setOf("signet:t"),
+        ),
         Pin("cashu.local.onboardingCompleted", false, { onboardingCompleted }, { onboardingCompleted = true }, true),
         Pin("wallet.restoreIncomplete", false, { walletRestoreIncomplete }, { walletRestoreIncomplete = true }, true),
         Pin(
@@ -299,6 +340,31 @@ class StoredSettingsTest {
             assertEquals("mint", selectedMintUrl)
             assertEquals(5L, lastCheckEpochMillis)
         }
+    }
+
+    @Test
+    fun aCustomOnchainServerIsStoredPerNetworkAndPublished() {
+        val manager = SettingsManager(store)
+        manager.setOnchainServer("signet", "esplora|https://example.org/api")
+        assertEquals(mapOf("settings.onchain.server.signet" to "esplora|https://example.org/api"), disk.all())
+        assertEquals(mapOf("signet" to "esplora|https://example.org/api"), SettingsManager(SettingsStore(killed())).state.value.onchainServers)
+        manager.setOnchainServer("signet", null)
+        assertEquals(emptyMap<String, Any>(), disk.all())
+    }
+
+    @Test
+    fun theSharedPrivacyValueOfAnEarlierVersionMovesIntoBothDirections() {
+        put("settings.privatePaymentsDefault", false)
+        // The next launch, which finds it.
+        context = killed()
+        store = SettingsStore(context)
+        val settings = SettingsManager(store).state.value
+        assertEquals(PaymentPrivacy.Standard, settings.sendPrivacyPreference)
+        assertEquals(PaymentPrivacy.Standard, settings.receivePrivacyPreference)
+        assertEquals(
+            mapOf("settings.sendPrivacyPreference" to "standard", "settings.receivePrivacyPreference" to "standard"),
+            disk.all(),
+        )
     }
 
     /** `WalletScopedStoresTest` proves that these two lists name every key. */

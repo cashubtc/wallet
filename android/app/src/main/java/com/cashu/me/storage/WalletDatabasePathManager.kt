@@ -10,6 +10,13 @@ import java.util.UUID
 class WalletDatabasePathManager(context: Context) {
     private val files = WalletDatabaseFiles(context.applicationContext.filesDir)
 
+    /**
+     * The on-chain rail's wallet for [networkRaw] (docs/product/onchain-wallet.md §3).
+     * Inside the wallet directory, so deleting the wallet deletes it and a
+     * restore's replacement moves it with the rest.
+     */
+    fun onchainDatabaseFile(networkRaw: String): File = files.onchainDatabaseFile(networkRaw)
+
     internal fun replacementBoundaryFiles(): List<File> = files.walletBoundaryFiles()
 
     internal fun checkpointBeforeReplacement() {
@@ -251,6 +258,8 @@ internal class WalletDatabaseFiles(
 
     val databaseFile: File
         get() = File(walletDirectory, walletDatabaseFilename)
+
+    fun onchainDatabaseFile(networkRaw: String): File = File(walletDirectory, "onchain/bdk-$networkRaw.sqlite")
 
     fun databasePathAfterLegacyMigration(): String {
         migrateLegacyDatabaseIfNeeded()

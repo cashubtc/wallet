@@ -261,6 +261,29 @@ final class ReceiveRequestFlow {
         }
     }
 
+    // MARK: - Receive to (onchain-wallet.md §1)
+
+    /// On-chain into the wallet's own address (Savings): nothing is asked of
+    /// a mint, and the screen makes the address itself.
+    func useOwnAddress() {
+        use(.onchain)
+        isAmountless = false
+        typedAmount.raw = ""
+    }
+
+    /// An on-chain address at `mintURL`, the Spending mint picked for it. An
+    /// address from another mint that is on screen is still watched: a payment
+    /// may already be on its way to it.
+    func address(atMint mintURL: String?) {
+        use(.onchain)
+        isAmountless = false
+        typedAmount.raw = ""
+        if let quote, quote.paymentMethod == .onchain, quote.mintURL != mintURL { watchOldAddress() }
+        var asked = address()
+        asked.mintURL = mintURL
+        create(asked)
+    }
+
     // MARK: - The reusable offer's description
 
     /// What the next reusable offer says to its payer. It is read once per mint
@@ -390,15 +413,15 @@ final class ReceiveRequestFlow {
         creationTask = Task {
             do {
                 guard let mintURL else { throw WalletError.notInitialized }
-                var made: MintQuoteInfo?
-                if asked.forceNew {
-                    made = nil
-                } else if asked.method == .onchain {
-                    made = try await wallet.existingOnchainMintQuote(mintURL: mintURL)
-                } else if asked.method == .bolt12, asked.amountless {
-                    made = try await wallet.existingAmountlessOffer(
-                        mintURL: mintURL, unit: unit, description: description
-                    )
+                var made = Self.uiTestDeposit(for: asked, at: mintURL)
+                if made == nil, !asked.forceNew {
+                    if asked.method == .onchain {
+                        made = try await wallet.existingOnchainMintQuote(mintURL: mintURL)
+                    } else if asked.method == .bolt12, asked.amountless {
+                        made = try await wallet.existingAmountlessOffer(
+                            mintURL: mintURL, unit: unit, description: description
+                        )
+                    }
                 }
                 if made == nil {
                     made = try await wallet.createMintQuote(
@@ -425,6 +448,21 @@ final class ReceiveRequestFlow {
                 isCreating = false
             }
         }
+    }
+
+    /// UI tests: the mint hands out this on-chain address without being
+    /// asked, so Receive can show it next to the wallet's own.
+    private static func uiTestDeposit(for asked: ReceiveRequestFailure.Retry, at mintURL: String) -> MintQuoteInfo? {
+        #if DEBUG
+        guard asked.method == .onchain, let address = AppRuntime.current.test.fakeMintDepositAddress else { return nil }
+        return MintQuoteInfo(
+            id: "uitest-deposit", request: address, amount: nil, isAmountless: true,
+            paymentMethod: .onchain, state: .pending, expiry: nil, createdAt: nil,
+            mintURL: mintURL
+        )
+        #else
+        return nil
+        #endif
     }
 
     private func land(_ made: MintQuoteInfo) {

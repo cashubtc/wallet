@@ -114,6 +114,7 @@ fun ReceiveEcashScreen(
     sheetReturns: Int = 0,
 ) {
     val walletState by walletManager.state.collectAsState()
+    val ownOnchainAvailable = com.cashu.me.ui.bitcoin.collectOnchainRailState().value?.isAvailable == true
     val clipboard = LocalClipboardManager.current
     val pasteHaptics = rememberWalletHaptics()
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -384,8 +385,9 @@ fun ReceiveEcashScreen(
                     subtitle = "Lightning or on-chain",
                     accessibilityLabel = "Bitcoin. Receive over Lightning or on-chain",
                     onClick = onReceiveBitcoin,
-                    enabled = walletState.activeMint != null,
-                    status = if (walletState.activeMint == null) "Mint needed" else null,
+                    // The wallet's own on-chain address needs no mint.
+                    enabled = walletState.activeMint != null || ownOnchainAvailable,
+                    status = if (walletState.activeMint == null && !ownOnchainAvailable) "Mint needed" else null,
                 )
             }
         }

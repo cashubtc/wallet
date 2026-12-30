@@ -17,6 +17,25 @@ enum SendAmountDestination: Equatable {
         }
     }
 
+    /// A Bitcoin address or BIP21 URI. The address is what gets paid; the
+    /// decoded value keeps the URI as given, so its `amount` can fill the
+    /// keypad (`bip21AmountSat`).
+    static func bitcoin(_ raw: String) -> SendAmountDestination {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return .melt(
+            request: PaymentRequestParser.normalizeBitcoinRequest(trimmed),
+            mode: .onchain,
+            decoded: .onchain(trimmed)
+        )
+    }
+
+    /// The BIP21 `amount` of a pasted or scanned `bitcoin:` URI, in sats. It
+    /// pre-fills the amount step and stays editable.
+    var bip21AmountSat: UInt64? {
+        guard case .melt(_, .onchain, .onchain(let uri)) = self else { return nil }
+        return OnchainBIP21.amountSat(in: uri)
+    }
+
     /// True when the destination itself fixes the amount (an amount-carrying
     /// invoice/offer or Cashu request). The routed payment sheet then opens
     /// straight on confirm, with no amount step behind it — its leading control

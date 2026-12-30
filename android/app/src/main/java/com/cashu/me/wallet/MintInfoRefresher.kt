@@ -117,6 +117,7 @@ internal class MintInfoRefresher(
                 // direction or drops the rail must stop being offered for
                 // transfers. Only an unreported value keeps the stored one.
                 bolt11Sat = fetched.bolt11Sat ?: existing.bolt11Sat,
+                onchainSat = fetched.onchainSat ?: existing.onchainSat,
                 contacts = fetched.contacts.ifEmpty { existing.contacts },
                 tosUrl = fetched.tosUrl ?: existing.tosUrl,
                 software = fetched.software ?: existing.software,

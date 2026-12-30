@@ -112,6 +112,8 @@ fun CashuNavHost(
     onClaimReceiveToken: (String) -> Unit,
     homeArrival: HomeArrivalCoordinator,
     modifier: Modifier = Modifier,
+    /** Settings → Savings → Move (§10): opens the Move sheet. */
+    onMoveSavings: (com.cashu.me.model.SavingsMoveDirection) -> Unit = {},
 ) {
     // The row a receipt was opened from. A page finds its transaction in the
     // wallet by id; this covers the rows History builds itself (an unpaid
@@ -379,6 +381,7 @@ fun CashuNavHost(
                 onOpenLockedEcash = { navController.navigate(Routes.SETTINGS_P2PK) },
                 onOpenNostr = { navController.navigate(Routes.SETTINGS_NOSTR) },
                 onOpenPrivacy = { navController.navigate(Routes.SETTINGS_PRIVACY) },
+                onOpenBitcoin = { navController.navigate(Routes.SETTINGS_BITCOIN) },
                 onOpenLicenses = { navController.navigate(Routes.SETTINGS_LICENSES) },
                 contentPadding = contentPadding,
             )
@@ -517,6 +520,23 @@ fun CashuNavHost(
         page(Routes.SETTINGS_PRIVACY) {
             PrivacyScreen(
                 settingsManager = container.settingsManager,
+                onClose = { navController.popBackStack() },
+            )
+        }
+        page(Routes.SETTINGS_BITCOIN) {
+            com.cashu.me.ui.bitcoin.BitcoinSettingsScreen(
+                settingsManager = container.settingsManager,
+                rail = container.onchainRail,
+                isDebugBuild = com.cashu.me.BuildConfig.DEBUG,
+                onOpenCoins = { navController.navigate(Routes.SETTINGS_BITCOIN_COINS) },
+                onClose = { navController.popBackStack() },
+                onMove = onMoveSavings,
+            )
+        }
+        page(Routes.SETTINGS_BITCOIN_COINS) {
+            com.cashu.me.ui.bitcoin.BitcoinCoinsScreen(
+                settingsManager = container.settingsManager,
+                rail = container.onchainRail,
                 onClose = { navController.popBackStack() },
             )
         }

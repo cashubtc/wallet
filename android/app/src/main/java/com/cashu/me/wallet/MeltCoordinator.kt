@@ -4,8 +4,10 @@ import com.cashu.me.cdk.MeltGateway
 import com.cashu.me.cdk.MeltPaymentRecoveryException
 import com.cashu.me.diagnostics.AppLogger
 import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltPreparationFees
 import com.cashu.me.model.MeltProofSelection
 import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.rails.FeeTier
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,13 +32,34 @@ internal class MeltCoordinator(
     suspend fun createMeltQuote(request: String, amountSats: Long? = null, preferredMintURL: String? = null): MeltQuoteInfo =
         operations.loggingFailures { gateway.createMeltQuote(request, amountSats, preferredMintURL) }
 
-    suspend fun meltTokens(quoteId: String, mintUrl: String? = null): MeltPaymentResult =
-        operations.outgoingPayment { melt(quoteId, mintUrl) }
+    /** An on-chain melt quote at the mint's fee option for [feeTier] (§8); null is the mint's first. */
+    suspend fun createOnchainMeltQuote(
+        request: String,
+        amountSats: Long?,
+        preferredMintURL: String?,
+        feeTier: FeeTier?,
+    ): MeltQuoteInfo =
+        operations.loggingFailures { gateway.createOnchainMeltQuote(request, amountSats, preferredMintURL, feeTier) }
+
+    /**
+     * The input and swap fees melting [quoteId] would charge on top of its fee
+     * reserve, learned by preparing the melt and releasing it again; nothing
+     * is sent. Pass them back to [meltTokens] so it pays only what was reviewed.
+     */
+    suspend fun reviewMeltPreparation(quoteId: String, mintUrl: String?): MeltPreparationFees =
+        operations.loggingFailures { gateway.reviewMeltPreparation(quoteId, mintUrl) }
+
+    suspend fun meltTokens(
+        quoteId: String,
+        mintUrl: String? = null,
+        reviewedFees: MeltPreparationFees? = null,
+    ): MeltPaymentResult =
+        operations.outgoingPayment { melt(quoteId, mintUrl, reviewedFees) }
 
     /** [meltTokens] as a part of a payment that is already a wallet operation. */
-    suspend fun melt(quoteId: String, mintUrl: String?): MeltPaymentResult {
+    suspend fun melt(quoteId: String, mintUrl: String?, reviewedFees: MeltPreparationFees? = null): MeltPaymentResult {
         val confirmation = try {
-            gateway.meltTokens(quoteId, mintUrl)
+            gateway.meltTokens(quoteId, mintUrl, reviewedFees)
         } catch (failure: MeltPaymentRecoveryException) {
             ledger.ledgerChanged()
             throw failure

@@ -21,6 +21,8 @@ internal val Step.Status.awaitedMeltQuoteId: String?
         is Step.Sent -> meltQuoteId.takeIf { result?.settlement == MeltSettlement.Pending }
         is Step.Failed -> failure.awaitedQuoteId.takeIf { failure.message.awaitsMintConfirmation }
         is Step.Sending -> null
+        // A possibly sent on-chain payment is followed by its rail, not a melt quote.
+        is Step.Unconfirmed -> null
     }
 
 /**

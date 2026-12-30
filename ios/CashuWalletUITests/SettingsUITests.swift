@@ -693,6 +693,8 @@ final class SettingsUITests: UITestBase {
     func testWebSocketsToggleStaysEnabledWhenPollingDisabled() throws {
         navigateToSettings()
 
+        // Savings can push Privacy below the fold.
+        scrollToSettingsRow("Privacy")
         let privacyRow = app.buttons["Privacy"].firstMatch
         tapWhenReady(privacyRow, timeout: 10)
 

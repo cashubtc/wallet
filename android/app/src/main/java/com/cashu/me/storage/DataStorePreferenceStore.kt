@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.descriptors.elementNames
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -119,7 +120,9 @@ internal class DataStorePreferenceStore(
         if (changes.isEmpty()) return
         edit { preferences ->
             changes.forEach { (key, value) ->
-                if (value.jsonPrimitive.isString) preferences[stringPreferencesKey(key)] = value.jsonPrimitive.content
+                // An optional setting set back to nothing is not stored.
+                if (value is JsonNull) preferences.removeKey(key)
+                else if (value.jsonPrimitive.isString) preferences[stringPreferencesKey(key)] = value.jsonPrimitive.content
                 else preferences[booleanPreferencesKey(key)] = value.jsonPrimitive.boolean
             }
         }

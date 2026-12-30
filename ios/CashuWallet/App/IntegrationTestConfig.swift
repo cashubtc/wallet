@@ -70,6 +70,35 @@ struct IntegrationTestConfig: Sendable {
         environment["UITEST_SEED_MINT_URL"] ?? environment["NUTSHELL_MINT_URL"]
     }
 
+    /// The seeded placeholder mint also advertises on-chain minting and
+    /// melting, so a Bitcoin address can go either way (Private switch).
+    var shouldSeedOnchainMint: Bool {
+        environment["UITEST_SEED_MINT_ONCHAIN"] == "1"
+    }
+
+    /// The on-chain rail runs on an in-memory wallet holding this many
+    /// confirmed sats, with no BDK and no chain server. Pair it with
+    /// `-onchainDebugForceNetwork signet` to make the rail available without
+    /// an on-chain mint.
+    var fakeOnchainBalanceSat: UInt64? {
+        guard isEnabled, let raw = environment["UITEST_FAKE_ONCHAIN_SAT"] else { return nil }
+        return UInt64(raw)
+    }
+
+    /// The mint hands out this on-chain deposit address without being asked,
+    /// so Receive can show the mint's address next to the wallet's own
+    /// (Private switch) with no live mint.
+    var fakeMintDepositAddress: String? {
+        guard isEnabled else { return nil }
+        return environment["UITEST_FAKE_MINT_DEPOSIT_ADDRESS"]
+    }
+
+    /// Savings starts off in UI tests, so they never reach a real chain
+    /// server; a test opts in with `UITEST_SAVINGS_DEFAULT_ON=1`.
+    var savingsOnByDefault: Bool {
+        environment["UITEST_SAVINGS_DEFAULT_ON"] == "1"
+    }
+
     /// Inactive mints added after the seeded one.
     var seedExtraMintURLs: [String] {
         environment["UITEST_SEED_EXTRA_MINT_URLS"]?

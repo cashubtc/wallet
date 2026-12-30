@@ -65,6 +65,8 @@ internal class PersistentStoreScanner(sources: Map<String, String>) {
         }
         val at = constructor.range.last + 1
         return arguments(source.text, at, declaration = true).flatMap { property ->
+            // Not stored: its class reads and writes it some other way, which the scan sees there.
+            if (TRANSIENT.containsMatchIn(property)) return@flatMap emptyList()
             val key = SERIAL_NAME.find(property)?.groupValues?.get(1)
             if (key == null) problem(source, at, "stores `$property` without a key")
             key?.let { names(it, source, at) }.orEmpty()
@@ -246,6 +248,7 @@ internal class PersistentStoreScanner(sources: Map<String, String>) {
         val PREFERENCE_WRITE = Regex("""\bput(?:String|Boolean|Int|Long|Float|StringSet)\(""")
         val SERIALIZER = Regex("""([A-Z]\w*)\.serializer\(\)""")
         val SERIAL_NAME = Regex("""@SerialName\(([^()]+)\)""")
+        val TRANSIENT = Regex("""@Transient\b""")
         val PREFERENCE_EDIT = Regex("""\.edit\b\s*[({]""")
         val PREFERENCE_TYPE = Regex("""\b(?:SharedPreferences|DataStorePreferenceStore)\b""")
         val UNKNOWN_API = Regex(

@@ -78,6 +78,15 @@ class WalletManager(
 
     internal var cashuRequestListener: CashuRequestListener? = null
 
+    /**
+     * Wired by AppContainer: closes the on-chain rail's wallet before this
+     * wallet's seed or files change (delete, restore, new wallet), so its
+     * database moves or goes with the rest of the wallet, and lets it open
+     * again when a replacement is rolled back.
+     */
+    internal var walletBoundaryHandler: (suspend () -> Unit)? = null
+    internal var walletBoundaryResumeHandler: (suspend () -> Unit)? = null
+
     private val exceptionHandler = CoroutineExceptionHandler { _, error ->
         AppLogger.wallet.error("Unhandled wallet coroutine error", error)
     }
@@ -92,7 +101,11 @@ class WalletManager(
         walletStore = walletStore,
         cashuRequestStore = cashuRequestStore,
         gateway = gateway,
-        transactionLoader = WalletTransactionLoader(walletStore, gateway),
+        transactionLoader = WalletTransactionLoader(
+            walletStore = walletStore,
+            gateway = gateway,
+            probeQuoteIds = { settingsManager.state.value.onchainProbeQuoteIds },
+        ),
     )
     private val mintRegistry = MintRegistry(
         lane = lane,
@@ -145,6 +158,9 @@ class WalletManager(
         noteTransferIssued = { quoteId -> mintTransfers.noteIssued(quoteId) },
         failEndedTransfers = { mintTransfers.failEndedTransfers() },
         backUpMints = ::backUpMints,
+        probeQuoteIds = { settingsManager.state.value.onchainProbeQuoteIds },
+        markProbeQuote = settingsManager::markOnchainProbeQuote,
+        releaseProbeQuote = settingsManager::releaseOnchainProbeQuote,
     )
     private val lightningAddressClaims = LightningAddressClaims(
         lane = lane,
@@ -273,11 +289,30 @@ class WalletManager(
     override suspend fun createMintQuote(amount: Long?, method: PaymentMethodKind, unit: String, description: String?, targetMintUrl: String?): MintQuoteInfo =
         mintQuotes.createMintQuote(amount, method, unit, description, targetMintUrl)
 
+    /**
+     * A new on-chain deposit quote at [mintUrl] for a move from Savings to
+     * Spending. [onCreated] runs before anything can list the quote, so the
+     * move claims it first.
+     */
+    suspend fun createOnchainDepositQuote(mintUrl: String, onCreated: (MintQuoteInfo) -> Unit): MintQuoteInfo =
+        mintQuotes.createMintQuote(
+            amount = null,
+            method = PaymentMethodKind.Onchain,
+            unit = "sat",
+            description = null,
+            targetMintUrl = mintUrl,
+            onCreated = onCreated,
+        )
+
     override suspend fun existingAmountlessBolt12Offer(unit: String, description: String?, targetMintUrl: String?): MintQuoteInfo? =
         mintQuotes.existingAmountlessBolt12Offer(unit, description, targetMintUrl)
 
     override suspend fun existingOnchainMintQuote(targetMintUrl: String?): MintQuoteInfo? =
         mintQuotes.existingOnchainMintQuote(targetMintUrl)
+
+    /** A deposit address at [mintUrl] to read its network from (§1 "Network"); see [MintQuoteCoordinator]. */
+    suspend fun onchainDepositAddressForNetwork(mintUrl: String): String =
+        mintQuotes.onchainDepositAddressForNetwork(mintUrl)
 
     suspend fun recoverDeposit(request: DepositRecoveryRequest): DepositRecoveryResult = mintQuotes.recoverDeposit(request)
 
@@ -316,6 +351,25 @@ class WalletManager(
         melts.createMeltQuote(request, amountSats, preferredMintURL)
 
     override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltPaymentResult = melts.meltTokens(quoteId, mintUrl)
+
+    /** An on-chain melt quote at the mint's fee option for [feeTier] (§8); null is the mint's first. */
+    suspend fun createOnchainMeltQuote(
+        request: String,
+        amountSats: Long?,
+        preferredMintURL: String?,
+        feeTier: com.cashu.me.rails.FeeTier?,
+    ): MeltQuoteInfo = melts.createOnchainMeltQuote(request, amountSats, preferredMintURL, feeTier)
+
+    /** See [MeltCoordinator.reviewMeltPreparation]. */
+    override suspend fun reviewMeltPreparation(quoteId: String, mintUrl: String?): com.cashu.me.model.MeltPreparationFees =
+        melts.reviewMeltPreparation(quoteId, mintUrl)
+
+    /** Melts [quoteId], paying only the [reviewedFees] the user saw; see [MeltCoordinator.meltTokens]. */
+    suspend fun meltTokens(
+        quoteId: String,
+        mintUrl: String?,
+        reviewedFees: com.cashu.me.model.MeltPreparationFees?,
+    ): MeltPaymentResult = melts.meltTokens(quoteId, mintUrl, reviewedFees)
 
     override suspend fun syncPendingMeltQuotes() = melts.syncPendingMeltQuotes()
 
@@ -447,6 +501,8 @@ class WalletManager(
         npcService = npcService,
         nostrMintBackupService = nostrMintBackupService,
         cashuRequestListener = cashuRequestListener,
+        pauseOnchainRail = { walletBoundaryHandler?.invoke() },
+        unpauseOnchainRail = { walletBoundaryResumeHandler?.invoke() },
     )
 
     private suspend fun stopWalletJobs() {

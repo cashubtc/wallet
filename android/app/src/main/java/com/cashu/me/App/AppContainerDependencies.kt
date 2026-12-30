@@ -11,6 +11,8 @@ import com.cashu.me.format.PriceService
 import com.cashu.me.security.AppLockManager
 import com.cashu.me.settings.SettingsManager
 import com.cashu.me.nostr.NPCService
+import com.cashu.me.rails.onchain.BdkOnchainWalletServiceFactory
+import com.cashu.me.rails.onchain.OnchainWalletServiceFactory
 
 /**
  * Runtime switches for work that is unrelated to an explicitly requested UI
@@ -25,9 +27,31 @@ data class UiRuntimePolicy(
     val pollQuotesInForeground: Boolean = true,
     val allowCleartextLocalTestMints: Boolean = false,
     val useDeterministicCameraPermission: Boolean = false,
+    /** Lets the on-chain rail reach its chain server; off in deterministic UI tests. */
+    val syncOnchainRail: Boolean = true,
+    /**
+     * Lets the on-chain rail ask an on-chain mint for a deposit address to
+     * learn its network. Off for live-payment UI tests: the test mint's fake
+     * backend pays every on-chain quote, so a probe would fund the wallet.
+     */
+    val detectOnchainMintNetworks: Boolean = true,
+    /**
+     * What an untouched Savings switch means. On in the app; off in
+     * deterministic UI tests, so they never reach a real chain server. A test
+     * opts in by setting the switch or with its own policy.
+     */
+    val savingsOnByDefault: Boolean = true,
 ) {
     companion object {
-        val Production = UiRuntimePolicy()
+        val Production = production(debugBuild = com.cashu.me.BuildConfig.DEBUG)
+
+        /**
+         * The shipped policy. Debug builds also accept `http://` mints on a
+         * loopback host (localhost, 127.0.0.1, the emulator's 10.0.2.2), so a
+         * local test mint reached through `adb reverse` can be added, as iOS
+         * debug builds allow. Release builds stay HTTPS-only.
+         */
+        fun production(debugBuild: Boolean) = UiRuntimePolicy(allowCleartextLocalTestMints = debugBuild)
         val DeterministicTest = UiRuntimePolicy(
             initializeTelemetry = false,
             startExternalListeners = false,
@@ -36,6 +60,8 @@ data class UiRuntimePolicy(
             pollQuotesInForeground = false,
             allowCleartextLocalTestMints = true,
             useDeterministicCameraPermission = true,
+            syncOnchainRail = false,
+            savingsOnByDefault = false,
         )
     }
 }
@@ -58,4 +84,6 @@ data class AppContainerDependencies(
         AppLockManager(context, settings)
     },
     val npcService: (Context, SettingsManager) -> NPCService = { context, settings -> NPCService(context, settings) },
+    /** The on-chain rail's wallet; created like the CDK gateway. */
+    val onchainWalletServiceFactory: () -> OnchainWalletServiceFactory = { BdkOnchainWalletServiceFactory() },
 )

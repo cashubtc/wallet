@@ -88,6 +88,12 @@ final class WalletStore {
         set(observations, forKey: StorageKeys.onchainPaymentObservations)
     }
 
+    /// Quotes made only to read an on-chain mint's network
+    /// (`OnchainRailSettings.Keys.networkProbeQuotes`, same storage).
+    func loadOnchainNetworkProbeQuoteIDs() -> Set<String> {
+        Set(value(forKey: OnchainRailSettings.Keys.networkProbeQuotes) ?? [String]())
+    }
+
     func loadMintQuoteTimestamps() -> [String: TimeInterval] {
         value(
             forKey: StorageKeys.mintQuoteTimestamps,
@@ -114,6 +120,16 @@ final class WalletStore {
 
     func saveMintTransfers(_ records: [MintTransferRecord]) {
         set(records, forKey: StorageKeys.mintTransfers)
+    }
+
+    /// Moves between Savings and Spending: each links a mint quote or melt
+    /// quote to its Savings transaction.
+    func loadSavingsMoves() -> [SavingsMoveRecord] {
+        value(forKey: StorageKeys.savingsMoves) ?? []
+    }
+
+    func saveSavingsMoves(_ records: [SavingsMoveRecord]) {
+        set(records, forKey: StorageKeys.savingsMoves)
     }
 
     /// Last successful online keyset refresh per mint. Startup uses this to

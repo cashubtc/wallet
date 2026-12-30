@@ -1,5 +1,6 @@
 package com.cashu.me.cdk
 
+import com.cashu.me.rails.onchain.OnchainNetwork
 import com.cashu.me.model.MeltQuoteInfo
 import com.cashu.me.model.MeltQuoteState
 import com.cashu.me.model.MintContact
@@ -100,6 +101,7 @@ internal fun CdkMintInfo.toDomain(mintUrl: String): MintInfo {
         supportsBolt12MintDescription = nuts.reportsBolt12MintDescription(),
         supportsAmountlessBolt11Melt = nuts.reportsAmountlessBolt11Melt(),
         bolt11Sat = nuts.reportedBolt11SatCapability(),
+        onchainSat = nuts.reportedOnchainSatLimits(),
         contacts = contact.orEmpty().map { MintContact(method = it.method, info = it.info) },
         tosUrl = tosUrl,
         software = version?.let { MintSoftware(name = it.name, version = it.version) },
@@ -196,16 +198,14 @@ internal fun org.cashudevkit.KeySet.toKeySetInfo(): org.cashudevkit.KeySetInfo =
         inputFeePpk = inputFeePpk,
     )
 
-internal fun bitcoinNetworkFor(mintUrl: String): CdkBitcoinNetwork {
-    val host = runCatching { java.net.URI.create(mintUrl).host.orEmpty().lowercase() }
-        .getOrDefault("")
-    return when {
-        host == "onchain.cashudevkit.org" || "signet" in host || "mutinynet" in host -> CdkBitcoinNetwork.SIGNET
-        "regtest" in host -> CdkBitcoinNetwork.REGTEST
-        "testnet" in host -> CdkBitcoinNetwork.TESTNET
-        else -> CdkBitcoinNetwork.BITCOIN
+/** The [detected] network of [mintUrl] (read from its deposit address); its hostname only until detection has run. */
+internal fun bitcoinNetworkFor(mintUrl: String, detected: OnchainNetwork?): CdkBitcoinNetwork =
+    when (OnchainNetwork.forMintCalls(detected, mintUrl)) {
+        OnchainNetwork.Bitcoin -> CdkBitcoinNetwork.BITCOIN
+        OnchainNetwork.Signet -> CdkBitcoinNetwork.SIGNET
+        OnchainNetwork.Testnet -> CdkBitcoinNetwork.TESTNET
+        OnchainNetwork.Regtest -> CdkBitcoinNetwork.REGTEST
     }
-}
 
 internal fun Long.toCdkAmount(): CdkAmount = CdkAmount(toULong())
 

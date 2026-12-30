@@ -10,6 +10,8 @@ import com.cashu.me.format.HomeBalanceStep
 import com.cashu.me.mints.MintDiscoverySettings
 import com.cashu.me.model.P2PKKeyInfo
 import com.cashu.me.nostr.NostrSignerType
+import com.cashu.me.rails.PaymentPrivacy
+import com.cashu.me.rails.onchain.OnchainRailActivation
 import com.cashu.me.storage.PreferenceSnapshot
 
 /** Why [SettingsManager.addRelay] accepted or rejected a relay URL. */
@@ -75,6 +77,10 @@ class SettingsManager(
         )
     }
 
+    init {
+        settingsStore.migrateLegacyPrivacyPreference()
+    }
+
     private val mutableState = MutableStateFlow(settingsStore.settings)
     val state: StateFlow<SettingsState> = mutableState.asStateFlow()
 
@@ -124,6 +130,76 @@ class SettingsManager(
         if (normalized !in supportedFiatCurrencies) return
         settingsStore.priceCurrencyCode = normalized
         update { copy(bitcoinPriceCurrency = normalized) }
+    }
+
+    /**
+     * What Send starts with next time. Saved from Settings, and when a
+     * payment is submitted with the switch flipped (§1): flipping alone
+     * changes only that payment.
+     */
+    fun setSendPrivacyPreference(value: PaymentPrivacy) {
+        if (state.value.sendPrivacyPreference == value) return
+        update { copy(sendPrivacyPreference = value) }
+    }
+
+    /**
+     * What Receive starts with next time. Saved from Settings, and when the
+     * shown request is copied or shared or a payment to it arrives (§1).
+     */
+    fun setReceivePrivacyPreference(value: PaymentPrivacy) {
+        if (state.value.receivePrivacyPreference == value) return
+        update { copy(receivePrivacyPreference = value) }
+    }
+
+    /** Marks [quoteId] as a network-detection probe: hidden from History and polling (§1). */
+    fun markOnchainProbeQuote(quoteId: String) {
+        if (quoteId in state.value.onchainProbeQuoteIds) return
+        update { copy(onchainProbeQuoteIds = onchainProbeQuoteIds + quoteId) }
+    }
+
+    /** Receive showed the probe's address: from now on it is an ordinary deposit address. */
+    fun releaseOnchainProbeQuote(quoteId: String) {
+        if (quoteId !in state.value.onchainProbeQuoteIds) return
+        update { copy(onchainProbeQuoteIds = onchainProbeQuoteIds - quoteId) }
+    }
+
+    /** Caches the network read from [mintUrl]'s deposit address (§1 "Network"). */
+    fun setOnchainMintNetwork(mintUrl: String, networkRaw: String) {
+        val key = OnchainRailActivation.mintKey(mintUrl)
+        if (state.value.onchainMintNetworks[key] == networkRaw) return
+        update { copy(onchainMintNetworks = onchainMintNetworks + (key to networkRaw)) }
+    }
+
+    /** [encoded] null returns the network to its default server. */
+    fun setOnchainServer(networkRaw: String, encoded: String?) = publishing {
+        settingsStore.setOnchainServer(networkRaw, encoded)
+    }
+
+    fun setOnchainSavingsEnabled(enabled: Boolean?) = update { copy(onchainSavingsEnabled = enabled) }
+
+    fun setOnchainNetworkOverride(networkRaw: String?) = update { copy(onchainNetworkOverride = networkRaw) }
+
+    /** Remembers that this wallet holds on-chain funds or history on [networkRaw]. */
+    fun retainOnchainNetwork(networkRaw: String) {
+        if (networkRaw in state.value.onchainRetainedNetworks) return
+        update { copy(onchainRetainedNetworks = onchainRetainedNetworks + networkRaw) }
+    }
+
+    /** Records whether this wallet holds on-chain funds on [networkRaw] now. */
+    fun setOnchainNetworkFunded(networkRaw: String, funded: Boolean) {
+        if ((networkRaw in state.value.onchainFundedNetworks) == funded) return
+        update {
+            copy(onchainFundedNetworks = if (funded) onchainFundedNetworks + networkRaw else onchainFundedNetworks - networkRaw)
+        }
+    }
+
+    /** Records or clears an unresolved on-chain broadcast ("network:txid"). */
+    fun setOnchainPendingBroadcast(networkRaw: String, txid: String, pending: Boolean) {
+        val entry = "$networkRaw:$txid"
+        if ((entry in state.value.onchainPendingBroadcasts) == pending) return
+        update {
+            copy(onchainPendingBroadcasts = if (pending) onchainPendingBroadcasts + entry else onchainPendingBroadcasts - entry)
+        }
     }
 
     fun setAmountDisplayPrimary(value: String) =

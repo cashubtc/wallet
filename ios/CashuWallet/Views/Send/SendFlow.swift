@@ -85,6 +85,21 @@ struct SendFailure: Equatable {
         recovery = error as? PendingSendRecovery
     }
 
+    /// A rail's failure, in the review's and status screen's terms.
+    init(_ failure: RailPaymentFailure) {
+        var message = WalletMessage(text: failure.message, severity: failure.severity)
+        if failure.isTerminal { message = message.terminal() }
+        if failure.awaitsConfirmation { message = message.awaitingMintConfirmation() }
+        if failure.error.walletMessage.fundsReturned { message = message.returnedFunds() }
+        self.message = message
+        showsMintAction = failure.isInsufficientBalance
+        needsFreshQuote = failure.requiresFreshQuote
+        recovery = failure.error as? PendingSendRecovery
+        if failure.awaitsConfirmation {
+            awaitedQuoteID = (failure.error as? MeltPaymentRecoveryError)?.unresolvedQuote?.id
+        }
+    }
+
     /// Nothing is lost: the top-up is paid and its mint is still issuing the ecash.
     static let mintSettling = SendFailure(message: .caution(MintSettling.message))
 }
@@ -204,12 +219,13 @@ final class SendFlow {
 
     /// The screen appeared.
     func start() {
+        prefillBIP21Amount()
         // Confirm-first open (destination carries its amount): the quote/fee
         // preflight that Continue would have run.
         if !canChangeAmount, !didStartReview {
             didStartReview = true
             switch locked {
-            case .melt: loadQuote()
+            case .melt: routesMelts ? startRoutePlan() : loadQuote()
             case .cashuRequest: loadFee()
             case nil: break
             }
@@ -231,6 +247,7 @@ final class SendFlow {
         feeTask?.cancel()
         maxTask?.cancel()
         cancelQuote()
+        routing?.cancel()
     }
 
     func destinationChanged() {
@@ -318,9 +335,8 @@ final class SendFlow {
         case .lightningAddress(let address):
             route(.melt(request: address, mode: .lightning, decoded: result))
         case .onchain:
-            route(.melt(
-                request: PaymentRequestParser.normalizeBitcoinRequest(raw), mode: .onchain, decoded: result
-            ))
+            // Keeps a BIP21 amount for the keypad.
+            route(.bitcoin(raw))
         case .cashuPaymentRequest(let summary):
             // Prefer ecash when a held mint can pay; otherwise fall back to a
             // bundled bolt11 (BIP-321) rather than dead-ending on an unheld mint.
@@ -351,6 +367,10 @@ final class SendFlow {
         locked = destination
         activeRouteExplanation = explanation
         selectedMint = nil
+        routing?.reset()
+        paymentPreference = nil
+        sendMaxRailID = nil
+        committedQuote = nil
         HapticFeedback.selection()
         guard step == .input else { return }
         // The routed sheet holds a fresh flow: hand it the explanation too.
@@ -362,6 +382,8 @@ final class SendFlow {
         guard step == .amount || step == .confirm else { return }
         cancelQuote()
         cachedMaxMeltQuote = nil
+        routing?.reset()
+        sendMaxRailID = nil
         HapticFeedback.selection()
         editDestination()
     }
@@ -397,7 +419,13 @@ final class SendFlow {
         reviewFailure = nil
         guard case .melt = locked else { return }
         cachedMaxMeltQuote = nil
-        if step == .confirm { loadQuote() }
+        guard step == .confirm else { return }
+        if routesMelts {
+            // The mint's own review chose another mint: price it there.
+            updateRouteOptions { $0.mintURL = mint.url }
+        } else {
+            loadQuote()
+        }
     }
 
     /// `mint` changed, by a pick, the typed amount or a balance.
@@ -476,7 +504,37 @@ final class SendFlow {
 
     /// The typed amount at the current price. Always sats: a mint's own unit
     /// can't pay an invoice, an address or a Cashu Request.
-    var amount: AmountEntry { typedAmount.reexpressed(display: display()) }
+    var amount: AmountEntry { typedAmount.reexpressed(display: entryDisplay) }
+
+    /// The display amounts are typed in. A BIP21 amount that fiat would round
+    /// keeps sats for this payment, so what is shown is what is sent.
+    private var entryDisplay: AmountDisplayContext {
+        let display = display()
+        guard keepsSatEntry else { return display }
+        return AmountDisplayContext(
+            preferredPrimary: .sats,
+            useBitcoinSymbol: display.useBitcoinSymbol,
+            btcPrice: display.btcPrice,
+            currencyCode: display.currencyCode
+        )
+    }
+
+    private(set) var keepsSatEntry = false
+    @ObservationIgnored private var didPrefillBIP21Amount = false
+
+    /// A BIP21 amount fills the keypad once; it stays editable.
+    private func prefillBIP21Amount() {
+        guard step == .amount, typedAmount.raw.isEmpty, !didPrefillBIP21Amount,
+              let sats = locked?.bip21AmountSat else { return }
+        didPrefillBIP21Amount = true
+        let typed = amount.filled(sats)
+        if typed.baseUnits != sats {
+            keepsSatEntry = true
+            typedAmount = amount.filled(sats)
+        } else {
+            typedAmount = typed
+        }
+    }
 
     var amountSats: UInt64 { amount.baseUnits }
 
@@ -485,7 +543,14 @@ final class SendFlow {
     /// are settled on confirm. A Cashu Request can top up the mint it pays
     /// from, so its keypad never blocks on balance.
     var amountExceedsBalance: Bool {
-        guard case .melt = locked, let mint else { return false }
+        guard case .melt = locked else { return false }
+        if routesMelts {
+            // Blocked only when no rail that can pay holds the amount (§7
+            // Amount step); fees are settled on review.
+            guard amountSats > 0, let amountRoute else { return false }
+            return !amountRoute.canContinue
+        }
+        guard let mint else { return false }
         return amount.exceeds(mint.balance)
     }
 
@@ -493,6 +558,8 @@ final class SendFlow {
         cancelMax()
         cachedMaxMeltQuote = nil
         maxNotice = nil
+        // A typed amount is no longer Max.
+        sendMaxRailID = nil
         typedAmount = entry
     }
 
@@ -521,6 +588,10 @@ final class SendFlow {
     /// Max asks the mint what fits instead of filling the gross balance (which
     /// the confirm step would then reject). Cashu requests pay ecash: gross.
     func useMax() {
+        if routesMelts, case .melt = locked {
+            useRoutedMax()
+            return
+        }
         guard let mint else { return }
         HapticFeedback.selection()
         maxTask?.cancel()
@@ -588,7 +659,9 @@ final class SendFlow {
             step = .confirm
             // A Cashu Request's fee is already live: the keypad priced it as it
             // was typed.
-            if case .melt = locked { loadQuote(reusingMax: true) }
+            if case .melt = locked {
+                if routesMelts { startRoutePlan() } else { loadQuote(reusingMax: true) }
+            }
         }
     }
 
@@ -607,6 +680,11 @@ final class SendFlow {
     /// The review waits for its quote on the layout the payment itself uses.
     var isQuotePending: Bool {
         guard step == .confirm, case .melt = locked else { return false }
+        if routesMelts {
+            // A Bitcoin address's review shows pending values at its final
+            // height instead of a waiting face.
+            return !isBitcoinDestination && routing?.plan == nil && reviewFailure == nil
+        }
         return meltQuote == nil && reviewFailure == nil
     }
 
@@ -727,6 +805,7 @@ final class SendFlow {
         // quote is cleared once the confirm face has faded out as it was.
         withAnimation(CashuMotion.reflow) {
             cancelQuote()
+            routing?.cancel()
             reviewFailure = nil
             maxNotice = nil
             step = .amount
@@ -739,6 +818,7 @@ final class SendFlow {
     func reviewLeft() {
         guard step == .amount else { return }
         meltQuote = nil
+        routing?.clearPlan()
     }
 
     // MARK: - Cashu Request
@@ -927,7 +1007,7 @@ final class SendFlow {
     @discardableResult
     func pay() -> Task<Void, Never>? {
         switch locked {
-        case .melt: payMelt()
+        case .melt: routesMelts ? payRoute() : payMelt()
         case .cashuRequest: payRequest()
         case nil: nil
         }
@@ -1090,6 +1170,17 @@ final class SendFlow {
     /// quote when the last one is spent.
     func retryPayment() {
         guard let failure else { return }
+        if committedQuote != nil {
+            // Back on review: the rail chosen at Pay is priced again when its
+            // quote is spent or stale; otherwise the quote stands.
+            committedQuote = nil
+            uncertainPayment = nil
+            withAnimation(CashuMotion.reflow) { returnToReview(after: failure) }
+            guard failure.needsFreshQuote, let router, let routing else { return }
+            reviewFailure = nil
+            routing.requote(router: router)
+            return
+        }
         withAnimation(CashuMotion.reflow) { returnToReview(after: failure) }
         guard failure.needsFreshQuote, case .melt = locked else { return }
         // CDK confirmed compensation, so the prior quote is no longer reused.
@@ -1120,6 +1211,7 @@ final class SendFlow {
         switch step {
         case .failed(let failure): failure.awaitedQuoteID
         case .sent(let result?) where result.settlement == .pending: meltQuote?.id
+        case .sent(nil) where settlementPending: routedAwaitedQuoteID
         case .input, .amount, .confirm, .sending, .sent: nil
         }
     }
@@ -1136,6 +1228,10 @@ final class SendFlow {
     /// same face as one that fails at once, with Try Again on a fresh quote,
     /// since CDK has returned the held funds; a success takes the success face.
     private func settle(_ outcome: MeltFinalOutcome, quoteID: String) {
+        if committedQuote != nil {
+            settleRouted(outcome, quoteID: quoteID)
+            return
+        }
         withAnimation(CashuMotion.reflow) {
             switch outcome {
             case .paid(let amount, let fee):
@@ -1148,6 +1244,294 @@ final class SendFlow {
                 ))
             case .failed:
                 step = .failed(SendFailure(MeltPaymentRecoveryError.compensated(operationID: quoteID)))
+            }
+        }
+    }
+
+    // MARK: - Routing (docs/product/onchain-wallet.md §7)
+
+    /// The payment rails, handed over by the screen. Melts go through their
+    /// router; without them (tests of the mint path) a melt asks the mint
+    /// directly.
+    @ObservationIgnored private var rails: PaymentRailRegistry?
+    /// The routed payment under review: its plan, quotes and the review's
+    /// choices. The screen observes it.
+    @ObservationIgnored private(set) var routing: RoutedPaymentSession?
+
+    func attach(rails: PaymentRailRegistry, routing: RoutedPaymentSession) {
+        self.rails = rails
+        self.routing = routing
+    }
+
+    var routesMelts: Bool { rails != nil && routing != nil }
+    private var router: PaymentRouter? { rails?.router }
+
+    /// The source this payment prefers after a pick in the source list; nil
+    /// starts at the remembered Send preference. Saved when it's submitted.
+    private(set) var paymentPreference: PaymentPrivacy?
+    /// The amount step's Max was filled from this rail.
+    private(set) var sendMaxRailID: PaymentRailID?
+    /// The quote a tapped Pay/Send committed to. Status, rows and Retry follow
+    /// it, whatever the source list or the plan do afterwards.
+    private(set) var committedQuote: RailQuote?
+    /// What the payment came to once it left.
+    private(set) var paymentReceipt: RailPaymentReceipt?
+    /// A payment whose outcome isn't known: it may be out. Its rail checks it
+    /// by reference; the screen never pays again.
+    private(set) var uncertainPayment: RailPendingPayment?
+    private(set) var isRecheckingPayment = false
+    /// The payment was accepted and is still processing after the sheet
+    /// returns (a NUT-05 async melt).
+    private(set) var settlementPending = false
+    /// The melt a routed payment the mint is settling waits on.
+    private(set) var routedAwaitedQuoteID: String?
+
+    /// A Bitcoin address or BIP21 URI: one review anatomy whichever rail pays
+    /// it (onchain-wallet.md §8).
+    var isBitcoinDestination: Bool {
+        paymentDestination?.kind == .bitcoinAddress
+    }
+
+    /// The locked melt destination as the router sees it.
+    var paymentDestination: PaymentDestination? {
+        guard case let .melt(request, mode, decoded) = locked else { return nil }
+        if mode == .onchain { return .bitcoinAddress(request) }
+        switch decoded {
+        case .bolt12: return .lightningOffer(request)
+        case .lightningAddress: return .lightningAddress(request)
+        default: return .lightningInvoice(request, isAmountless: decoded.isAmountlessBolt11)
+        }
+    }
+
+    /// The privacy this payment prefers: the picked one, else the remembered.
+    var currentPreference: PaymentPrivacy {
+        paymentPreference ?? SettingsManager.shared.sendPrivacyPreference
+    }
+
+    /// What every rail is asked to price.
+    var quoteRequest: RailQuoteRequest? {
+        guard routesMelts, let destination = paymentDestination else { return nil }
+        var options = routing?.options ?? RailQuoteOptions()
+        options.mintURL = meltMint?.url
+        return RailQuoteRequest(
+            destination: destination,
+            amountSat: amountSats,
+            sendMaxRailID: sendMaxRailID,
+            options: options
+        )
+    }
+
+    /// The amount step's rail and balance, from balances alone.
+    var amountRoute: AmountStepRoute? {
+        guard let router else { return nil }
+        return quoteRequest.map { router.amountStep($0, preference: currentPreference) }
+    }
+
+    /// What Savings can spend, for the note that points there.
+    var savingsAvailableSat: UInt64 {
+        guard let router else { return 0 }
+        return quoteRequest.map { router.spendableSat(privacy: .standard, $0) } ?? 0
+    }
+
+    /// Whether Savings can pay the locked destination.
+    var savingsCanPay: Bool {
+        guard let router, let destination = paymentDestination else { return false }
+        return router.canPay(destination, privacy: .standard)
+    }
+
+    /// Plans the payment: every rail that can pay is quoted and one is picked.
+    private func startRoutePlan() {
+        guard let router, let routing, let request = quoteRequest else { return }
+        reviewFailure = nil
+        routing.start(router: router, request: request, preference: currentPreference)
+    }
+
+    /// The plan's selected quote changed: the mint a landed melt quote came
+    /// from becomes the one the review pays from, as it always did.
+    func planChanged() {
+        guard let result = routing?.plan?.selected?.result else { return }
+        let payload = result.quote?.payload ?? result.shortfall?.detail?.payload
+        if case .ecashMelt(let quote)? = payload, let mint = heldMint(of: quote) {
+            selectedMint = mint
+        }
+    }
+
+    /// A source was picked in the list: this payment prefers it and is
+    /// planned again. The remembered preference changes only when it's paid.
+    func pickSource(_ option: PaymentSourceOption) {
+        cancelMax()
+        maxNotice = nil
+        reviewFailure = nil
+        paymentPreference = option.privacy
+        if let url = option.mintURL, let mint = meltMints.first(where: { $0.url == url }) {
+            selectedMint = mint
+        }
+        guard step == .confirm, let router, let routing else { return }
+        if routing.plan == nil {
+            // Picked before the first plan landed: plan with the new source.
+            startRoutePlan()
+        } else {
+            routing.choose(router: router, preference: option.privacy, mintURL: option.mintURL)
+        }
+    }
+
+    /// The selected rail's own review changed an option (fee speed, coins).
+    func updateRouteOptions(_ change: (inout RailQuoteOptions) -> Void) {
+        guard let router, let routing else { return }
+        reviewFailure = nil
+        routing.update(router: router, change)
+    }
+
+    /// Prices the selected rail again (Retry Quote, Try Again), or plans
+    /// again when nothing could be priced.
+    func retryRouteQuote() {
+        HapticFeedback.selection()
+        reviewFailure = nil
+        guard let router, let routing else { return }
+        if routing.plan?.selected == nil {
+            startRoutePlan()
+        } else {
+            routing.requote(router: router)
+        }
+    }
+
+    /// Max asks the rail the amount step shows what fits, fee included.
+    private func useRoutedMax() {
+        guard let router, let request = quoteRequest, let railID = amountRoute?.selectedRailID else { return }
+        HapticFeedback.selection()
+        maxTask?.cancel()
+        sendMaxRailID = nil
+        maxNotice = nil
+        isFindingMax = true
+        let entryBeforeMax = amount.raw
+        let sourceMint = mint?.id
+        maxTask = Task {
+            defer { if !Task.isCancelled { isFindingMax = false } }
+            let result = await router.maxSendable(on: railID, request)
+            // Typing or leaving the keypad meanwhile wins over a late result.
+            guard !Task.isCancelled, step == .amount, amount.raw == entryBeforeMax,
+                  mint?.id == sourceMint else { return }
+            switch result {
+            case .amount(let payable, let adjusted):
+                typedAmount = amount.filledMax(payable)
+                sendMaxRailID = railID
+                if adjusted {
+                    maxNotice = AmountNote(text: "Amount adjusted for the network fee.", severity: .info)
+                }
+            case .unaffordable(let message):
+                maxNotice = AmountNote(text: message, severity: .caution)
+            case .failed(let failure):
+                maxNotice = AmountNote(text: failure.message, severity: failure.severity)
+            case .unavailable:
+                break
+            }
+        }
+    }
+
+    /// Pays the reviewed quote through the router. The rail is fixed here;
+    /// with a choice of sources, the one paying becomes the remembered Send
+    /// preference.
+    private func payRoute() -> Task<Void, Never>? {
+        // One payment at a time: a fast second tap before redraw must not start
+        // a second payment over the first.
+        guard step == .confirm, !isWorking, let router, let routing, !routing.isPlanning,
+              let plan = routing.plan, let quote = plan.selectedQuote else { return nil }
+        HapticFeedback.impact(.medium)
+        if plan.showsSwitch {
+            SettingsManager.shared.sendPrivacyPreference = plan.preference
+        }
+        committedQuote = quote
+        paymentReceipt = nil
+        uncertainPayment = nil
+        settlementPending = false
+        routedAwaitedQuoteID = nil
+        isWorking = true
+        withAnimation(CashuMotion.reflow) {
+            reviewFailure = nil
+            step = .sending
+        }
+        return Task {
+            defer { isWorking = false }
+            let result: RailPaymentResult
+            do {
+                result = try await router.pay(quote)
+            } catch {
+                result = .failed(RailPaymentFailure(error: error, message: error.walletMessage.text))
+            }
+            apply(result)
+        }
+    }
+
+    private func apply(_ result: RailPaymentResult) {
+        switch result {
+        case .settled(let receipt):
+            paymentReceipt = receipt
+            uncertainPayment = nil
+            settlementPending = false
+            routedAwaitedQuoteID = nil
+            withAnimation(CashuMotion.reflow) { step = .sent(nil) }
+        case .pending(let pending):
+            switch pending.kind {
+            case .processing:
+                // Accepted; the mint pays out in the background. The status
+                // face follows the melt to its end.
+                paymentReceipt = pending.receipt
+                settlementPending = true
+                routedAwaitedQuoteID = pending.receipt?.meltQuoteID
+                withAnimation(CashuMotion.reflow) { step = .sent(nil) }
+            case .possiblySent:
+                // Not a failure: the payment may be out. Show that, and check
+                // it by its reference instead of offering to pay again.
+                uncertainPayment = pending
+                withAnimation(CashuMotion.reflow) {
+                    step = .failed(SendFailure(message: .caution(pending.message ?? "Payment failed")))
+                }
+                scheduleRecheck(pending)
+            }
+        case .failed(let failure):
+            uncertainPayment = nil
+            withAnimation(CashuMotion.reflow) { step = .failed(SendFailure(failure)) }
+        }
+    }
+
+    /// Asks the rail about a payment whose outcome wasn't known; never pays again.
+    func recheckPayment() {
+        guard let pending = uncertainPayment, !isRecheckingPayment, let router else { return }
+        isRecheckingPayment = true
+        Task {
+            defer { isRecheckingPayment = false }
+            let result = await router.recheck(pending)
+            guard uncertainPayment?.reference == pending.reference else { return }
+            if case .pending(let still) = result, still.kind == .possiblySent {
+                // Still can't tell: stay on the checking face.
+                return
+            }
+            apply(result)
+        }
+    }
+
+    private func scheduleRecheck(_ pending: RailPendingPayment) {
+        Task {
+            try? await pause(.seconds(3))
+            guard uncertainPayment?.reference == pending.reference, failure != nil else { return }
+            recheckPayment()
+        }
+    }
+
+    /// A routed melt the status screen waited on is now final.
+    private func settleRouted(_ outcome: MeltFinalOutcome, quoteID: String) {
+        withAnimation(CashuMotion.reflow) {
+            switch outcome {
+            case .paid(let amount, let fee):
+                settlementPending = false
+                paymentReceipt = paymentReceipt.map { $0.settled(amount: amount, fee: fee) }
+                step = .sent(nil)
+            case .failed:
+                settlementPending = false
+                paymentReceipt = nil
+                var failure = SendFailure(MeltPaymentRecoveryError.compensated(operationID: quoteID))
+                failure.needsFreshQuote = true
+                step = .failed(failure)
             }
         }
     }

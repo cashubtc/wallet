@@ -427,6 +427,8 @@ class CdkGatewayThreadingTest {
         PendingSendRecovery::class.java -> PendingSendRecovery(MINT, "sat")
         NPCQuote::class.java -> NPCQuote(QUOTE, 1, MINT, "PAID", false, null, null)
         ContactlessSendCallbacks::class.java -> ContactlessSendCallbacks(approve = {}, deliver = {})
+        com.cashu.me.rails.FeeTier::class.java -> com.cashu.me.rails.FeeTier.entries.first()
+        com.cashu.me.model.MeltPreparationFees::class.java -> com.cashu.me.model.MeltPreparationFees(input = 0, swap = 0)
         else -> error("Add a sample ${type.name} so its operations are checked.")
     }
 

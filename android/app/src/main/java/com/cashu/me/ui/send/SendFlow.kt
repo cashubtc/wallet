@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.cashu.me.cdk.MeltPaymentRecoveryException
 import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayPrimary
 import com.cashu.me.format.AmountEntry
 import com.cashu.me.mints.CashuPaymentRequestRoute
 import com.cashu.me.mints.compatibleMintsForCashuPaymentRequest
@@ -21,9 +22,32 @@ import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.quotes.AmountlessMeltBlock
 import com.cashu.me.quotes.CachedMaxMeltQuote
+import com.cashu.me.quotes.REVIEWED_MELT_MAX_ROUNDS
 import com.cashu.me.quotes.amountlessMeltBlock
 import com.cashu.me.quotes.largestPayableMeltAmount
+import com.cashu.me.quotes.meltPreparationProbe
 import com.cashu.me.quotes.meltUnavailableReason
+import com.cashu.me.rails.PaymentDestination
+import com.cashu.me.rails.PaymentPrivacy
+import com.cashu.me.rails.PaymentRail
+import com.cashu.me.rails.PaymentRailID
+import com.cashu.me.rails.PaymentRouter
+import com.cashu.me.rails.PendingKind
+import com.cashu.me.rails.PrivacySwitchState
+import com.cashu.me.rails.RailPaymentDetail
+import com.cashu.me.rails.RailPaymentResult
+import com.cashu.me.rails.RailQuoteOptions
+import com.cashu.me.rails.RailQuoteRequest
+import com.cashu.me.rails.RailQuoteResult
+import com.cashu.me.rails.RailSendResult
+import com.cashu.me.rails.RailStatus
+import com.cashu.me.rails.RoutePlan
+import com.cashu.me.rails.cashu.CashuMeltPayment
+import com.cashu.me.rails.cashu.CashuQuoteOptions
+import com.cashu.me.rails.onchain.OnchainWalletException
+import com.cashu.me.ui.rails.RouteSource
+import com.cashu.me.ui.rails.mintUrl
+import com.cashu.me.ui.rails.railPaymentDetails
 import com.cashu.me.requests.isAmountlessBolt11
 import com.cashu.me.wallet.CashuRequestAcquireResult
 import com.cashu.me.wallet.CashuRequestMintSettling
@@ -54,9 +78,11 @@ internal data class SendFailure(
     val awaitedQuoteId: String? = null,
     /** Ecash that left the wallet earlier has to be settled first. */
     val recovery: PendingSendRecovery? = null,
+    /** The rail says the quote can't be paid again (it ran out, or its fee changed). */
+    val requiresFreshQuote: Boolean = false,
 ) {
     /** The mint gave the funds back: the quote is spent and must never be paid again. */
-    val needsFreshQuote: Boolean get() = message.retryNeedsFreshQuote
+    val needsFreshQuote: Boolean get() = requiresFreshQuote || message.retryNeedsFreshQuote
 }
 
 private fun Throwable.toSendFailure(awaitedQuoteId: String? = null) = SendFailure(
@@ -110,6 +136,19 @@ internal class SendFlow(
     display: AmountDisplayContext,
     private val unsupportedUnitMessage: String,
     private val openReceiveToken: (String) -> Unit,
+    /**
+     * Routing (docs/product/onchain-wallet.md §7): the router quotes every
+     * rail that can pay a melt destination, picks one, and runs it; the review
+     * shows its plan and Pay pays the plan's selected quote. Null pays a melt
+     * from the selected mint directly, as before rails.
+     */
+    private val router: PaymentRouter? = null,
+    /** Each rail's balance and availability, for the amount step and the source list. */
+    private val railStatuses: () -> Map<PaymentRailID, RailStatus> = { emptyMap() },
+    /** Where a payment comes from until another source is picked: Send's remembered preference (§1). */
+    private val sendPreferenceSetting: () -> PaymentPrivacy = { PaymentPrivacy.Private },
+    /** Pay saves the source a payment ran with as Send's preference (§1). */
+    private val saveSendPreference: (PaymentPrivacy) -> Unit = {},
 ) {
     sealed interface Step {
         data object Input : Step
@@ -126,8 +165,25 @@ internal class SendFlow(
             val result: MeltPaymentResult?,
             /** The melt quote paid, so a pending settlement can be followed to its end. */
             val meltQuoteId: String? = null,
+            /** Set when the payment was broadcast from this wallet (Savings). */
+            val onchain: RailSendResult? = null,
         ) : Status
         data class Failed(override val details: SendPaymentDetails, val failure: SendFailure) : Status
+
+        /**
+         * The rail couldn't tell whether the payment went out (an unclear
+         * broadcast, [PendingKind.PossiblySent]). It may be on its way, so this
+         * is never a failure with "Try again" (which would build a second
+         * payment): the router rechecks it ([PaymentRouter.recheck]), which
+         * resends the same transaction.
+         */
+        data class Unconfirmed(
+            override val details: SendPaymentDetails,
+            val pending: RailPaymentResult.Pending,
+            val checking: Boolean,
+        ) : Status {
+            val explorerUrl: String? get() = pending.explorerUrl
+        }
     }
 
     /** The form on screen, or under the status screen: every payment starts from the review. */
@@ -210,10 +266,13 @@ internal class SendFlow(
         if (trimmed.isEmpty() || trimmed == suppressedValue) return
         inputHint = null
         when (val resolution = resolveSendDestination(trimmed, walletState().mints)) {
-            is SendDestinationResolution.Melt -> lock(
-                LockedRail.Melt(resolution.request, resolution.decoded, resolution.knownAmount),
-                resolution.requiresAmountEntry,
-            )
+            is SendDestinationResolution.Melt -> {
+                resolution.prefillAmountSats?.let(::prefill)
+                lock(
+                    LockedRail.Melt(resolution.request, resolution.decoded, resolution.knownAmount),
+                    resolution.requiresAmountEntry,
+                )
+            }
             is SendDestinationResolution.CashuRequest -> lock(
                 LockedRail.Creq(resolution.request, resolution.decoded, resolution.knownAmount, fromScan = fromScan),
                 resolution.requiresAmountEntry,
@@ -224,6 +283,24 @@ internal class SendFlow(
             }
         }
     }
+
+    /**
+     * A BIP21 amount fills the keypad; it stays editable. If fiat rounding
+     * would alter or zero out the requested sats, the keypad takes sats for
+     * this payment, so what is shown is what is paid.
+     */
+    private fun prefill(requested: Long) {
+        val filled = amount.filled(requested)
+        if (filled.isFiat && filled.baseUnits != requested) {
+            forceSatEntry = true
+            amount = AmountEntry(raw = requested.toString(), unit = "sat", display = amount.display.satsFirst())
+        } else {
+            forceSatEntry = false
+            amount = filled
+        }
+    }
+
+    private fun AmountDisplayContext.satsFirst() = copy(preferredPrimary = AmountDisplayPrimary.Sats)
 
     private fun lock(rail: LockedRail, requiresAmountEntry: Boolean) {
         locked = rail
@@ -328,18 +405,29 @@ internal class SendFlow(
         cancelMax()
         cachedMaxMeltQuote = null
         mintUrl?.let { selectedMintUrl = it }
+        // On a Bitcoin address's review only the mint is priced again, its
+        // rows pending in place (§8).
+        if (mintUrl != null && isBitcoinDestination && step == Step.Confirm && plan != null) {
+            requoteMint(mintUrl)
+        }
     }
 
     // MARK: - Amount
 
+    // A BIP21 amount fiat can't show exactly keeps the keypad in sats.
+    private var forceSatEntry = false
+    private var currentDisplay: AmountDisplayContext = display
+
     /** The display or the price changed: the amount being typed follows it. */
     fun displayChanged(display: AmountDisplayContext) {
-        amount = amount.reexpressed("sat", display)
+        currentDisplay = display
+        amount = amount.reexpressed("sat", if (forceSatEntry) display.satsFirst() else display)
     }
 
     fun type(raw: String) {
         cancelMax()
         cachedMaxMeltQuote = null
+        sendMaxRail = null
         amount = amount.withRaw(raw)
     }
 
@@ -373,6 +461,7 @@ internal class SendFlow(
      * would then reject. Cashu Requests pay ecash: gross (iOS parity).
      */
     fun useMax() {
+        amountRailSource?.let { return useRailMax(it) }
         val mint = mint?.takeIf { it.balance > 0 } ?: return
         cancelMax()
         cachedMaxMeltQuote = null
@@ -390,7 +479,18 @@ internal class SendFlow(
         isFindingMax = true
         maxJob = scope.launch {
             try {
-                val payable = largestPayableMeltAmount(mint.balance) { candidate ->
+                // An on-chain melt's review adds the input and swap fees of
+                // the proofs it spends, so its Max is sized with them too.
+                val reviewsPreparation = isBitcoinDestination
+                val payable = largestPayableMeltAmount(
+                    balance = mint.balance,
+                    rounds = if (reviewsPreparation) REVIEWED_MELT_MAX_ROUNDS else 4,
+                    review = if (reviewsPreparation) {
+                        { quote -> meltPreparationProbe { wallet.reviewMeltPreparation(quote.id, quote.mintUrl) } }
+                    } else {
+                        null
+                    },
+                ) { candidate ->
                     wallet.createMeltQuote(
                         request = rail.raw,
                         amountSats = candidate,
@@ -410,6 +510,54 @@ internal class SendFlow(
                 } else {
                     maxNotice = "This mint's balance can't cover the network fee for this payment." +
                         if (mintChoices.size > 1) " Choose another mint." else ""
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Throwable) {
+                if (isCurrent()) maxNotice = failure.userFacingWalletMessage
+            } finally {
+                if (generation == maxGeneration) isFindingMax = false
+            }
+        }
+    }
+
+    /**
+     * Savings drains its balance: asks the rail what arrives after the fee at
+     * the current speed, so the keypad shows the amount sent (iOS parity).
+     */
+    private fun useRailMax(rail: PaymentRail) {
+        val destination = meltDestination ?: return
+        val balance = railSourceBalance
+        if (balance <= 0L) return
+        cancelMax()
+        cachedMaxMeltQuote = null
+        sendMaxRail = null
+        val generation = maxGeneration
+        val entryBeforeMax = amount.raw
+        fun isCurrent() = generation == maxGeneration && step == Step.Amount && amount.raw == entryBeforeMax
+        isFindingMax = true
+        maxJob = scope.launch {
+            try {
+                val result = rail.quote(
+                    RailQuoteRequest(
+                        destination = destination,
+                        amountSat = balance,
+                        sendMax = true,
+                        options = railOptions[rail.id],
+                    ),
+                )
+                if (!isCurrent()) return@launch
+                when (result) {
+                    is RailQuoteResult.Quoted -> {
+                        amount = amount.filledMax(result.quote.amountSat)
+                        sendMaxRail = rail.id
+                        if (result.quote.amountSat < balance) maxFeedback = "Amount adjusted for the network fee."
+                    }
+                    is RailQuoteResult.Unaffordable -> maxNotice = OnchainWalletException.InsufficientFunds(
+                        neededSat = balance,
+                        availableSat = result.availableSat,
+                    ).message
+                    is RailQuoteResult.Failed -> maxNotice = result.message
                 }
             } catch (cancellation: CancellationException) {
                 throw cancellation
@@ -459,17 +607,34 @@ internal class SendFlow(
         val attempt: Int,
     )
 
-    /** What the melt quote on the review depends on: a change asks for a new one. */
-    val quoteKey: QuoteKey get() = QuoteKey(face, locked, confirmAmount, activeMintUrl, quoteAttempt)
+    /**
+     * What the melt quote on the review depends on: a change asks for a new one.
+     * A Bitcoin address's review prices only the mint again when another mint
+     * is chosen there (§8: rows pending in place), so its mint is no key.
+     */
+    val quoteKey: QuoteKey
+        get() = QuoteKey(
+            face,
+            locked,
+            confirmAmount,
+            activeMintUrl.takeUnless { isRouted && isBitcoinDestination && face == Face.Confirm },
+            quoteAttempt,
+        )
 
     /** The review waits for its quote on the layout the payment itself uses. */
     val isQuotePending: Boolean
-        get() = step == Step.Confirm && locked is LockedRail.Melt && meltQuote == null && quoteFailure == null
+        get() = step == Step.Confirm && locked is LockedRail.Melt && if (isRouted) {
+            // A Bitcoin address shows its review, rows pending, while the plan is priced.
+            plan == null && !isBitcoinDestination
+        } else {
+            meltQuote == null && quoteFailure == null
+        }
 
     /** Quotes the melt under review. Runs until [quoteKey] changes. */
     suspend fun loadQuote() {
         if (face != Face.Confirm) return
         val rail = melt ?: return
+        if (router != null) return loadPlan(router, rail)
         val reusableQuote = reusableMaxQuote()
         if (reusableQuote != null) {
             meltQuote = reusableQuote
@@ -503,7 +668,176 @@ internal class SendFlow(
         cachedMaxMeltQuote = null
         meltQuote = null
         quoteFailure = null
+        cancelRequote()
+        plan = null
         quoteAttempt += 1
+    }
+
+    // MARK: - Routing (docs/product/onchain-wallet.md §7)
+
+    /** Melts go through the router; Cashu Requests keep their own flow. */
+    val isRouted: Boolean get() = router != null && melt != null
+
+    /** Lightning invoices, offers and addresses, and Bitcoin addresses, as routing sees them. */
+    val meltDestination: PaymentDestination?
+        get() = melt?.let { PaymentDestination.from(it.raw, it.decoded) }
+
+    /** The rails that could pay it (§7 step 1). */
+    val candidateRails: List<PaymentRail>
+        get() {
+            val destination = meltDestination ?: return emptyList()
+            return router?.candidates(destination).orEmpty()
+        }
+
+    /** Where this payment comes from: starts at Send's preference; picking a source changes this payment only. */
+    var sendPreference by mutableStateOf(sendPreferenceSetting())
+        private set
+
+    /** The rail the amount step shows: the first candidate of the preferred source. */
+    val amountRail: PaymentRail?
+        get() = PaymentRouter.amountStepRail(candidateRails, sendPreference)
+
+    /** The amount step's source when it is not a mint: that rail's balance, whose Max drains it. */
+    val amountRailSource: PaymentRail?
+        get() = amountRail?.takeIf { it.id != PaymentRailID.Cashu }
+
+    val railSourceBalance: Long
+        get() = amountRailSource?.let { railStatuses()[it.id]?.spendableSat ?: it.balance.value.spendableSat } ?: 0L
+
+    /** A Bitcoin address keeps one review anatomy for both sources (§8). */
+    val isBitcoinDestination: Boolean get() = meltDestination is PaymentDestination.BitcoinAddress
+
+    /** The route row (§1) shows only while Savings can pay this address. */
+    val showsRouteRow: Boolean
+        get() = isBitcoinDestination && candidateRails.any { it.privacy == PaymentPrivacy.Standard }
+
+    /** Continue is blocked only when no candidate rail can afford the amount. */
+    val anotherRailCanPay: Boolean
+        get() = PaymentRouter.anyCandidateAffords(
+            candidates = candidateRails.filter { it.id != amountRail?.id },
+            amountSat = amount.baseUnits,
+        ) { candidate ->
+            if (candidate.id == PaymentRailID.Cashu) mint?.balance ?: 0L else railStatuses()[candidate.id]?.spendableSat ?: 0L
+        }
+
+    var plan by mutableStateOf<RoutePlan?>(null)
+        private set
+    /** A rail is priced again: fee and total wait for it, and Pay waits too. */
+    var requoting by mutableStateOf(false)
+        private set
+    private var requoteJob: Job? = null
+    private var requoteGeneration = 0
+    // Review's choices per rail (the on-chain fee and coins, the mint's speed).
+    private var railOptions by mutableStateOf<Map<PaymentRailID, RailQuoteOptions>>(emptyMap())
+    // "Max" on a rail that drains its balance; typing clears it.
+    private var sendMaxRail by mutableStateOf<PaymentRailID?>(null)
+
+    private fun cancelRequote() {
+        requoteGeneration += 1
+        requoteJob?.cancel()
+        requoteJob = null
+        requoting = false
+    }
+
+    /** Plans the payment (§7): every rail that can pay it is quoted, and the review shows the selected quote. */
+    private suspend fun loadPlan(router: PaymentRouter, rail: LockedRail.Melt) {
+        val destination = meltDestination ?: return
+        cancelRequote()
+        plan = null
+        val cashuOptions = CashuQuoteOptions(
+            selectedMintUrl = selectedMintUrl,
+            // A quote Max already fetched for this amount is reused as is.
+            reusableQuote = cachedMaxMeltQuote.takeIf { rail.knownAmount == null },
+            // Review's Speed for the mint carries over a retry.
+            feeTier = (railOptions[PaymentRailID.Cashu] as? CashuQuoteOptions)?.feeTier,
+        )
+        plan = router.plan(
+            destination = destination,
+            // Invoices and offers carry their own amount; addresses pass the entry.
+            amountSat = if (rail.knownAmount != null) null else confirmAmount,
+            preference = sendPreference,
+            options = railOptions + (PaymentRailID.Cashu to cashuOptions),
+            sendMaxRail = sendMaxRail,
+        )
+    }
+
+    /** The selected rail was only evaluated locally: fetch its real quote now. */
+    private fun resolveSelected() {
+        val router = router ?: return
+        val base = plan ?: return
+        cancelRequote()
+        val generation = requoteGeneration
+        requoting = true
+        requoteJob = scope.launch {
+            try {
+                val resolved = router.resolve(base)
+                if (generation == requoteGeneration) plan = router.replan(resolved, sendPreference)
+            } finally {
+                if (generation == requoteGeneration) requoting = false
+            }
+        }
+    }
+
+    /** A rail's Review choice changed (fee, coins): that rail is priced again. */
+    fun requote(railId: PaymentRailID, options: RailQuoteOptions) {
+        railOptions = railOptions + (railId to options)
+        val router = router ?: return
+        val base = plan ?: return
+        cancelRequote()
+        val generation = requoteGeneration
+        requoting = true
+        requoteJob = scope.launch {
+            try {
+                val updated = router.requote(base, railId, options)
+                // Keep the pinned rail selected unless the user picked another
+                // source while this requote was in flight.
+                if (generation == requoteGeneration) {
+                    val next = if (updated.preference == sendPreference) updated else router.replan(updated, sendPreference)
+                    plan = next
+                    if (next.needsQuote) resolveSelected()
+                }
+            } finally {
+                if (generation == requoteGeneration) requoting = false
+            }
+        }
+    }
+
+    /** The selected rail's Review choice changed. */
+    fun changeSelectedOptions(options: RailQuoteOptions) {
+        plan?.selected?.railId?.let { requote(it, options) }
+    }
+
+    private fun requoteMint(mintUrl: String) {
+        val previous = railOptions[PaymentRailID.Cashu] as? CashuQuoteOptions
+        requote(PaymentRailID.Cashu, CashuQuoteOptions(selectedMintUrl = mintUrl, feeTier = previous?.feeTier))
+    }
+
+    /**
+     * A source picked in the list (§1): this payment only, the same quotes
+     * decided again. A Spending mint other than the priced one is asked for
+     * its quote; a mint only evaluated locally is asked now (§7 step 2), its
+     * rows pending in place.
+     */
+    fun pickSource(source: RouteSource) {
+        val router = router ?: return
+        val current = plan ?: return
+        if (source.selected) return
+        val key = source.key
+        if (key.railId == PaymentRailID.Cashu) {
+            sendPreference = PaymentPrivacy.Private
+            plan = router.replan(current, sendPreference)
+            val mintUrl = key.mintUrl
+            val priced = current.candidates.firstOrNull { it.railId == PaymentRailID.Cashu }?.mintUrl
+            if (mintUrl != null && mintUrl != priced) {
+                selectedMintUrl = mintUrl
+                requoteMint(mintUrl)
+                return
+            }
+        } else {
+            sendPreference = current.candidates.firstOrNull { it.railId == key.railId }?.privacy ?: PaymentPrivacy.Standard
+            plan = router.replan(current, sendPreference)
+        }
+        if (plan?.needsQuote == true) resolveSelected()
     }
 
     /** The header's Back and Change Amount. */
@@ -513,6 +847,8 @@ internal class SendFlow(
                 step = Step.Amount
                 meltQuote = null
                 quoteFailure = null
+                cancelRequote()
+                plan = null
             } else {
                 suppressedValue = destination.trim()
                 reset()
@@ -525,7 +861,16 @@ internal class SendFlow(
         cancelMax()
         cachedMaxMeltQuote = null
         locked = null
+        if (forceSatEntry) {
+            forceSatEntry = false
+            amount = AmountEntry(unit = "sat", display = currentDisplay)
+        }
         amount = amount.withRaw("")
+        cancelRequote()
+        plan = null
+        railOptions = emptyMap()
+        sendMaxRail = null
+        sendPreference = sendPreferenceSetting()
         meltQuote = null
         quoteFailure = null
         topUp = null
@@ -650,6 +995,7 @@ internal class SendFlow(
         // still fading out under it and must not start a second payment.
         if (step is Step.Status) return
         val rail = locked ?: return
+        if (rail is LockedRail.Melt && router != null) return payPlan(router, rail)
         if (route is CashuPaymentRequestRoute.AcquireThenPay && route.targetMintUrl == null) {
             if (route.mintUrls.isNotEmpty()) isChoosingTargetMint = true
             return
@@ -743,6 +1089,81 @@ internal class SendFlow(
                     ),
                 )
             }
+        }
+    }
+
+    /**
+     * Pays the plan's selected quote through the router (§7), and saves the
+     * source it ran with as Send's preference (§1).
+     */
+    private fun payPlan(router: PaymentRouter, rail: LockedRail.Melt) {
+        val current = plan ?: return
+        val quote = current.selectedQuote ?: return
+        // Never submit a stale quote while a requote or source switch is in flight.
+        if (requoting) return
+        cancelRequote()
+        val details = railPaymentDetails(quote, confirmAmount, rail.decoded)
+        cachedMaxMeltQuote = null
+        if (current.privacySwitch != PrivacySwitchState.Hidden) saveSendPreference(current.preference)
+        step = Step.Sending(details)
+        scope.launch {
+            step = when (val result = router.pay(quote)) {
+                is RailPaymentResult.Settled -> sentStep(result.detail, details)
+                is RailPaymentResult.Pending -> when (result.kind) {
+                    // The mint accepted it and settles in the background.
+                    PendingKind.Processing -> sentStep(result.detail, details)
+                    PendingKind.PossiblySent -> {
+                        checkPending(Step.Unconfirmed(details = details, pending = result, checking = true), immediately = false)
+                        return@launch
+                    }
+                }
+                is RailPaymentResult.Failed -> Step.Failed(
+                    details.resolvingFailed(),
+                    result.error.toSendFailure(
+                        // A melt the mint hasn't confirmed is followed to its outcome.
+                        awaitedQuoteId = (result.error as? MeltPaymentRecoveryException)?.takeIf { it.unresolved }?.quoteId,
+                    ).copy(requiresFreshQuote = result.requiresFreshQuote),
+                )
+            }
+        }
+    }
+
+    /** A plan's payment settled, or is settling in the background: the sent face. */
+    private fun sentStep(detail: RailPaymentDetail?, details: SendPaymentDetails): Step.Sent = when (detail) {
+        is CashuMeltPayment -> Step.Sent(details.withMeltResult(detail.result), detail.result, meltQuoteId = detail.quoteId)
+        // What was actually broadcast, not the estimate.
+        is RailSendResult -> Step.Sent(onchainSendPaymentDetails(detail, details), result = null, onchain = detail)
+        else -> Step.Sent(details, null)
+    }
+
+    /**
+     * Rechecks a payment the rail couldn't confirm, a few times; the rail
+     * resends the same transaction when its server lacks it. Check Again
+     * asks [immediately].
+     */
+    fun checkPending(pending: Step.Unconfirmed, immediately: Boolean = true) {
+        val router = router ?: return
+        step = pending.copy(checking = true)
+        scope.launch {
+            val waits = if (immediately) listOf(0L, 5_000L, 15_000L) else listOf(3_000L, 10_000L, 30_000L)
+            for (wait in waits) {
+                delay(wait)
+                if ((step as? Step.Unconfirmed)?.pending != pending.pending) return@launch
+                when (val result = router.recheck(pending.pending)) {
+                    is RailPaymentResult.Settled -> {
+                        step = sentStep(result.detail, pending.details)
+                        return@launch
+                    }
+                    // Refused, and its coins are back: nothing was sent.
+                    is RailPaymentResult.Failed -> {
+                        step = Step.Failed(pending.details, SendFailure(result.error.walletMessage))
+                        return@launch
+                    }
+                    // Still unclear: keep checking; a sync settles it too.
+                    is RailPaymentResult.Pending -> Unit
+                }
+            }
+            if ((step as? Step.Unconfirmed)?.pending == pending.pending) step = pending.copy(checking = false)
         }
     }
 

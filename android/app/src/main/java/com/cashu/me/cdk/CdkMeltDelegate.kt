@@ -2,9 +2,13 @@ package com.cashu.me.cdk
 
 import com.cashu.me.model.MeltFeeAccounting
 import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltPreparationFees
 import com.cashu.me.model.MeltQuoteInfo
 import com.cashu.me.model.MeltSettlement
+import com.cashu.me.model.OnchainMeltFeeOption
 import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.rails.FeeTier
+import com.cashu.me.rails.cashu.MintOnchainFeeTiers
 import com.cashu.me.requests.PaymentRequestDecodeResult
 import com.cashu.me.requests.PaymentRequestDecoder
 import com.cashu.me.requests.PaymentRequestParser
@@ -47,7 +51,22 @@ internal suspend fun awaitLightningSettlementOrNull(
 
 /** Paying from ecash: melt quotes, payments, and settling the ones whose outcome is unclear. */
 internal class CdkMeltDelegate(private val session: CdkWalletSession) : MeltGateway {
-    override suspend fun createMeltQuote(request: String, amountSats: Long?, preferredMintURL: String?): MeltQuoteInfo = session.cdkCall {
+    override suspend fun createOnchainMeltQuote(
+        request: String,
+        amountSats: Long?,
+        preferredMintURL: String?,
+        feeTier: FeeTier?,
+    ): MeltQuoteInfo = createMeltQuote(request, amountSats, preferredMintURL, feeTier)
+
+    override suspend fun createMeltQuote(request: String, amountSats: Long?, preferredMintURL: String?): MeltQuoteInfo =
+        createMeltQuote(request, amountSats, preferredMintURL, onchainFeeTier = null)
+
+    private suspend fun createMeltQuote(
+        request: String,
+        amountSats: Long?,
+        preferredMintURL: String?,
+        onchainFeeTier: FeeTier?,
+    ): MeltQuoteInfo = session.cdkCall {
         val wallet = preferredMintURL?.let { walletFor(it) } ?: firstWallet()
         val decoded = PaymentRequestDecoder.decode(request)
         when (decoded) {
@@ -73,7 +92,7 @@ internal class CdkMeltDelegate(private val session: CdkWalletSession) : MeltGate
                         wallet.meltBip353Quote(
                             bip353Address = decoded.address,
                             amountMsat = amountMsat.toCdkAmount(),
-                            network = bitcoinNetworkFor(wallet.mintUrl().url),
+                            network = wallet.mintUrl().url.let { bitcoinNetworkFor(it, session.detectedMintNetwork(it)) },
                         )
                     },
                 )
@@ -86,9 +105,23 @@ internal class CdkMeltDelegate(private val session: CdkWalletSession) : MeltGate
                     amount = amount.toCdkAmount(),
                     maxFeeAmount = null,
                 )
-                val selected = options.firstOrNull()
+                // Pay only what was asked for: every option, and the quote the
+                // mint selects, must be for this address and amount.
+                requireMatchingOnchainQuotes(options, decoded.address, amount, { it.request }, { it.amount.value.toLong() })
+                // Every option the mint offered, for Review's Speed tiers (§8).
+                val offered = options.map {
+                    OnchainMeltFeeOption(
+                        estimatedBlocks = it.estimatedBlocks?.toInt() ?: Int.MAX_VALUE,
+                        feeReserve = it.feeReserve.value.toLong(),
+                    )
+                }
+                val index = MintOnchainFeeTiers.selectIndex(offered, onchainFeeTier)
                     ?: throw CdkGatewayUnavailable("Mint returned no on-chain fee options.")
-                return@cdkCall wallet.selectOnchainMeltQuote(selected).toDomain(fallbackMethod = PaymentMethodKind.Onchain)
+                val selected = wallet.selectOnchainMeltQuote(options[index])
+                requireMatchingOnchainQuotes(listOf(selected), decoded.address, amount, { it.request }, { it.amount.value.toLong() })
+                return@cdkCall selected
+                    .toDomain(fallbackMethod = PaymentMethodKind.Onchain)
+                    .copy(estimatedBlocks = offered[index].estimatedBlocks, onchainFeeOptions = offered)
             }
             else -> Unit
         }
@@ -117,20 +150,50 @@ internal class CdkMeltDelegate(private val session: CdkWalletSession) : MeltGate
         quote.toDomain(fallbackMethod = stored?.paymentMethod?.toDomain() ?: quote.paymentMethod.toDomain())
     }
 
-    override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltConfirmation = session.cdkCall {
+    override suspend fun reviewMeltPreparation(quoteId: String, mintUrl: String?): MeltPreparationFees = session.cdkCall {
+        val wallet = walletFor(mintUrl ?: database?.getMeltQuote(quoteId)?.mintUrl?.url ?: firstWallet().mintUrl().url)
+        previewMeltPreparation(
+            quoteId = quoteId,
+            prepare = { wallet.prepareMelt(quoteId) },
+            fees = { it.preparationFees() },
+            operationId = { it.operationId() },
+            release = { withContext(NonCancellable) { it.cancel() } },
+            reservationOwner = { checkNotNull(database).getMeltQuote(quoteId)?.usedByOperation },
+            recoverReservation = { recoverFailedPreparation(wallet, it) },
+        )
+    }
+
+    override suspend fun meltTokens(
+        quoteId: String,
+        mintUrl: String?,
+        reviewedFees: MeltPreparationFees?,
+    ): MeltConfirmation = session.cdkCall {
         val quote = database?.getMeltQuote(quoteId)
         val wallet = walletFor(mintUrl ?: quote?.mintUrl?.url ?: firstWallet().mintUrl().url)
         val prepared = try { wallet.prepareMelt(quoteId) } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            val stored = try { checkNotNull(database).getMeltQuote(quoteId) }
-                catch (_: Exception) { throw MeltPaymentRecoveryException(quoteId, null, unresolved = true) }
-            val operation = stored?.usedByOperation ?: throw failure
-            recoverFailedPreparation(wallet, operation)
+            val operation = recoverInterruptedMeltPreparation(
+                quoteId = quoteId,
+                reservationOwner = { checkNotNull(database).getMeltQuote(quoteId)?.usedByOperation },
+                recoverReservation = { recoverFailedPreparation(wallet, it) },
+            ) ?: throw failure
             return@cdkCall resolveMeltFailure(wallet, quoteId, operation)
         }
         val swapFee = prepared.swapFee().value.toLong()
         val preparationFee = prepared.totalFee().value.toLong()
+        // The proofs on hand can cost more than when the user reviewed the
+        // payment (new keyset fees, different proofs): ask again, spend nothing.
+        reviewedFees?.let { reviewedFeeChange(it, prepared.preparationFees()) }?.let { change ->
+            try {
+                withContext(NonCancellable) { prepared.cancel() }
+            } catch (_: Exception) {
+                // The reservation outlived a failed cancel, so the quote is not
+                // reusable until recovery has released it.
+                return@cdkCall resolveMeltFailure(wallet, quoteId, prepared.operationId(), swapFee, preparationFee)
+            }
+            throw change
+        }
         try {
             // `respond-async` lets the mint accept the payment and pay out in the
             // background (NUT-05) instead of holding the request open — the usual
@@ -267,10 +330,11 @@ internal class CdkMeltDelegate(private val session: CdkWalletSession) : MeltGate
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            val stored = try { checkNotNull(database).getMeltQuote(quoteId) }
-                catch (_: Exception) { throw MeltPaymentRecoveryException(quoteId, null, unresolved = true) }
-            val operation = stored?.usedByOperation ?: throw failure
-            recoverFailedPreparation(wallet, operation)
+            val operation = recoverInterruptedMeltPreparation(
+                quoteId = quoteId,
+                reservationOwner = { checkNotNull(database).getMeltQuote(quoteId)?.usedByOperation },
+                recoverReservation = { recoverFailedPreparation(wallet, it) },
+            ) ?: throw failure
             return@cdkCall resolveMeltFailure(wallet, quoteId, operation)
         }
         val inputFee = prepared.inputFeeWithoutSwap().value.toLong()
@@ -382,6 +446,11 @@ internal class CdkMeltDelegate(private val session: CdkWalletSession) : MeltGate
             false
         }
     }
+
+    private fun org.cashudevkit.PreparedMelt.preparationFees() = MeltPreparationFees(
+        input = inputFee().value.toLong(),
+        swap = swapFee().value.toLong(),
+    )
 
     private suspend fun CdkWalletLane.recoverFailedPreparation(wallet: CdkWallet, operation: String) {
         abandonedOwners = abandonedOwners + operation

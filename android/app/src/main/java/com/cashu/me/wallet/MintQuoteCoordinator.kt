@@ -10,6 +10,7 @@ import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.model.awaitingIssuanceMintQuoteIds
 import com.cashu.me.model.draftMintQuoteIds
 import com.cashu.me.model.ownedMintQuoteIds
+import com.cashu.me.model.moveMintQuoteIds
 import com.cashu.me.quotes.FocusedMintQuoteMonitor
 import com.cashu.me.quotes.OnchainPaymentObservation
 import com.cashu.me.quotes.WatchedMintQuote
@@ -50,6 +51,14 @@ internal class MintQuoteCoordinator(
     private val noteTransferIssued: (quoteId: String) -> Unit,
     private val failEndedTransfers: suspend () -> Unit,
     private val backUpMints: () -> Unit,
+    /**
+     * On-chain quotes created only to read a mint's network
+     * (docs/product/onchain-wallet.md §1 "Network"): hidden from History and
+     * polling until Receive shows their address.
+     */
+    private val probeQuoteIds: () -> Set<String> = { emptySet() },
+    private val markProbeQuote: (quoteId: String) -> Unit = {},
+    private val releaseProbeQuote: (quoteId: String) -> Unit = {},
 ) {
     private val focusedMintQuoteMonitor = FocusedMintQuoteMonitor()
     private val mintQuoteSyncService = WalletMintQuoteSyncService(gateway, walletStore, focusedMintQuoteMonitor::publish)
@@ -65,7 +74,19 @@ internal class MintQuoteCoordinator(
     // 0 = never synced. Written/read across the IO + Main poll jobs.
     private val lastMintQuoteSyncAtMs = AtomicLong(0L)
 
-    suspend fun createMintQuote(amount: Long?, method: PaymentMethodKind, unit: String = "sat", description: String? = null, targetMintUrl: String? = null): MintQuoteInfo {
+    /**
+     * [onCreated] runs as soon as the mint has the quote, before anything can
+     * list it, so a caller can claim it first (a move between Savings and
+     * Spending keeps its deposit quote out of History and Receive).
+     */
+    suspend fun createMintQuote(
+        amount: Long?,
+        method: PaymentMethodKind,
+        unit: String = "sat",
+        description: String? = null,
+        targetMintUrl: String? = null,
+        onCreated: (MintQuoteInfo) -> Unit = {},
+    ): MintQuoteInfo {
         val mintUrl = targetMintUrl ?: lane.current.activeMint?.url ?: throw IllegalStateException("No active mint.")
         val offerDescription = normalizedOfferDescription(description)
         return operations.loggingFailures {
@@ -73,6 +94,7 @@ internal class MintQuoteCoordinator(
                 amount, method, mintUrl, unit,
                 if (method == PaymentMethodKind.Bolt12) offerDescription else description,
             ).also {
+                onCreated(it)
                 mintQuoteSyncService.rememberMintQuoteTimestamp(it.id)
             }.let { quote ->
                 // CDK drops the description from the returned quote (write-only),
@@ -120,7 +142,36 @@ internal class MintQuoteCoordinator(
             quotes = gateway.listUnissuedMintQuotes(),
             mintUrl = mintUrl,
             nowEpochSeconds = System.currentTimeMillis() / 1000,
+            // A move's deposit quote is never shown as an address to pay.
+            excluding = walletStore.loadSavingsMoves().moveMintQuoteIds,
+        )?.also { quote ->
+            // Receive shows it now: a network probe becomes an ordinary
+            // deposit address, listed and polled from here on (§1).
+            val wasProbe = quote.id in probeQuoteIds()
+            releaseProbeQuote(quote.id)
+            if (wasProbe) ledger.loadTransactions(includeRemoteObservations = false)
+        }
+    }
+
+    /**
+     * The address of an unpaid on-chain mint quote at [mintUrl], for reading
+     * the mint's network (docs/product/onchain-wallet.md §1 "Network"). Reuses
+     * the address Receive would hand out; creates one only when there is none,
+     * which Receive then reuses. No loading state: this runs in the background.
+     */
+    suspend fun onchainDepositAddressForNetwork(mintUrl: String): String {
+        val existing = findReusableOnchainAddress(
+            quotes = gateway.listUnissuedMintQuotes(),
+            mintUrl = mintUrl,
+            nowEpochSeconds = System.currentTimeMillis() / 1000,
         )
+        val quote = existing ?: gateway.createMintQuote(null, PaymentMethodKind.Onchain, mintUrl, "sat", null).also {
+            // Created only to learn the network: a probe, invisible in
+            // History, pending payments and polling until Receive shows it.
+            markProbeQuote(it.id)
+            mintQuoteSyncService.rememberMintQuoteTimestamp(it.id)
+        }
+        return quote.request
     }
 
     /** The current seed is never replaced. Approval precedes import so normal
@@ -372,11 +423,23 @@ internal class MintQuoteCoordinator(
             // CDK drops a quote from its unissued list the moment it issues,
             // which saga recovery can do without passing through this sweep.
             // A committed transfer's quote stays listed until it is seen issued.
+            val probes = probeQuoteIds()
+            val unfundedProbeIds = databaseQuotes
+                .filter {
+                    it.id in probes &&
+                        it.amountPaid == 0L &&
+                        it.amountIssued == 0L &&
+                        it.state == MintQuoteState.Unpaid
+                }
+                .mapTo(HashSet()) { it.id }
             val quoteIds = (databaseQuotes.map { it.id } + intentQuoteIds + awaitingIssuanceQuoteIds)
                 .distinct()
                 // A transfer still under review has an invoice nothing will
                 // pay until the user confirms.
                 .minus(transfers.draftMintQuoteIds)
+                // An unfunded network-detection probe nobody was shown stays quiet (§1),
+                // but a funded one is always reconciled so money is never stranded.
+                .minus(unfundedProbeIds)
                 .sorted()
             val selectedQuoteIds = mintQuoteSyncService.selectQuoteIdsForSync(
                 quoteIds,
@@ -431,7 +494,8 @@ internal class MintQuoteCoordinator(
 
     /**
      * Receipt for ecash issued from a mint quote. A transfer's destination
-     * quote is the user's own money arriving, never a payment received.
+     * quote and a move's deposit quote are the user's own money arriving,
+     * never a payment received.
      */
     private fun publishMintQuoteReceipt(
         quoteId: String,
@@ -439,12 +503,13 @@ internal class MintQuoteCoordinator(
         unit: String,
         confirmationOwner: ReceiveConfirmationOwner,
     ) {
-        if (isMintTransferQuote(quoteId)) return
+        if (isOwnMoneyMintQuote(quoteId)) return
         receivedPayments.publishReceivedPayment(amount, unit, confirmationOwner)
     }
 
-    private fun isMintTransferQuote(quoteId: String): Boolean =
-        quoteId in walletStore.loadMintTransfers().ownedMintQuoteIds
+    private fun isOwnMoneyMintQuote(quoteId: String): Boolean =
+        quoteId in walletStore.loadMintTransfers().ownedMintQuoteIds ||
+            quoteId in walletStore.loadSavingsMoves().moveMintQuoteIds
 
     /** The invoice that tops up a mint for a Cashu Request. */
     suspend fun createTopUpQuote(amountSats: Long, targetMintUrl: String): MintQuoteInfo =

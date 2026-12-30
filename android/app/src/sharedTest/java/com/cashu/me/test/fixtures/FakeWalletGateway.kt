@@ -78,6 +78,8 @@ class FakeWalletGateway(
     var beforeReceive: suspend () -> Unit = {}
     var beforeMintTokens: suspend () -> Unit = {}
     var beforeDepositRecovery: suspend () -> Unit = {}
+    /** The deposit address every new on-chain mint quote names. */
+    var onchainDepositAddress: String = "bcrt1qdeterministicuitestaddress"
     var beforePayRequest: suspend () -> Unit = {}
     var beforeRemoveWallets: suspend () -> Unit = {}
     var beforeMintInfo: suspend () -> Unit = {}
@@ -256,7 +258,7 @@ class FakeWalletGateway(
         val quote = MintQuoteInfo(
             id = id,
             request = when (method) {
-                PaymentMethodKind.Onchain -> "bcrt1qdeterministicuitestaddress"
+                PaymentMethodKind.Onchain -> onchainDepositAddress
                 PaymentMethodKind.Bolt11 -> "lnbc${amount ?: 0}n1deterministicuitest"
                 PaymentMethodKind.Bolt12 -> "lno1deterministicuitest"
             },
@@ -358,7 +360,11 @@ class FakeWalletGateway(
 
     override suspend fun listMeltQuotes(): List<MeltQuoteInfo> = meltQuotes.values.toList()
 
-    override suspend fun meltTokens(quoteId: String, mintUrl: String?): MeltConfirmation {
+    override suspend fun meltTokens(
+        quoteId: String,
+        mintUrl: String?,
+        reviewedFees: com.cashu.me.model.MeltPreparationFees?,
+    ): MeltConfirmation {
         beforeMeltPayment()
         failIfRequested()
         val quote = checkNotNull(meltQuotes[quoteId]) { "Unknown fake melt quote $quoteId" }

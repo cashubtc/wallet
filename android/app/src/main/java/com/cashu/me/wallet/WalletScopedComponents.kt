@@ -42,9 +42,12 @@ internal fun walletScopedRegistry(
     npcService: NPCService,
     nostrMintBackupService: NostrMintBackupService,
     cashuRequestListener: CashuRequestListener?,
+    pauseOnchainRail: suspend () -> Unit = {},
+    unpauseOnchainRail: suspend () -> Unit = {},
 ) = WalletScopedRegistry(
     listOf(
         WalletRepositoryComponent(closeRepository),
+        OnchainRailComponent(pauseOnchainRail, unpauseOnchainRail),
         NwcComponent(nwcManager),
         WalletJobsComponent(stopWalletJobs),
         SeedComponent(secureStorage),
@@ -83,6 +86,11 @@ internal val deviceScopedStores: List<DeviceScopedStore> = listOf(
         setting(StorageKeys.settingsNostrRelays),
         setting(StorageKeys.priceEnabled),
         setting(StorageKeys.priceCurrencyCode),
+        setting(StorageKeys.settingsSendPrivacyPreference),
+        setting(StorageKeys.settingsReceivePrivacyPreference),
+        setting(StorageKeys.settingsOnchainSavingsEnabled),
+        setting(StorageKeys.settingsOnchainNetworkOverride),
+        PersistentStore.keyPrefix(SETTINGS_FILE, StorageKeys.settingsOnchainServerPrefix),
         PersistentStore.preferenceFile("contactless_spend_policy"),
     ),
     deviceScoped(
@@ -117,6 +125,20 @@ private fun setting(key: String) = PersistentStore.key(SETTINGS_FILE, key)
 
 private class WalletRepositoryComponent(private val close: suspend () -> Unit) : WalletScopedComponent {
     override suspend fun pause(boundary: WalletBoundary) = close()
+}
+
+/**
+ * The on-chain rail's wallet (docs/product/onchain-wallet.md §3). Its database
+ * is in the wallet's directory, so [WalletDatabaseComponent] deletes or moves
+ * it with the rest; its wallet-scoped settings are in [SettingsComponent].
+ * Closed before the repository, so its files are not in use when they go.
+ */
+private class OnchainRailComponent(
+    private val close: suspend () -> Unit,
+    private val reopen: suspend () -> Unit,
+) : WalletScopedComponent {
+    override suspend fun pause(boundary: WalletBoundary) = close()
+    override suspend fun unpause() = reopen()
 }
 
 private class NwcComponent(private val nwcManager: NwcManager) : WalletScopedComponent {

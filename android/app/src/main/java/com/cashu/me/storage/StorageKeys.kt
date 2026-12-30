@@ -15,6 +15,8 @@ object StorageKeys {
     const val walletMintQuoteTimestamps = "wallet.mintQuoteTimestamps"
     const val walletMintQuoteSchedules = "wallet.mintQuoteSchedules.v1"
     const val walletMintTransfers = "wallet.mintTransfers.v1"
+    /** Moves between Savings and Spending (`SavingsMoveRecord`), wallet-scoped. */
+    const val walletSavingsMoves = "wallet.savingsMoves.v1"
     const val walletProcessedNPCQuotes = "wallet.processedNPCQuotes"
     const val walletProcessedCashuRequests = "wallet.processedCashuRequests"
     const val walletProcessedNip17GiftWraps = "wallet.processedNip17GiftWraps"
@@ -54,6 +56,34 @@ object StorageKeys {
     const val settingsHideBalances = "settings.hideBalances"
     const val settingsSentryEnabled = "settings.sentryEnabled"
     const val settingsAppLockEnabled = "settings.appLockEnabled"
+
+    // On-chain rail (docs/product/onchain-wallet.md). The Private switch's
+    // remembered values are device preferences, like the display settings:
+    // one for Send and one for Receive ("private" | "standard").
+    const val settingsSendPrivacyPreference = "settings.sendPrivacyPreference"
+    const val settingsReceivePrivacyPreference = "settings.receivePrivacyPreference"
+    /** Before per-direction preferences: one Boolean for both; migrated into both, then removed. */
+    const val settingsPrivatePaymentsDefault = "settings.privatePaymentsDefault"
+    /** Per network: "esplora|url" or "electrum|url" (`OnchainChainServer.encoded`). */
+    const val settingsOnchainServerPrefix = "settings.onchain.server."
+    fun settingsOnchainServer(networkRaw: String) = "$settingsOnchainServerPrefix$networkRaw"
+    /** The Settings → Savings switch ("true" | "false"; absent = never touched, which means on). */
+    const val settingsOnchainSavingsEnabled = "settings.onchain.savingsEnabled"
+    /** Debug builds only: developer network override in Settings → Savings → Developer. */
+    const val settingsOnchainNetworkOverride = "settings.onchain.networkOverride"
+    /** Wallet-scoped: networks whose BDK wallet has held funds or history. */
+    const val settingsOnchainRetainedNetworks = "settings.onchain.retainedNetworks"
+    const val settingsOnchainFundedNetworks = "settings.onchain.fundedNetworks"
+    /** Wallet-scoped: each on-chain mint's network as read from its deposit address (mint key → network). */
+    const val settingsOnchainMintNetworks = "settings.onchain.mintNetworks"
+    /**
+     * Wallet-scoped: on-chain mint quotes created only to read a mint's
+     * network. Hidden from History, pending payments and deposit polling until
+     * Receive shows the address.
+     */
+    const val settingsOnchainProbeQuoteIds = "settings.onchain.probeQuoteIds"
+    /** Wallet-scoped: signed on-chain broadcasts whose outcome is still unknown ("network:txid"). */
+    const val settingsOnchainPendingBroadcasts = "settings.onchain.pendingBroadcasts"
 
     // Onboarding completion marker. Written `false` when a wallet is installed
     // during first-launch onboarding and `true` only once onboarding is fully
@@ -109,6 +139,7 @@ object StorageKeys {
         walletMintQuoteTimestamps,
         walletMintQuoteSchedules,
         walletMintTransfers,
+        walletSavingsMoves,
         walletProcessedNPCQuotes,
         walletProcessedCashuRequests,
         walletProcessedNip17GiftWraps,

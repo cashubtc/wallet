@@ -145,8 +145,11 @@ struct LoadingView: View {
     }
 }
 
+#if DEBUG
 #Preview {
     ContentView()
         .wallet(WalletManager())
+        .environmentObject(PaymentRailRegistry.preview())
         .environmentObject(NavigationManager())
 }
+#endif

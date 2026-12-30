@@ -186,11 +186,19 @@ internal fun AmountFace(
     onFlipEntryPrimary: (AmountDisplayPrimary) -> Unit,
     cashuRequestFeePresentation: CashuRequestFeePresentation?,
     onContinue: () -> Unit,
+    // The words for a shortfall against [mint]'s balance.
+    insufficientNote: String = "Insufficient balance",
+    // Another rail could pay this (the route row is on review), so a
+    // shortfall here is said but doesn't block Continue.
+    anotherRailCanPay: Boolean = false,
+    // A Bitcoin address: one "N available · Max" line for whichever rail
+    // pays (§8); review's From row names it.
+    balanceLineOnly: Boolean = false,
 ) {
     val mintBalance = mint?.balance ?: 0L
     val insufficient = amount.exceeds(mintBalance)
     // A Max that couldn't settle explains why; otherwise the balance check.
-    val noticeText = notice ?: "Insufficient balance".takeIf { insufficient } ?: maxFeedback
+    val noticeText = notice ?: insufficientNote.takeIf { insufficient } ?: maxFeedback
     // The mint selector states the available balance, so repeating it in the
     // note would add visual noise.
     val note = noticeText?.let {
@@ -233,7 +241,8 @@ internal fun AmountFace(
                     direction = MintSelectorDirection.Source,
                     mint = mint,
                     balanceText = balanceText,
-                    onPickMint = onPickMint,
+                    showsMint = !balanceLineOnly,
+                    onPickMint = onPickMint.takeUnless { balanceLineOnly },
                     // Gated on a spendable balance, the way Send Ecash already does
                     // it — an empty mint offered a Max that filled in zero.
                     onUseMax = onUseMax.takeIf { mintBalance > 0L },
@@ -248,7 +257,7 @@ internal fun AmountFace(
                 onButtonClick = onContinue,
                 modifier = Modifier.leavingRoomAbove(amountHeroHeight(AmountScale.Compact) + noteRoom),
                 decimals = amount.decimals,
-                buttonEnabled = !amount.isZero && !insufficient && !isFindingMax,
+                buttonEnabled = amountStepCanContinue(amount, mintBalance, anotherRailCanPay) && !isFindingMax,
                 // Arrives where Change Amount was tapped on the confirm face.
                 buttonModifier = Modifier.settlesBeforePresses(),
             )
@@ -319,3 +328,12 @@ internal fun ConfirmCautionFace(message: String, detail: String? = null) {
         }
     }
 }
+
+/**
+ * Whether the amount step may go on to review. A shortfall blocks it only
+ * when no other source could pay: starting from Savings with the route row
+ * on review, the user can still pay from Spending
+ * (docs/product/onchain-wallet.md §5; iOS parity).
+ */
+internal fun amountStepCanContinue(amount: AmountEntry, balance: Long, anotherRailCanPay: Boolean): Boolean =
+    !amount.isZero && (!amount.exceeds(balance) || anotherRailCanPay)

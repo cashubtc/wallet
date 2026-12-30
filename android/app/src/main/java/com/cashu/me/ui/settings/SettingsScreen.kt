@@ -53,6 +53,7 @@ import com.cashu.me.BuildConfig
 import com.cashu.me.format.PriceService
 import com.cashu.me.settings.SettingsManager
 import com.cashu.me.wallet.WalletManager
+import com.cashu.me.ui.bitcoin.collectOnchainRailState
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.NavRow
 import com.cashu.me.ui.components.SectionHeader
@@ -82,6 +83,7 @@ fun SettingsScreen(
     onOpenLicenses: () -> Unit,
     contentPadding: PaddingValues,
     onOpenContactless: () -> Unit = {},
+    onOpenBitcoin: () -> Unit = {},
     onOpenNearby: () -> Unit = {},
     // Nearby needs Bluetooth LE; a phone without it has nothing to set.
     showsNearby: Boolean = false,
@@ -99,6 +101,9 @@ fun SettingsScreen(
         }
     }
     var confirmDelete by remember { mutableStateOf(false) }
+    // Settings → Savings is always reachable so users can turn Savings on or off.
+    val onchainState by collectOnchainRailState()
+    val showsBitcoin = onchainState != null
     var currencyPickerOpen by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -181,6 +186,16 @@ fun SettingsScreen(
                     leadingIcon = Icons.Outlined.Bolt,
                     onClick = onOpenLightning,
                 )
+            }
+            if (showsBitcoin) {
+                item("bitcoin") {
+                    NavRow(
+                        title = com.cashu.me.ui.bitcoin.SavingsSettingsTitle,
+                        leadingIcon = Icons.Outlined.CurrencyBitcoin,
+                        onClick = onOpenBitcoin,
+                        modifier = Modifier.testTag(UiTestTags.SettingsBitcoin),
+                    )
+                }
             }
             item("locked-ecash") {
                 NavRow(

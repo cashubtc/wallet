@@ -1,5 +1,6 @@
 package com.cashu.me.cdk
 
+import com.cashu.me.rails.onchain.OnchainNetwork
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -29,6 +30,14 @@ internal class CdkWalletSession(
 ) {
     private val operationMutex = Mutex()
     private val lane = CdkWalletLane(openDatabase, openRepository)
+
+    /**
+     * Each mint's network as read from its own deposit address
+     * (docs/product/onchain-wallet.md §1 "Network"), for the mint calls that
+     * name a network. Wired by AppContainer; null before detection.
+     */
+    @Volatile
+    var detectedMintNetwork: (mintUrl: String) -> OnchainNetwork? = { null }
 
     suspend fun <T> cdkCall(block: suspend CdkWalletLane.() -> T): T =
         withContext(Dispatchers.IO) {

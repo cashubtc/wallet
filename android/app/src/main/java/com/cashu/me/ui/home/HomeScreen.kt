@@ -85,6 +85,9 @@ import com.cashu.me.wallet.WalletManager
 import com.cashu.me.format.displayText
 import com.cashu.me.ui.components.rememberWalletHaptics
 import com.cashu.me.model.WalletTransaction
+import com.cashu.me.rails.PaymentRailID
+import com.cashu.me.ui.bitcoin.LocalPaymentRails
+import com.cashu.me.ui.bitcoin.collectUnifiedWalletState
 import com.cashu.me.ui.components.BalanceDisplay
 import com.cashu.me.ui.components.TextButtonContext
 import com.cashu.me.ui.components.balanceHeroHeight
@@ -155,7 +158,9 @@ fun HomeScreen(
     contentPadding: PaddingValues,
     arrival: HomeArrivalCoordinator,
 ) {
-    val walletState by walletManager.state.collectAsState()
+    // One balance and one history across rails (docs/product/onchain-wallet.md §2).
+    val walletState by collectUnifiedWalletState(walletManager)
+    val rails = LocalPaymentRails.current
     val settings by settingsManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
     val formatter = remember { AmountFormatter() }
@@ -174,6 +179,17 @@ fun HomeScreen(
     val display = AmountDisplayContext.of(settings, priceState, settings.homeBalancePrimary)
     val balanceDisplay = remember(shownSatBalance, display) {
         formatter.displayText(shownSatBalance, display)
+    }
+    // Once Savings exists, the balance's spoken value adds the split
+    // between the two sources (onchain-wallet.md §2); nothing visible changes.
+    val railStatuses = rails?.statuses?.collectAsState()?.value
+    val savingsStatus = railStatuses?.get(PaymentRailID.Onchain)?.takeIf { it.isAvailable }
+    val sourceSplit = savingsStatus?.let { savings ->
+        HomeBalance.sourceSplitSpoken(
+            spendingSat = railStatuses[PaymentRailID.Cashu]?.spendableSat ?: 0L,
+            savingsSat = savings.spendableSat,
+            formatter = formatter,
+        )
     }
     // Every step of the tap cycle (bitcoin → fiat → private) gets the same
     // selection tick, fired here rather than from a state change so a price
@@ -212,6 +228,7 @@ fun HomeScreen(
                         // reloads the transactions shown in Recent.
                         walletManager.syncPendingMintQuotes(force = true)
                         walletManager.checkAllPendingTokens()
+                        rails?.onchain?.refresh()
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Throwable) {
@@ -256,6 +273,7 @@ fun HomeScreen(
                         statusMessage = PREPARING_WALLET_LABEL.takeIf {
                             paymentActions.isPreparingWallet
                         },
+                        satAccessibilityDetail = sourceSplit,
                     )
                 },
                 triptych = {
@@ -504,6 +522,8 @@ private fun HomeBalanceHero(
     formatter: AmountFormatter,
     statusMessage: String?,
     display: AmountDisplayContext,
+    /** Spoken after the sat balance: the Spending / Savings split, once Savings exists. */
+    satAccessibilityDetail: String? = null,
 ) {
     val units = HomeBalance.homeBalanceUnits(balancesByUnit)
     val resolvedUnit = HomeBalance.resolvedUnit(persistedUnit, units)
@@ -555,6 +575,7 @@ private fun HomeBalanceHero(
                         display = display,
                         statusMessage = statusMessage,
                         onCycle = onCycle,
+                        accessibilityDetail = satAccessibilityDetail.takeIf { isSat },
                     )
                 }
             } else {
@@ -567,6 +588,7 @@ private fun HomeBalanceHero(
                     display = display,
                     statusMessage = statusMessage,
                     onCycle = onCycle,
+                    accessibilityDetail = satAccessibilityDetail,
                 )
             }
         }
@@ -621,6 +643,7 @@ private fun UnitBalancePage(
     statusMessage: String?,
     onCycle: (HomeBalanceStep) -> Unit,
     display: AmountDisplayContext,
+    accessibilityDetail: String? = null,
 ) {
     val isSat = unit.equals("sat", ignoreCase = true)
     val current = HomeBalanceCycle.current(
@@ -646,6 +669,7 @@ private fun UnitBalancePage(
         primaryClickLabel = phrase.replaceFirstChar { it.uppercase() },
         hidden = hidden,
         primaryMaxWidth = homeBalanceMaxWidth(),
+        accessibilityDetail = accessibilityDetail,
         modifier = Modifier.fillMaxWidth(),
     )
 }

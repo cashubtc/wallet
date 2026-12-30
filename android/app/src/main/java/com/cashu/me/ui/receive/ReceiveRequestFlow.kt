@@ -11,12 +11,16 @@ import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.model.MintQuoteRetryState
 import com.cashu.me.model.MintQuoteRetryStatus
 import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.MintUrlIdentity
 import com.cashu.me.model.PaymentMethodKind
 import com.cashu.me.model.TransactionKind
 import com.cashu.me.quotes.OnchainDepositStatus
 import com.cashu.me.quotes.OnchainPaymentObservation
 import com.cashu.me.quotes.WatchedMintQuote
 import com.cashu.me.quotes.normalizedOfferDescription
+import com.cashu.me.rails.PaymentPrivacy
+import com.cashu.me.rails.PaymentRouter
+import com.cashu.me.ui.rails.spendingMintsForReceive
 import com.cashu.me.requests.CashuRequestStore
 import com.cashu.me.wallet.ReceiveConfirmationOwner
 import com.cashu.me.wallet.ReceiveRequestFlowWallet
@@ -164,11 +168,18 @@ internal class ReceiveRequestFlow(
     private val walletState: () -> WalletState,
     display: AmountDisplayContext,
     initialQuote: MintQuoteInfo?,
+    /** Whether Savings, the wallet's own on-chain address, can receive (docs/product/onchain-wallet.md §5). */
+    private val ownOnchainAvailable: () -> Boolean = { false },
+    /** Where an on-chain request goes until another source is picked: Receive's remembered preference (§1). */
+    initialReceivePrivacy: PaymentPrivacy = PaymentPrivacy.Private,
 ) {
     sealed interface Step {
         /** The keypad, or the wait for a request that needs no amount. */
         data object Input : Step
         data class Request(val shown: ShownReceiveRequest) : Step
+
+        /** Savings: this wallet's own on-chain address, no mint involved. */
+        data object OwnAddress : Step
         data class Failed(val failure: ReceiveRequestFailure) : Step
 
         /** Paid. [behind] is the step the receipt covers; a reusable offer goes back to it. */
@@ -222,8 +233,86 @@ internal class ReceiveRequestFlow(
             }
         }
 
+    /**
+     * The mint's methods. "On-chain address" is offered whenever Savings is
+     * available, mint or not (§5); without a mint it is the one way in.
+     */
     val methods: List<PaymentMethodKind>
-        get() = mint?.supportedMintMethods?.ifEmpty { null } ?: listOf(PaymentMethodKind.Bolt11)
+        get() {
+            val mintMethods = mint?.supportedMintMethods?.ifEmpty { null } ?: listOf(PaymentMethodKind.Bolt11)
+            val own = ownOnchainAvailable()
+            return when {
+                own && mint == null -> listOf(PaymentMethodKind.Onchain)
+                own && PaymentMethodKind.Onchain !in mintMethods ->
+                    (mintMethods + PaymentMethodKind.Onchain).sortedBy { it.sortOrder }
+                else -> mintMethods
+            }
+        }
+
+    // MARK: - Where an on-chain payment goes (§1 "Receive to")
+
+    /** The mints that can hand out an on-chain deposit address: Spending's rows. */
+    val spendingMints: List<MintInfo> get() = spendingMintsForReceive(walletState().mints)
+
+    // The mint picked in "Receive to", for this receive only.
+    private var receiveMintOverride by mutableStateOf<String?>(null)
+
+    /**
+     * The mint a Spending address comes from: the shown quote's, the one
+     * picked in the list, this receive's mint, else the first that can.
+     */
+    val onchainTargetMint: MintInfo?
+        get() {
+            val mints = spendingMints
+            fun find(url: String?) = url?.let { wanted ->
+                mints.firstOrNull { MintUrlIdentity.normalized(it.url) == MintUrlIdentity.normalized(wanted) }
+            }
+            return find(shownQuote?.takeIf { it.paymentMethod == PaymentMethodKind.Onchain }?.mintUrl)
+                ?: find(receiveMintOverride)
+                ?: find(mint?.url)
+                ?: mints.firstOrNull()
+        }
+
+    val canReceiveOwnOnchain: Boolean get() = ownOnchainAvailable()
+
+    /** Which sources can take an on-chain payment now. */
+    val onchainPrivacyChoice: Set<PaymentPrivacy>
+        get() = buildSet {
+            if (mint != null && onchainTargetMint != null) add(PaymentPrivacy.Private)
+            if (ownOnchainAvailable()) add(PaymentPrivacy.Standard)
+        }
+
+    /** Starts at Receive's preference; picking a source changes only the request on screen until it is used (§1). */
+    var receivePrivacy by mutableStateOf(initialReceivePrivacy)
+        private set
+
+    val onchainPrivacy: PaymentPrivacy
+        get() = PaymentRouter.effectivePrivacy(onchainPrivacyChoice, receivePrivacy) ?: PaymentPrivacy.Private
+
+    /** Savings picked in "Receive to": the wallet's own address, in place. */
+    fun useOwnAddress() {
+        receivePrivacy = PaymentPrivacy.Standard
+        inputError = null
+        keepWatchingShownAddress()
+        face = Step.OwnAddress
+    }
+
+    /** A Spending mint picked in "Receive to": its deposit address, in place. */
+    fun addressAt(mintUrl: String) {
+        receivePrivacy = PaymentPrivacy.Private
+        inputError = null
+        receiveMintOverride = mintUrl
+        keepWatchingShownAddress()
+        create(PaymentMethodKind.Onchain, amountless = true, targetMintUrl = mintUrl)
+    }
+
+    /** A payment may already be on its way to the address being replaced, so it is still watched. */
+    private fun keepWatchingShownAddress() {
+        val quote = shownQuote
+        if (quote?.paymentMethod == PaymentMethodKind.Onchain && quote.state != MintQuoteState.Issued) {
+            oldAddresses = oldAddresses + quote.id
+        }
+    }
 
     /**
      * Fail closed: only mints that advertised NUT-04 bolt12 description=true
@@ -271,10 +360,18 @@ internal class ReceiveRequestFlow(
         type("")
     }
 
-    /** Rails that need no amount skip the keypad and create their request at once. */
+    /**
+     * Rails that need no amount skip the keypad and create their request at
+     * once. An on-chain address goes to Savings when that is where Receive
+     * starts (§1).
+     */
     fun selectMethod(method: PaymentMethodKind) {
         this.method = method
         type("")
+        if (method == PaymentMethodKind.Onchain && onchainPrivacy == PaymentPrivacy.Standard) {
+            face = Step.OwnAddress
+            return
+        }
         if (!method.requiresMintAmount) create(method, amountless = true)
     }
 
@@ -362,6 +459,8 @@ internal class ReceiveRequestFlow(
         amountless: Boolean,
         forceNew: Boolean = false,
         amount: Long? = null,
+        /** The mint to ask; an on-chain address defaults to Spending's mint. */
+        targetMintUrl: String? = null,
     ) {
         // One read of the entry, so the amount and its unit always match.
         val typed = this.amount
@@ -371,7 +470,9 @@ internal class ReceiveRequestFlow(
             inputError = "Enter an amount."
             return
         }
-        val mintUrl = mint?.url
+        val mintUrl = targetMintUrl
+            ?: onchainTargetMint?.url?.takeIf { method == PaymentMethodKind.Onchain && mint != null }
+            ?: mint?.url
         if (mintUrl == null) {
             inputError = "Add a mint first."
             return

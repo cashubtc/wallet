@@ -10,6 +10,8 @@ The Android app is a native Jetpack Compose implementation. Its packages, under 
 - `wallet` — the wallet manager and everything that moves money; `cdk` — the gateway to the CDK wallet
 - `requests`, `quotes`, `mints`, `history` — what a scan or paste holds, the state of a payment, choosing a mint, past activity
 - `nostr`, `nfc`, `nearby` — the ways a payment travels
+- `rails` — where a payment comes from and goes to: ecash at a mint (`rails.cashu`), the wallet's own on-chain
+  Savings (`rails.onchain`, the only code that imports BDK), and the router that picks between them
 - `storage`, `security`, `settings`, `format`, `diagnostics` — stored data, seed phrase and app lock, preferences, amounts and dates, logs and crash reports
 - `model` — data types used by all of the above
 - `ui` — every screen, by feature, with shared views in `ui.components`, tokens in `ui.theme` and routes in `ui.navigation`

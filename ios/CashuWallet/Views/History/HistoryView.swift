@@ -2,6 +2,8 @@ import SwiftUI
 
 struct HistoryView: View {
     @EnvironmentObject var walletManager: WalletManager
+    /// One history across the ecash and on-chain rails.
+    @EnvironmentObject private var rails: PaymentRailRegistry
     @Environment(WalletMints.self) private var walletMints
     @Environment(WalletHistory.self) private var walletHistory
     @ObservedObject var settings = SettingsManager.shared
@@ -312,6 +314,7 @@ struct HistoryView: View {
         let task = Task { @MainActor in
             await walletManager.syncPendingMintQuotes(force: true)
             await walletManager.checkAllPendingTokens()
+            await rails.refreshOnchain()
         }
         await task.value
     }
@@ -418,8 +421,13 @@ struct HistoryView: View {
     /// Identity and order of everything the wallet put on the timeline,
     /// before filter and search.
     private var timelineKey: [String] {
-        walletHistory.transactions.map(\.id)
+        allTransactions.map(\.id)
             + requestStore.requests.map { "\($0.id)/\($0.receivedPayments.count)" }
+    }
+
+    /// Ecash and on-chain rail rows, newest first.
+    private var allTransactions: [WalletTransaction] {
+        rails.mergedTransactions(walletHistory.transactions)
     }
 
     /// Set of CDK transaction ids that are claimed by some Cashu Request.
@@ -471,7 +479,7 @@ struct HistoryView: View {
 
     private func filteredItems(receivedTotals: [String: UInt64]) -> [HistoryItem] {
         let claimed = requestClaimedTxIds
-        let txItems: [HistoryItem] = walletHistory.transactions
+        let txItems: [HistoryItem] = allTransactions
             .filter { !claimed.contains($0.id) }
             .filter { matchesFilter(transaction: $0) }
             .map(HistoryItem.transaction)
@@ -763,7 +771,10 @@ private struct HistorySearchMount: ViewModifier {
     }
 }
 
+#if DEBUG
 #Preview {
     HistoryView()
         .wallet(WalletManager())
+        .environmentObject(PaymentRailRegistry.preview())
 }
+#endif

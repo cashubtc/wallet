@@ -188,6 +188,23 @@ final class MintQuoteDomainTests: XCTestCase {
             in: [onchainQuote("funded", paid: 1, updatedAt: 1)], mintURL: "https://mint.example.com", now: now
         ))
     }
+
+    /// A move's deposit quote (Savings → Spending) is never handed out by
+    /// Receive: its address is the move's, not one to share.
+    func testReusableOnchainAddressSkipsExcludedQuotes() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let quotes = [onchainQuote("receive", updatedAt: 100), onchainQuote("move", updatedAt: 200)]
+        XCTAssertEqual(
+            MintQuoteDomain.reusableOnchainAddress(in: quotes, mintURL: "https://mint.example.com", now: now)?.id,
+            "move"
+        )
+        XCTAssertEqual(
+            MintQuoteDomain.reusableOnchainAddress(
+                in: quotes, mintURL: "https://mint.example.com", excluding: ["move"], now: now
+            )?.id,
+            "receive"
+        )
+    }
 }
 
 @MainActor

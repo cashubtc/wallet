@@ -62,6 +62,8 @@ fun QrCard(
     loading: Boolean = false,
     shareSubject: String = "Cashu",
     confirmationMessage: String = "Copied",
+    /** Called when the long-press menu copies or shares [content]. */
+    onContentUsed: () -> Unit = {},
     // Content that can spend or sign (a Wallet Connect code) is copied like a
     // private key: marked sensitive and cleared after two minutes.
     sensitive: Boolean = false,
@@ -134,6 +136,7 @@ fun QrCard(
                 onClick = {
                     menuOpen = false
                     copyAction.copy(content, confirmationMessage, label = shareSubject, sensitive = sensitive)
+                    onContentUsed()
                 },
             )
             DropdownMenuItem(
@@ -142,6 +145,7 @@ fun QrCard(
                 onClick = {
                     menuOpen = false
                     context.shareText(content, shareSubject)
+                    onContentUsed()
                 },
             )
         }

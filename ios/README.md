@@ -48,7 +48,7 @@ xcodebuild -project CashuWallet.xcodeproj \
 
 - `CashuWallet/App` — app entry point, root view and tabs, app lock screen, what is built at launch
 - `CashuWallet/Core` — everything without a screen, one folder for each subject (wallet, mints, requests, Nostr,
-  storage, security, settings, formatting, …)
+  payment rails, storage, security, settings, formatting, …)
 - `CashuWallet/DesignSystem` — type, motion, button styles, glass, and what every sheet stands on
 - `CashuWallet/Views` — SwiftUI views grouped by flow (Send, Receive, Mints, History, Settings), with shared views
   in `Views/Components`

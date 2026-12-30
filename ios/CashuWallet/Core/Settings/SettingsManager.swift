@@ -140,6 +140,15 @@ class SettingsManager: ObservableObject {
         }
     }
 
+    /// The privacy a Send that can go either way starts with (Settings →
+    /// Savings → Private by default → Sending). Flipping the switch changes
+    /// only that payment; submitting it saves the choice here.
+    @ObservedSetting(\.sendPrivacyPreference) var sendPrivacyPreference: PaymentPrivacy
+
+    /// The same for Receive; saved when the shown request is copied or
+    /// shared, or a payment to it arrives.
+    @ObservedSetting(\.receivePrivacyPreference) var receivePrivacyPreference: PaymentPrivacy
+
     @ObservedSetting(\.sentryEnabled) var sentryEnabled: Bool {
         didSet {
             guard sentryEnabled != oldValue else { return }

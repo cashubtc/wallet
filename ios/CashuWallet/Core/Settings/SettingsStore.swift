@@ -105,6 +105,28 @@ final class SettingsStore {
 
     @Preference(StorageKeys.sentryEnabled) var sentryEnabled = false
 
+    /// Whether a Send that can go either way starts private (through a mint).
+    /// Private by default; migrated from the retired shared
+    /// `privatePaymentsDefault`.
+    @Preference(StorageKeys.sendPrivacyPreference, legacy: StorageKeys.privatePaymentsDefault)
+    var sendIsPrivate = true
+
+    /// The same for Receive (an on-chain address: the mint's or the wallet's own).
+    @Preference(StorageKeys.receivePrivacyPreference, legacy: StorageKeys.privatePaymentsDefault)
+    var receiveIsPrivate = true
+
+    /// The privacy a payment that can go either way starts with, on Send.
+    var sendPrivacyPreference: PaymentPrivacy {
+        get { PaymentPrivacy(isPrivate: sendIsPrivate) }
+        set { sendIsPrivate = newValue.isPrivate }
+    }
+
+    /// The privacy a Receive that can go either way starts with.
+    var receivePrivacyPreference: PaymentPrivacy {
+        get { PaymentPrivacy(isPrivate: receiveIsPrivate) }
+        set { receiveIsPrivate = newValue.isPrivate }
+    }
+
     @Preference(StorageKeys.priceEnabled, legacy: StorageKeys.Legacy.priceEnabled)
     var priceEnabled = false
 

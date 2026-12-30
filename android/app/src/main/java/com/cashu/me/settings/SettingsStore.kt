@@ -5,10 +5,13 @@ import kotlin.reflect.KProperty
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.nullable
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
@@ -22,6 +25,8 @@ import kotlinx.serialization.json.longOrNull
 import com.cashu.me.format.AmountDisplayPrimary
 import com.cashu.me.format.PriceSettingsStore
 import com.cashu.me.model.P2PKKeyInfo
+import com.cashu.me.rails.PaymentPrivacy
+import com.cashu.me.rails.onchain.OnchainNetwork
 import com.cashu.me.storage.DataStorePreferenceStore
 import com.cashu.me.storage.PreferenceSnapshot
 import com.cashu.me.storage.StorageKeys
@@ -85,7 +90,106 @@ data class SettingsState(
     val nostrRelays: List<String> = SettingsStore.defaultNostrRelays,
     @SerialName(StorageKeys.settingsNostrMintBackupEnabled)
     val nostrMintBackupEnabled: Boolean = true,
+    /** The privacy Send starts with; Settings → Savings → Sending (docs/product/onchain-wallet.md §1). */
+    @SerialName(StorageKeys.settingsSendPrivacyPreference)
+    @Serializable(with = StoredPrivacy::class)
+    val sendPrivacyPreference: PaymentPrivacy = PaymentPrivacy.Private,
+    /** The privacy Receive's on-chain address starts with; … → Receiving. */
+    @SerialName(StorageKeys.settingsReceivePrivacyPreference)
+    @Serializable(with = StoredPrivacy::class)
+    val receivePrivacyPreference: PaymentPrivacy = PaymentPrivacy.Private,
+    /**
+     * Network raw name → encoded custom server (Settings → Savings → Server).
+     * One key per network, under [StorageKeys.settingsOnchainServerPrefix], so
+     * it is read and written by [SettingsStore] itself.
+     */
+    @Transient
+    val onchainServers: Map<String, String> = emptyMap(),
+    /** The Settings → Savings switch (null = never touched, which means on). */
+    @SerialName(StorageKeys.settingsOnchainSavingsEnabled)
+    @Serializable(with = StoredOptionalBoolean::class)
+    val onchainSavingsEnabled: Boolean? = null,
+    /** Debug builds only: developer network override. */
+    @SerialName(StorageKeys.settingsOnchainNetworkOverride)
+    val onchainNetworkOverride: String? = null,
+    @SerialName(StorageKeys.settingsOnchainRetainedNetworks)
+    @Serializable(with = StoredStringSet::class)
+    val onchainRetainedNetworks: Set<String> = emptySet(),
+    /** Networks whose on-chain wallet held a balance at its last sync: never hidden. */
+    @SerialName(StorageKeys.settingsOnchainFundedNetworks)
+    @Serializable(with = StoredStringSet::class)
+    val onchainFundedNetworks: Set<String> = emptySet(),
+    /** Each on-chain mint's network, read from its deposit address: mint key → network raw name. */
+    @SerialName(StorageKeys.settingsOnchainMintNetworks)
+    @Serializable(with = StoredStringMap::class)
+    val onchainMintNetworks: Map<String, String> = emptyMap(),
+    /** Quotes created only to read a mint's network: never shown until Receive uses them. */
+    @SerialName(StorageKeys.settingsOnchainProbeQuoteIds)
+    @Serializable(with = StoredStringSet::class)
+    val onchainProbeQuoteIds: Set<String> = emptySet(),
+    /** Wallet-scoped: signed on-chain broadcasts whose outcome is still unknown ("network:txid"). */
+    @SerialName(StorageKeys.settingsOnchainPendingBroadcasts)
+    @Serializable(with = StoredStringSet::class)
+    val onchainPendingBroadcasts: Set<String> = emptySet(),
 )
+
+/** Anything but "standard" reads private: the default, and the safe side. */
+private object StoredPrivacy : KSerializer<PaymentPrivacy> {
+    override val descriptor = PrimitiveSerialDescriptor("PaymentPrivacy", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: PaymentPrivacy) =
+        encoder.encodeString(PrivacyPreferences.encode(value))
+    override fun deserialize(decoder: Decoder) = PrivacyPreferences.decode(decoder.decodeString())
+}
+
+/** "true" or "false" as text; null removes the key. Anything else counts as nothing stored. */
+private object StoredOptionalBoolean : KSerializer<Boolean?> {
+    override val descriptor = PrimitiveSerialDescriptor("OptionalBoolean", PrimitiveKind.STRING).nullable
+    override fun serialize(encoder: Encoder, value: Boolean?) =
+        if (value == null) encoder.encodeNull() else encoder.encodeString(value.toString())
+    override fun deserialize(decoder: Decoder): Boolean? = decoder.decodeString().toBooleanStrictOrNull()
+}
+
+/** A sorted JSON list as text. A text that cannot be read counts as empty. */
+private object StoredStringSet : KSerializer<Set<String>> {
+    private val list = ListSerializer(String.serializer())
+    override val descriptor = PrimitiveSerialDescriptor("StringSet", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: Set<String>) =
+        encoder.encodeString(Json.encodeToString(list, value.sorted()))
+    override fun deserialize(decoder: Decoder): Set<String> =
+        runCatching { Json.decodeFromString(list, decoder.decodeString()).toSet() }.getOrDefault(emptySet())
+}
+
+/** A JSON object of texts, sorted by key. A text that cannot be read counts as empty. */
+private object StoredStringMap : KSerializer<Map<String, String>> {
+    private val map = MapSerializer(String.serializer(), String.serializer())
+    override val descriptor = PrimitiveSerialDescriptor("StringMap", PrimitiveKind.STRING)
+    override fun serialize(encoder: Encoder, value: Map<String, String>) =
+        encoder.encodeString(Json.encodeToString(map, value.toSortedMap()))
+    override fun deserialize(decoder: Decoder): Map<String, String> =
+        runCatching { Json.decodeFromString(map, decoder.decodeString()) }.getOrDefault(emptyMap())
+}
+
+/**
+ * The stored form of the per-direction privacy preferences and the migration
+ * from the shared Boolean that preceded them (pure, unit tested).
+ */
+internal object PrivacyPreferences {
+    private const val Private = "private"
+    private const val Standard = "standard"
+
+    fun encode(privacy: PaymentPrivacy): String = if (privacy.isPrivate) Private else Standard
+
+    /** Anything but "standard" reads private: the default, and the safe side. */
+    fun decode(raw: String?): PaymentPrivacy = if (raw == Standard) PaymentPrivacy.Standard else PaymentPrivacy.Private
+
+    data class Migration(val send: String, val receive: String)
+
+    /** A direction already set keeps its value; an unset one takes the legacy Boolean. */
+    fun migrate(send: String?, receive: String?, legacyPrivate: Boolean): Migration {
+        val legacy = encode(PaymentPrivacy.of(legacyPrivate))
+        return Migration(send = send ?: legacy, receive = receive ?: legacy)
+    }
+}
 
 /** An order that is not known reads as fiat first. */
 private object StoredAmountDisplayPrimary : KSerializer<String> {
@@ -149,7 +253,17 @@ class SettingsStore(
             StorageKeys.nwcBudgetSats,
             StorageKeys.onboardingCompleted,
             StorageKeys.walletRestoreIncomplete,
+            // Follows the seed: another wallet's on-chain history must not keep
+            // the rail on.
+            StorageKeys.settingsOnchainRetainedNetworks,
+            StorageKeys.settingsOnchainFundedNetworks,
+            StorageKeys.settingsOnchainMintNetworks,
+            StorageKeys.settingsOnchainProbeQuoteIds,
+            StorageKeys.settingsOnchainPendingBroadcasts,
         ) + p2pkDataKeys
+
+        /** Every network a custom on-chain server can be stored for. */
+        private val onchainNetworkNames: List<String> = OnchainNetwork.entries.map { it.raw }
     }
 
     private val store = DataStorePreferenceStore(context.applicationContext, storeName)
@@ -160,7 +274,14 @@ class SettingsStore(
     internal suspend fun awaitSaved() = store.awaitSaved()
 
     /** The published settings as they are stored now. */
-    internal val settings: SettingsState get() = store.decode(SettingsState.serializer())
+    internal val settings: SettingsState
+        get() = store.withReadSnapshot {
+            store.decode(SettingsState.serializer()).copy(
+                onchainServers = onchainNetworkNames.mapNotNull { network ->
+                    onchainServer(network)?.let { network to it }
+                }.toMap(),
+            )
+        }
 
     /** Changes the settings as they are stored now, and writes the ones that [change] makes different. */
     @Synchronized
@@ -177,6 +298,30 @@ class SettingsStore(
 
     override fun commitNostrSignerType(value: String) =
         store.commit { putString(StorageKeys.settingsNostrSignerType, value) }
+
+    /** Settings → Savings → Server, per network raw name; absent uses the network's default. */
+    fun onchainServer(networkRaw: String): String? =
+        store.string(StorageKeys.settingsOnchainServer(networkRaw))
+
+    /** [encoded] null returns the network to its default server. */
+    fun setOnchainServer(networkRaw: String, encoded: String?) =
+        store.putString(StorageKeys.settingsOnchainServer(networkRaw), encoded)
+
+    /**
+     * Moves the one Boolean both directions shared into each direction's own
+     * preference (only where that one isn't set yet), then removes it.
+     */
+    fun migrateLegacyPrivacyPreference() {
+        val legacy = store.all()[StorageKeys.settingsPrivatePaymentsDefault] as? Boolean ?: return
+        val migration = PrivacyPreferences.migrate(
+            send = store.string(StorageKeys.settingsSendPrivacyPreference),
+            receive = store.string(StorageKeys.settingsReceivePrivacyPreference),
+            legacyPrivate = legacy,
+        )
+        store.putString(StorageKeys.settingsSendPrivacyPreference, migration.send)
+        store.putString(StorageKeys.settingsReceivePrivacyPreference, migration.receive)
+        store.remove(StorageKeys.settingsPrivatePaymentsDefault)
+    }
 
     override val showFiatBalance: Boolean get() = settings.showFiatBalance
     override val bitcoinPriceCurrency: String get() = settings.bitcoinPriceCurrency

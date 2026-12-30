@@ -39,6 +39,10 @@ internal interface AppRuntimeServices {
     fun startAppLockSession()
     fun endAppLockSession()
     fun readClockFormat()
+
+    /** Savings (the on-chain rail) syncs now, and each minute while a payment is unconfirmed. */
+    fun startOnchainSync() = Unit
+    fun stopOnchainSync() = Unit
 }
 
 /**
@@ -52,6 +56,7 @@ internal interface AppRuntimeServices {
  * - Quote polling: foreground, wallet ready.
  * - Cashu-request listener: foreground, wallet ready, payment requests on.
  * - Price and npub.cash refresh: foreground. Each service checks its own settings.
+ * - On-chain sync: foreground, wallet ready. A no-op without an on-chain rail.
  *
  * "Ready" is false during onboarding and while a wallet is being replaced, so
  * both stop the wallet's work. [UiRuntimePolicy] switches parts off for tests.
@@ -87,6 +92,7 @@ class AppRuntime internal constructor(
     private val sentTokenCheck = Switch(::startSentTokenCheck) { sentTokenCheckJob?.cancel() }
     private val quotePolling = Switch(services::startQuotePolling, services::stopQuotePolling)
     private val requestListener = Switch(services::startRequestListener, services::stopRequestListener)
+    private val onchainSync = Switch(services::startOnchainSync, services::stopOnchainSync)
 
     /** Called once, from any thread, when the container is published. */
     fun start(processLifecycle: Lifecycle) {
@@ -139,6 +145,7 @@ class AppRuntime internal constructor(
             on = isForeground && isWalletReady && policy.startExternalListeners &&
                 settingsState.value.enablePaymentRequests,
         )
+        onchainSync.turn(on = isForeground && isWalletReady)
     }
 
     private fun initializeWallet() {
@@ -175,6 +182,8 @@ internal class ContainerRuntimeServices(
     private val npcService: NPCService,
     private val appLockManager: AppLockManager,
     private val readPhoneClockFormat: () -> Unit,
+    private val startOnchain: () -> Unit = {},
+    private val stopOnchain: () -> Unit = {},
 ) : AppRuntimeServices {
     override suspend fun initializeWallet() = walletManager.initialize()
     override suspend fun checkSentTokens() {
@@ -197,4 +206,6 @@ internal class ContainerRuntimeServices(
     override fun startAppLockSession() = appLockManager.startAuthenticatedSession()
     override fun endAppLockSession() = appLockManager.endAuthenticatedSession()
     override fun readClockFormat() = readPhoneClockFormat()
+    override fun startOnchainSync() = startOnchain()
+    override fun stopOnchainSync() = stopOnchain()
 }

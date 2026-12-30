@@ -68,11 +68,18 @@ extension WalletManager {
 
     // MARK: - Maintenance hooks
 
-    /// Whether `quoteID` is the destination quote of a transfer. Its issuance
-    /// moves the user's own money, so it is never announced as a payment
-    /// received.
-    func isMintTransferQuote(_ quoteID: String) -> Bool {
-        walletStore.loadMintTransfers().ownedMintQuoteIDs.contains(quoteID)
+    /// Whether `quoteID` is the destination quote of a transfer or the deposit
+    /// quote of a move to Spending. Its issuance moves the user's own money,
+    /// so it is never announced as a payment received.
+    func isOwnMoneyMintQuote(_ quoteID: String) -> Bool {
+        ownMoneyMintQuoteIDs.contains(quoteID)
+    }
+
+    /// The mint quotes whose issuance is the user's own money arriving:
+    /// transfers between mints and moves from Savings.
+    var ownMoneyMintQuoteIDs: Set<String> {
+        walletStore.loadMintTransfers().ownedMintQuoteIDs
+            .union(walletStore.loadSavingsMoves().ownedMintQuoteIDs)
     }
 
     func noteMintTransferIssued(holding lease: borrowing WalletLease, quoteID: String) {

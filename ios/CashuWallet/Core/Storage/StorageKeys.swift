@@ -18,6 +18,7 @@ enum StorageKeys {
     static let mintQuoteTimestamps = "wallet.mintQuoteTimestamps"
     static let mintQuoteSchedules = "wallet.mintQuoteSchedules.v1"
     static let mintTransfers = "wallet.mintTransfers.v1"
+    static let savingsMoves = "wallet.savingsMoves.v1"
     static let mintKeysetRefreshTimestamps = "wallet.mintKeysetRefreshTimestamps"
     static let processedNPCQuotes = "wallet.processedNPCQuotes"
     static let nostrMintBackupLastBackupDate = "wallet.nostrMintBackup.lastBackupDate"
@@ -56,6 +57,13 @@ enum StorageKeys {
     static let hideBalances = "settings.hideBalances"
     static let appLockEnabled = "settings.appLockEnabled"
     static let sentryEnabled = "settings.sentryEnabled"
+    /// The Private switch's remembered position for Send and for Receive
+    /// (on-chain rail), stored as "is private". Default on.
+    static let sendPrivacyPreference = "settings.sendPrivacyPreference"
+    static let receivePrivacyPreference = "settings.receivePrivacyPreference"
+    /// Retired: one position shared by Send and Receive. Read once into both
+    /// per-direction keys.
+    static let privatePaymentsDefault = "settings.privatePaymentsDefault"
 
     /// Keys retired by the CDK 0.18 upgrade: pending/claimed send tracking,
     /// async-melt tracking, melt fee records, and the long-vestigial
@@ -154,6 +162,7 @@ enum StorageKeys {
         mintQuoteTimestamps,
         mintQuoteSchedules,
         mintTransfers,
+        savingsMoves,
         mintKeysetRefreshTimestamps,
         processedNPCQuotes,
         nostrMintBackupLastBackupDate,
