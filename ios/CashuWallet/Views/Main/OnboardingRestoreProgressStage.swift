@@ -11,7 +11,7 @@ struct OnboardingRestoreProgressStage: View {
         if restore.totalRecovered > 0 { return "Here's what we restored." }
         // Zero back is the outcome the user fears most. Name the one cause
         // they can still act on instead of leaving them to guess.
-        return "No funds on these mints. If you used others, go back and add them."
+        return "No funds on these mints. If you used others, continue and restore them in Settings."
     }
 
     var body: some View {
