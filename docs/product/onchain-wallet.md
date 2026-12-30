@@ -254,7 +254,8 @@ Rules:
 | Rescan | drop the database for that network, then full scan with stop gap 20 ("Rescan") or 100 ("Deep rescan", for wallets that skipped many addresses): `sync(fullScan:stopGap:)` / `rescan(stopGap)`, `OnchainStopGap.standard`/`.deep`. Frozen coins are also kept outside the database (wallet-scoped settings) and frozen again in the rebuilt one |
 
 Not in this version (noted follow-ups): compact block filters (Kyoto / `CbfBuilder`)
-as a private sync mode, moving funds between rails behind the scenes, taproot
+as a private sync mode, moving funds between rails behind the scenes (a move
+the user starts is §10), taproot
 (BIP86) receive addresses, cancel-by-RBF.
 
 ## 5. UX surfaces
@@ -310,8 +311,13 @@ no explanatory sentences; every row says what it is:
    zero, and "Last updated" ("Just now", "2 min ago", "3 hr ago", "Updating…",
    "Not yet"). A failed sync reads "Couldn't update" and the row retries on
    tap; pull to refresh also updates.
-2. (Reserved: the "Move" group, "Move to Spending" / "Move to Savings", goes
-   right here. The screens keep an empty slot for it.)
+2. "Move": "Move to Spending" and "Move to Savings" (icon, title, chevron),
+   which open the Move flow (§10). A row is listed only when Savings is on
+   and at least one mint can take part (on-chain minting for → Spending,
+   on-chain melting for → Savings, on Savings' network when the mint's is
+   known); the group is hidden when neither row is. A row whose source holds
+   nothing (Savings' spendable balance; the ecash at those mints) is shown
+   disabled. No footer.
 3. "Defaults": "Pay from" and "Receive to", each a settings row (icon, title,
    the current source on the right) opening a native picker with Spending and
    Savings: iOS a `Menu` holding a `Picker`; Android a `NavRow` opening a
@@ -533,6 +539,100 @@ so nobody has to find a switch to receive Bitcoin to their own address. Its
 settings (§5) are rows and values, no footers: a status is a short value
 ("2 min ago", "Couldn't update"), and a control that can't change is hidden
 rather than shown disabled with an explanation.
+
+## 10. Move between Savings and Spending (2026-12-30)
+
+Moving your own money from one place to the other, started by you; the
+router never moves money behind the scenes (§4 follow-ups).
+
+**Entry.** Settings → Savings → "Move" (§5): "Move to Spending" / "Move to
+Savings". Each opens one sheet titled the same.
+
+**Flow.** Send's own parts, in Send's order:
+1. *Amount*: Send's keypad and its Bitcoin-address line, "N available · Max".
+   Available is Savings' spendable balance (→ Spending) or the chosen mint's
+   ecash (→ Savings). Over it, the note says "Not enough in Savings. N sat
+   available" / "Not enough in Spending. N sat available", as on Send (§5),
+   and Continue is disabled. Max drains Savings (→ Spending; the review
+   prices it again to the mint's own address) or asks the mint what fits
+   (→ Savings).
+2. *Mint*: a route-style row on the review, To "Spending · <mint>"
+   (→ Spending) or From "Spending · <mint>" (→ Savings), limited to the
+   mints that can take part. It starts on the active mint when it can (and,
+   paying out, holds ecash), else the one holding the most; with more than
+   one, its chevron opens the choice sheet (§9) titled "Move to" / "Move
+   from". The mint's NUT-04/05 on-chain `min_amount` / `max_amount` are
+   checked on the review: "Less than this mint's minimum of N." / "More
+   than this mint's maximum of N." in the note line, Move disabled.
+3. *Review* (§8 anatomy): compact hero, From, To, Arrives, Network fee,
+   Total, the reserved note line, and "Move". → Spending prices the Savings
+   transaction like a Savings send: the Speed sheet (Fast/Normal/Slow,
+   Custom, Coins), exact fee. → Savings' fee is the mint's: its on-chain fee
+   options as speeds, "Up to" the reserve plus the reviewed input and swap
+   fees (the melt hardening).
+4. *Status* (the payment status face): "Moving…" while it runs; then the
+   pending clock, "Moving to Spending" / "Moving to Savings", with "Your ecash
+   arrives once the Bitcoin network confirms the payment." / "Your Bitcoin is
+   in Savings once the network confirms it."; "Moved to Spending" / "Moved to
+   Savings" once done (the rule below). "View in History" and Done. A move
+   that sent nothing fails with "Move Failed" and Try Again; a Savings
+   broadcast with no definite answer is "Checking Payment" with Check Again,
+   as on Send.
+
+**Execution.** Each move has a record (`SavingsMoveRecord`, wallet-scoped
+`wallet.savingsMoves.v1` on both platforms): direction, mint, quote id,
+address, amount, state (`draft` / `committed` / `failed`) and the Savings
+txid. Committed records are never dropped.
+- *Savings → Spending*: the review creates an on-chain mint quote at the mint
+  (the ordinary on-chain mint quote, not the network probe) and claims it as
+  a `draft` record before History reloads; a later review at the same mint
+  reuses that draft instead of a new address. The draft's quote never lists
+  in History and Receive never hands it out as its deposit address. Move
+  commits the record, saves it, then pays exactly the reviewed transaction
+  through the Savings send path (pinned inputs, reserved before broadcast, a
+  possibly sent payment checked by id and sent again unchanged, never
+  rebuilt), and saves the txid. The mint-quote sweeper mints the ecash once
+  the mint sees its confirmations, after a relaunch too. A definite refusal
+  sends nothing: the record goes back to `draft`. Moving again with a
+  committed record only reports where it is.
+- *Spending → Savings*: Savings' next unused receive address (revealed and
+  kept by BDK; the address Receive shows until money reaches it), and an
+  on-chain melt to it through the ecash rail's quote and pay (quote
+  validation, fee re-check, expired-quote re-pricing). A `committed` record
+  is saved before the mint is paid; the melt quote actually paid replaces the
+  reviewed one if it was re-priced. A melt that sent nothing removes the
+  record; an unknown outcome keeps it.
+- After a relaunch, a committed record without its txid is linked to the
+  Savings transaction BDK holds (outgoing to the deposit address, or the
+  payout arriving at the address with the move's amount). Nothing is ever
+  sent again automatically.
+
+**History: one row per move.** Where History merges the Savings rows with the
+ecash rows (`PaymentRailRegistry.mergedTransactions`, Android
+`UnifiedWallet`), `SavingsMoveProjection` folds a move's two legs into one
+row, "Moved to Spending" / "Moved to Savings" ("Move failed" for a melt that
+failed), with the two-way arrow and the pending styling ("Pending") until it
+is done. Legs are found through the record (quote id and txid; by address
+until the txid is known); without a record, a Savings payment to the deposit
+address of one of the wallet's own on-chain mint quotes, or an on-chain melt
+paying one of Savings' own addresses with the same amount, collapses the same
+way, so Bitcoin sent by hand between the two places is one row too.
+
+*Done rule*: a move is done when the money can be spent where it went. To
+Spending: when the mint has issued the ecash. To Savings: when the Savings
+transaction has its first confirmation (an unconfirmed receive is not in the
+Savings balance).
+
+*Detail page*: hero amount (a green check when done), Amount, From, To,
+Network fee and Mint fee (each only above zero; the mint fee is what it kept
+when it issued less than arrived), Status ("Pending, 1 of 3 confirmations"
+counting to the mint's required confirmations, "Pending, the mint is paying
+it out", "Completed, 4 confirmations", "Failed"), Date, Transaction ID (copy)
+and "View in block explorer". It refreshes while pending.
+
+Code: `Core/Rails/Move/` (`SavingsMove.swift`, `SavingsMoveService.swift`)
+and `Views/Bitcoin/SavingsMove*.swift` on iOS; Android mirrors the names
+(core outside `ui`, screens in `ui.bitcoin`).
 
 ## Android implementation notes (2026-12-10)
 
