@@ -192,6 +192,31 @@ class SheetMotionComposeTest {
         compose.runOnIdle { assertEquals(listOf("usd"), selected) }
     }
 
+    /** What waits for a sheet starts when it has left the screen, not when its spring has settled below. */
+    @Test
+    fun theActionRunsAsSoonAsTheSheetIsOffTheScreen() {
+        lateinit var dismiss: SheetDismissAction
+        var acted = false
+        compose.setCashuContent {
+            val sheetState = rememberBottomSheetState(
+                initialValue = SheetValue.Hidden,
+                enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+            )
+            dismiss = rememberSheetDismissAction(sheetState)
+            CashuModalBottomSheet(sheetState = sheetState, onDismissRequest = {}) {
+                Box(Modifier.height(400.dp)) { Text("Receive") }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.runOnIdle { dismiss { acted = true } }
+
+        compose.mainClock.advanceTimeBy(200)
+        compose.runOnIdle { assertFalse("Still on its way down", acted) }
+        compose.mainClock.advanceTimeBy(200)
+        compose.runOnIdle { assertTrue(acted) }
+    }
+
     @Test
     fun interruptedDismissalRestoresBackdropAndDoesNotDispatchTheAction() {
         lateinit var sheetState: SheetState
