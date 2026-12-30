@@ -68,7 +68,11 @@ extension WalletManager {
 
     func existingOnchainMintQuote(mintURL: String? = nil) async throws -> MintQuoteInfo? {
         try await operationCoordinator.perform(kind: .mintQuote) { _ in
-            let quote = try await self.lightningService.existingOnchainMintQuote(mintURL: mintURL)
+            // A move's deposit quote is never shown as an address to pay.
+            let quote = try await self.lightningService.existingOnchainMintQuote(
+                mintURL: mintURL,
+                excluding: self.walletStore.loadSavingsMoves().ownedMintQuoteIDs
+            )
             if let quote { self.rememberMintQuoteForScheduling(quote) }
             return quote
         }

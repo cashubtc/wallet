@@ -652,7 +652,7 @@ enum ActivityReceipt: Hashable {
     static func open(_ transaction: WalletTransaction, in walletManager: WalletManager,
                      then push: @escaping (ActivityReceipt) -> Void) {
         // An on-chain rail row has no mint quote behind it.
-        open(quoteID: transaction.onchainRail == nil ? transaction.liveReceiveQuoteID : nil,
+        open(quoteID: transaction.onchainRail == nil && transaction.savingsMove == nil ? transaction.liveReceiveQuoteID : nil,
              rowID: "tx-\(transaction.id)",
              receipt: .transaction(transaction), in: walletManager, then: push)
     }
@@ -689,7 +689,10 @@ struct ActivityReceiptPage: View {
         case .transaction(let transaction):
             // On-chain rail rows get their own receipt (fee rate,
             // confirmations, Speed Up); ecash rows keep theirs.
-            if transaction.onchainRail != nil {
+            if transaction.savingsMove != nil {
+                // A move is one page for its two legs.
+                SavingsMoveDetailView(transaction: transaction)
+            } else if transaction.onchainRail != nil {
                 OnchainTransactionDetailView(transaction: transaction)
             } else {
                 TransactionDetailView(transaction: transaction)

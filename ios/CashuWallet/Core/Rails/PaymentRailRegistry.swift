@@ -17,6 +17,8 @@ protocol WalletBoundaryParticipant: AnyObject {
 final class PaymentRailRegistry: ObservableObject, WalletBoundaryParticipant {
     let cashu: CashuPaymentRail
     let onchain: OnchainPaymentRail
+    /// Moves between Savings and Spending, and their records for History.
+    let moves: SavingsMoveService
 
     private let settings: OnchainRailSettings
     private weak var walletManager: WalletManager?
@@ -43,10 +45,18 @@ final class PaymentRailRegistry: ObservableObject, WalletBoundaryParticipant {
             settings: settings,
             mnemonicProvider: mnemonicProvider
         )
+        moves = SavingsMoveService(
+            store: walletManager.walletStore,
+            onchain: onchain,
+            mints: WalletSavingsMoveMints(walletManager: walletManager, cashu: cashu, settings: settings)
+        )
         walletManager.walletBoundaryParticipant = self
         networkDetector.onDetected = { [weak self] in self?.reevaluate() }
 
         onchain.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        moves.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
@@ -169,10 +179,22 @@ final class PaymentRailRegistry: ObservableObject, WalletBoundaryParticipant {
         onchain.isAvailable ? cashuSats.saturatingAdd(onchain.balance.spendableSat) : cashuSats
     }
 
-    /// One history: ecash rows and on-chain rail rows, newest first.
+    /// One history: ecash rows and on-chain rail rows, newest first, with
+    /// each move between Savings and Spending as one row.
     func mergedTransactions(_ cashuTransactions: [WalletTransaction]) -> [WalletTransaction] {
-        guard onchain.isAvailable, !onchain.walletTransactions.isEmpty else { return cashuTransactions }
-        return RailHistoryMerge.merge([cashuTransactions, onchain.walletTransactions])
+        let onchainRows = onchain.isAvailable ? onchain.walletTransactions : []
+        guard !onchainRows.isEmpty || !moves.records.isEmpty else { return cashuTransactions }
+        let mints = walletManager?.mints ?? []
+        return SavingsMoveProjection.project(
+            cashu: cashuTransactions,
+            onchain: onchainRows,
+            records: moves.records,
+            network: onchain.network,
+            mintConfirmations: { url in
+                mints.first { MintURLIdentity.normalized($0.url) == MintURLIdentity.normalized(url) }?
+                    .onchainMintConfirmations
+            }
+        )
     }
 
     // MARK: - Lifecycle
@@ -204,10 +226,12 @@ final class PaymentRailRegistry: ObservableObject, WalletBoundaryParticipant {
 
     func pauseForWalletBoundary() async {
         await onchain.pauseForWalletBoundary()
+        moves.reload()
     }
 
     func resetForWalletBoundary() async {
         await onchain.resetForWalletBoundary()
+        moves.reload()
     }
 
     #if DEBUG

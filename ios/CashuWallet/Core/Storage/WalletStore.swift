@@ -122,6 +122,16 @@ final class WalletStore {
         set(records, forKey: StorageKeys.mintTransfers)
     }
 
+    /// Moves between Savings and Spending: each links a mint quote or melt
+    /// quote to its Savings transaction.
+    func loadSavingsMoves() -> [SavingsMoveRecord] {
+        value(forKey: StorageKeys.savingsMoves) ?? []
+    }
+
+    func saveSavingsMoves(_ records: [SavingsMoveRecord]) {
+        set(records, forKey: StorageKeys.savingsMoves)
+    }
+
     /// Last successful online keyset refresh per mint. Startup uses this to
     /// avoid contacting every configured mint on every app launch.
     func loadMintKeysetRefreshTimestamps() -> [String: TimeInterval] {

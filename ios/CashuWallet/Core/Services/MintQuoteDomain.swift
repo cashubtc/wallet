@@ -63,12 +63,14 @@ enum MintQuoteDomain {
     static func reusableOnchainAddress(
         in quotes: [MintQuote],
         mintURL: String,
+        excluding excludedQuoteIDs: Set<String> = [],
         now: Date = Date()
     ) -> MintQuote? {
         let mint = MintURLIdentity.normalized(mintURL)
         let nowSeconds = now.timeIntervalSince1970
         func isReusable(_ quote: MintQuote) -> Bool {
             guard PaymentMethodKind.from(quote.paymentMethod) == .onchain,
+                  !excludedQuoteIDs.contains(quote.id),
                   MintURLIdentity.normalized(quote.mintUrl.url) == mint,
                   quote.amountPaid.value == 0,
                   quote.amountIssued.value == 0 else { return false }

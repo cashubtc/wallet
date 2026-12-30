@@ -691,6 +691,14 @@ class MintService {
                 },
                 meltingDisabled: fetchedInfo.nuts.nut05.disabled
             )
+            mintInfo.onchainSat = OnchainSatLimits.reported(
+                mint: fetchedInfo.nuts.nut04.methods.map {
+                    (PaymentMethodKind.from($0.method), isSatUnit($0.unit), $0.minAmount?.value, $0.maxAmount?.value)
+                },
+                melt: fetchedInfo.nuts.nut05.methods.map {
+                    (PaymentMethodKind.from($0.method), isSatUnit($0.unit), $0.minAmount?.value, $0.maxAmount?.value)
+                }
+            )
             if mintInfo.supportedMintMethods.contains(.onchain) {
                 mintInfo.onchainMintConfirmations = await MintInfo.fetchOnchainMintConfirmations(mintURL: url)
                     ?? mintInfo.onchainMintConfirmations

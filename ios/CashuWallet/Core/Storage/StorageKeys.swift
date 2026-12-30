@@ -18,6 +18,7 @@ enum StorageKeys {
     static let mintQuoteTimestamps = "wallet.mintQuoteTimestamps"
     static let mintQuoteSchedules = "wallet.mintQuoteSchedules.v1"
     static let mintTransfers = "wallet.mintTransfers.v1"
+    static let savingsMoves = "wallet.savingsMoves.v1"
     static let mintKeysetRefreshTimestamps = "wallet.mintKeysetRefreshTimestamps"
     static let processedNPCQuotes = "wallet.processedNPCQuotes"
     static let nostrMintBackupLastBackupDate = "wallet.nostrMintBackup.lastBackupDate"
@@ -161,6 +162,7 @@ enum StorageKeys {
         mintQuoteTimestamps,
         mintQuoteSchedules,
         mintTransfers,
+        savingsMoves,
         mintKeysetRefreshTimestamps,
         processedNPCQuotes,
         nostrMintBackupLastBackupDate,
