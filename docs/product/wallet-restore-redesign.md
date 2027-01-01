@@ -12,7 +12,8 @@ isolated database and retains the previous database and encrypted state until th
 user finishes restore. Closing the screen does not roll back a staged wallet:
 it may already contain newly claimed funds. Relaunch resumes it. An unfinished
 replacement must be completed before another different seed can be installed.
-Explicit wallet deletion removes both the active wallet and retained backup.
+Settings asks before it installs a different seed, because there is no way back
+to the previous wallet from there. Explicit wallet deletion removes both the active wallet and retained backup.
 
 ## iOS implementation plan
 

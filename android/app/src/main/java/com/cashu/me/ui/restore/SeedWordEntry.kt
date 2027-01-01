@@ -102,7 +102,7 @@ object SeedEntryCopy {
     const val COMPLETE = "All 12 words verified."
     const val REJECTED = "Not a seed word. Check the spelling."
     const val CHECKSUM_TITLE = "That's not a valid seed phrase."
-    const val CHECKSUM_BODY = "One of the words is probably mistyped. Tap any word below to fix it."
+    const val CHECKSUM_BODY = "One of the words is probably mistyped. Tap any word to fix it."
     const val PASTE_LINK = "Paste seed phrase"
     const val PASTE_UNUSABLE = "Nothing in the clipboard looked like a seed phrase."
 

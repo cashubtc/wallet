@@ -197,6 +197,11 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
     /// When the selected receiver last sent anything over its Noise session.
     private var lastHeardFromReceiverMs: Int64 = 0
     private var pendingReceiptGate: AsyncGate<CashuPaymentReceiptPayload>?
+    /// Set right before the first token packet, while the phase is still `.sending`: from then on
+    /// a receiver that leaves no longer turns the payment down.
+    private var ecashOnItsWay = false
+    /// The receiver left while the phase was `.sending` and before the ecash was on its way.
+    private var withdrawnBeforeSending = false
     private var pendingRejectionReason: PaymentReceiptReason?
     /// The offer whose emojis are on screen, while `.verifying`.
     private var verifyingOffer: AuthenticatedOffer?
@@ -852,6 +857,8 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
             else { return .none }
             switch _state.phase {
             case .sending:
+                if ecashOnItsWay { return .none }
+                withdrawnBeforeSending = true
                 // deliverToken is still making sure the receiver is there: answer in its place.
                 return .answerDelivery(activeId, pendingOfferGate, pendingReceiptGate)
             case .handshaking, .verifying, .readyToConfirm:
@@ -971,6 +978,8 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
         let oldGate = lock.withLock { () -> AsyncGate<CashuPaymentReceiptPayload>? in
             let prev = pendingReceiptGate
             pendingReceiptGate = receiptGate
+            ecashOnItsWay = false
+            withdrawnBeforeSending = false
             return prev
         }
         oldGate?.cancel()
@@ -1014,7 +1023,11 @@ final class BitchatSendSession: MeshRouterCallbacks, @unchecked Sendable {
 
         let reached = try await checkReceiverReachable(offer)
         // The receiver may have withdrawn its request in the meantime.
-        let check = receiptGate.isCompleted ? ReceiverCheck.rejected : reached
+        let check = lock.withLock { () -> ReceiverCheck in
+            if withdrawnBeforeSending || receiptGate.isCompleted { return .rejected }
+            ecashOnItsWay = reached == .reachable
+            return reached
+        }
         // After a rejected SELECT the receipt is already in: handle it without sending ecash.
         let sent = check == .reachable && router.sendNoisePayload(
             peerId: peerId,

@@ -96,4 +96,13 @@ class RestoreProgressStateTest {
         assertTrue(state.finishing)
         assertNull(state.errorMessage)
     }
+
+    @Test
+    fun onlyTheWelcomeRestoreSendsPeopleToSettingsWhenNothingIsFound() = runBlocking {
+        val state = state(first) { recovered(it).copy(unspent = 0) }
+        state.restoreAll()
+
+        assertEquals("No funds found on these mints.", state.subhead(inSettings = true))
+        assertTrue(state.subhead.endsWith("continue and restore them in Settings."))
+    }
 }

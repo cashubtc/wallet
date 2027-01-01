@@ -10,6 +10,24 @@ import com.cashu.me.model.WalletTransaction
 internal object MintReceiptProjection {
     private data class Key(val mint: String, val unit: String, val quote: String)
 
+    /**
+     * A failed attempt to claim a BOLT11 payment is not a failed payment. While
+     * the mint still holds the money the wallet tries again, so the receipt
+     * stays pending. [paidQuoteIds] are the quotes paid but not yet issued.
+     */
+    fun keepingClaimable(
+        transactions: List<WalletTransaction>,
+        paidQuoteIds: Set<String>,
+    ): List<WalletTransaction> = transactions.map { tx ->
+        if (tx.status == TransactionStatus.Failed && tx.type == TransactionType.Incoming &&
+            tx.paymentMethod == PaymentMethodKind.Bolt11 && tx.quoteId in paidQuoteIds
+        ) {
+            tx.copy(status = TransactionStatus.Pending)
+        } else {
+            tx
+        }
+    }
+
     fun project(transactions: List<WalletTransaction>): List<WalletTransaction> {
         val groups = transactions.indices.filter { index ->
             val tx = transactions[index]

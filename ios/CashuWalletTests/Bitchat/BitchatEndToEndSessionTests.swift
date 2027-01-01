@@ -1388,6 +1388,31 @@ final class BitchatEndToEndSessionTests: XCTestCase {
         delivery.cancel()
     }
 
+    func testReceiverThatClosesWhileTheEcashGoesOutDoesNotTurnItIntoAFailure() async throws {
+        let pair = makePair(requestId: "req-crossing", receiverName: "Barista", payerName: "Alice")
+        defer { pair.stop() }
+        try await matchAndSettle(pair)
+        // The request is withdrawn while the first token packet is on the air.
+        var closed = false
+        pair.senderTransport.loseFrame = { frame in
+            if !closed, Self.type(of: frame) == .noiseEncrypted {
+                closed = true
+                pair.receive.stop()
+                Thread.sleep(forTimeInterval: 0.15)
+            }
+            return false
+        }
+        let delivery = Task {
+            try await pair.send.deliverToken(token: "cashuBsent", amount: 21, unit: "sat", mintUrl: nil)
+        }
+        try await waitUntil(timeoutSeconds: 2) { closed && pair.send.currentState.phase != .sending }
+        try await Task.sleep(nanoseconds: 200_000_000)
+
+        XCTAssertEqual(pair.send.currentState.phase, .waitingReceipt)
+        XCTAssertNil(pair.send.currentState.rejection)
+        delivery.cancel()
+    }
+
     func testLeavingThePayScreenFreesTheReceiverAtOnce() async throws {
         let clock = OffsetClock()
         let pair = makePair(requestId: "req-leave", receiverName: "Barista", payerName: "Alice", clockMs: { clock.now() })

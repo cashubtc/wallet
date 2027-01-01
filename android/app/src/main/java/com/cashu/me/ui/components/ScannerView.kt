@@ -203,6 +203,7 @@ fun ScannerView(
         CameraPermissionState.CanRequest -> CameraPermissionView(
             title = "Camera Access Needed",
             message = "Allow camera access to scan QR codes.",
+            quickActions = quickActions,
             actionText = "Allow Camera",
             onAction = { requestCameraPermission() },
             onClose = onClose,
@@ -210,6 +211,7 @@ fun ScannerView(
         CameraPermissionState.NeedsSettings -> CameraPermissionView(
             title = "Camera Access Needed",
             message = "Camera access is turned off. Enable it in Settings to scan QR codes.",
+            quickActions = quickActions,
             actionText = "Open Settings",
             onAction = {
                 context.startActivity(
@@ -227,6 +229,7 @@ fun ScannerView(
         CameraPermissionView(
             title = "Camera Unavailable",
             message = message,
+            quickActions = quickActions,
             actionText = "Try Again",
             onAction = { cameraError = null },
             onClose = onClose,
@@ -321,26 +324,7 @@ private fun ScannerStatusOverlay(
                 )
             }
         } else {
-            quickActions.forEach { action ->
-                FilledTonalButton(
-                    onClick = action.onClick,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(percent = 50),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 11.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = Color.White.copy(alpha = 0.18f),
-                        contentColor = Color.White,
-                    ),
-                ) {
-                    Icon(
-                        imageVector = action.icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
-                    Text(action.label)
-                }
-            }
+            ScannerQuickActionButtons(quickActions)
             Text(
                 text = promptText,
                 color = Color.White,
@@ -370,10 +354,36 @@ private fun ScannerStatusOverlay(
     }
 }
 
+/** The ways to fill the scanner in without a camera. */
+@Composable
+private fun ScannerQuickActionButtons(quickActions: List<ScannerQuickAction>) {
+    quickActions.forEach { action ->
+        FilledTonalButton(
+            onClick = action.onClick,
+            modifier = Modifier.heightIn(min = 48.dp),
+            shape = RoundedCornerShape(percent = 50),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 11.dp),
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = Color.White.copy(alpha = 0.18f),
+                contentColor = Color.White,
+            ),
+        ) {
+            Icon(
+                imageVector = action.icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+            Text(action.label)
+        }
+    }
+}
+
 @Composable
 private fun CameraPermissionView(
     title: String,
     message: String,
+    quickActions: List<ScannerQuickAction> = emptyList(),
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
     showsProgress: Boolean = false,
@@ -437,6 +447,7 @@ private fun CameraPermissionView(
                     ),
                 )
             }
+            ScannerQuickActionButtons(quickActions)
         }
     }
 }

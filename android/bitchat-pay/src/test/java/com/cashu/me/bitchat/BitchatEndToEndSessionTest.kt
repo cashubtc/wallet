@@ -1326,6 +1326,31 @@ class BitchatEndToEndSessionTest {
     }
 
     @Test
+    fun `a receiver that closes while the ecash goes out does not turn it into a failure`() = runBlocking {
+        val phones = twoPhones()
+        selectMatchAndSettle(phones)
+        // The request is withdrawn while the first token packet is on the air.
+        val closed = AtomicInteger(0)
+        phones.senderTransport.dropOutbound = { raw ->
+            if (BinaryProtocol.decode(raw)?.type == MessageType.NOISE_ENCRYPTED.value && closed.getAndIncrement() == 0) {
+                phones.receiveSession.stop()
+            }
+            false
+        }
+        val delivery = launch(Dispatchers.Default) {
+            phones.sendSession.deliverToken("cashuBo2F0_sent", 21L, "sat", mintUrl = null)
+        }
+        waitUntil(2_000) { closed.get() > 0 }
+        waitUntil(2_000) { phones.sendSession.state.value.phase != BitchatSendPhase.Sending }
+        delay(200)
+
+        assertEquals(BitchatSendPhase.WaitingReceipt, phones.sendSession.state.value.phase)
+        assertNull(phones.sendSession.state.value.rejection)
+        delivery.cancel()
+        phones.stop()
+    }
+
+    @Test
     fun `leaving the pay screen frees the receiver at once`() = runBlocking {
         val phones = twoPhones()
         selectMatchAndSettle(phones)

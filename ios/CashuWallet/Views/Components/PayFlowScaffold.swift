@@ -71,9 +71,15 @@ struct PayFlowScaffold<TopAccessory: View, Hero: View, Details: View, Footer: Vi
                         // run on behind the buttons under iOS's own soft scroll edge
                         // effect: what's below (a New mint note) can be seen to be
                         // there, not just a line fading out above Receive.
-                        anchoredScroll(topInset: topInset)
+                        let scroll = anchoredScroll(topInset: topInset)
                             .scrollEdgeEffectStyle(.soft, for: .bottom)
-                            .safeAreaBar(edge: .bottom, spacing: 0) { footer }
+                        if Footer.self == EmptyView.self {
+                            // An empty bar still lies over the scroll view and takes
+                            // the taps meant for the hero and the details.
+                            scroll
+                        } else {
+                            scroll.safeAreaBar(edge: .bottom, spacing: 0) { footer }
+                        }
                     } else {
                         anchoredScroll(topInset: topInset)
                             .modifier(PayFlowBottomScrollFade())

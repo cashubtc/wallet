@@ -213,7 +213,7 @@ furniture. The line only speaks when it has news.
 | Entering | *(nothing)* |
 | All twelve in | "All 12 words verified." |
 | Word refused | "Not a seed word. Check the spelling." |
-| Checksum failed | "That's not a valid seed phrase." / "One of the words is probably mistyped. Tap any word below to fix it." |
+| Checksum failed | "That's not a valid seed phrase." / "One of the words is probably mistyped. Tap any word to fix it." |
 | Pasted fewer than 12 | "Pasted N words. Enter the rest." |
 | Pasted 12, one bad | "Pasted 12 words, but word N isn't in the list." |
 | Clipboard unusable | "Nothing in the clipboard looked like a seed phrase." |
@@ -221,7 +221,7 @@ furniture. The line only speaks when it has news.
 Rules this generalizes to:
 
 - **Tell them what to do, not what the field is.** The checksum recovery line
-  is "Tap any word below to fix it", not "Seed word 3 of 12" — the ordinal is
+  is "Tap any word to fix it", not "Seed word 3 of 12" — the ordinal is
   already on the card and the rail already shows the position. Copy earns its
   place by saying something the layout cannot; the old "Press space after each
   word" helper was cut on exactly this rule once the keyboard's Next key made
@@ -229,7 +229,7 @@ Rules this generalizes to:
 - **An error that can't be localised must still point somewhere.** A BIP-39
   checksum failure proves one of the twelve is wrong but never which. "That
   seed phrase doesn't look right" (the old string) left the user with no move.
-  The replacement names the recovery — "Tap any word below to fix it" — and the
+  The replacement names the recovery — "Tap any word to fix it" — and the
   UI puts all twelve within reach to make that true.
 - **Say what landed, then what's left.** Paste outcomes report the count that
   went in *and* the next action, because a partial paste looks identical to a

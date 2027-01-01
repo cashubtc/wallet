@@ -40,6 +40,15 @@ struct RestoreWalletView: View {
             }
         }
         .animation(CashuMotion.stepSwap, value: step)
+        .backdropSheet(isPresented: $restore.isConfirmingReplacement) {
+            ActionConfirmationSheet(
+                title: "Replace your wallet?",
+                message: "This seed phrase belongs to a different wallet. Restoring it removes the wallet on this device, including its ecash. Make sure you have backed up its seed phrase before continuing.",
+                actionLabel: "Replace",
+                destructive: true,
+                action: replaceAndProceed
+            )
+        }
         .navigationTitle("Restore")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
@@ -346,10 +355,16 @@ struct RestoreWalletView: View {
     }
 
     private func initializeAndProceed() {
-        restore.install(using: walletManager) {
-            backGate.stepChanged()
-            step = .mints
-        }
+        restore.installUnlessReplacing(using: walletManager, onInstalled: showMints)
+    }
+
+    private func replaceAndProceed() {
+        restore.install(using: walletManager, onInstalled: showMints)
+    }
+
+    private func showMints() {
+        backGate.stepChanged()
+        step = .mints
     }
 
     private func addMintUrl() {

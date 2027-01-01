@@ -213,9 +213,42 @@ enum CameraAuthorizationState: Equatable, Sendable {
     }
 }
 
+/// The ways to fill the scanner in without a camera.
+private struct ScannerQuickFillButtons: View {
+    let fills: [ScannerWrapperView.ScannerQuickFill]
+    let onValue: (String) -> Void
+
+    var body: some View {
+        ForEach(fills) { fill in
+            Button {
+                HapticFeedback.selection()
+                guard let value = fill.resolveValue()?.trimmingCharacters(in: .whitespacesAndNewlines),
+                      !value.isEmpty else {
+                    return
+                }
+                onValue(value)
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: fill.systemImage)
+                    Text(fill.title)
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 11)
+                .background(.ultraThinMaterial, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Use this instead of scanning")
+        }
+    }
+}
+
 private struct ScannerCameraStatusView: View {
     let title: String
     let message: String
+    var quickFills: [ScannerWrapperView.ScannerQuickFill] = []
+    var onQuickFill: (String) -> Void = { _ in }
     var actionTitle: String?
     var showsProgress = false
     var action: (() -> Void)?
@@ -255,6 +288,8 @@ private struct ScannerCameraStatusView: View {
                     .buttonStyle(PressableButtonStyle())
                     .frame(maxWidth: 320)
                 }
+
+                ScannerQuickFillButtons(fills: quickFills, onValue: onQuickFill)
             }
             .foregroundStyle(.white)
             .padding(32)
@@ -371,6 +406,8 @@ struct ScannerWrapperView: View {
                         ScannerCameraStatusView(
                             title: "Camera Unavailable",
                             message: cameraFailureMessage,
+                            quickFills: resolvedQuickFills,
+                            onQuickFill: processCompleteContent,
                             actionTitle: "Try Again",
                             action: retryCamera
                         )
@@ -404,13 +441,17 @@ struct ScannerWrapperView: View {
                     ScannerCameraStatusView(
                         title: "Camera Access Needed",
                         message: "Camera access is turned off. Enable it in Settings to scan QR codes.",
+                        quickFills: resolvedQuickFills,
+                        onQuickFill: processCompleteContent,
                         actionTitle: "Open Settings",
                         action: openCameraSettings
                     )
                 case .restricted:
                     ScannerCameraStatusView(
                         title: "Camera Unavailable",
-                        message: "Camera access is restricted on this device. Check Screen Time or device-management settings."
+                        message: "Camera access is restricted on this device. Check Screen Time or device-management settings.",
+                        quickFills: resolvedQuickFills,
+                        onQuickFill: processCompleteContent
                     )
                 }
 
@@ -443,28 +484,7 @@ struct ScannerWrapperView: View {
                             .padding(.horizontal, 40)
                         } else {
                             VStack(spacing: 12) {
-                                ForEach(resolvedQuickFills) { fill in
-                                    Button {
-                                        HapticFeedback.selection()
-                                        guard let value = fill.resolveValue()?.trimmingCharacters(in: .whitespacesAndNewlines),
-                                              !value.isEmpty else {
-                                            return
-                                        }
-                                        processCompleteContent(value)
-                                    } label: {
-                                        HStack(spacing: 8) {
-                                            Image(systemName: fill.systemImage)
-                                            Text(fill.title)
-                                        }
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal, 18)
-                                        .padding(.vertical, 11)
-                                        .background(.ultraThinMaterial, in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                    .accessibilityHint("Use this instead of scanning")
-                                }
+                                ScannerQuickFillButtons(fills: resolvedQuickFills, onValue: processCompleteContent)
 
                                 Text(promptText ?? "Scan Cashu Token, Payment Request, or Bitcoin Address")
                                     .foregroundStyle(.white)

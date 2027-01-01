@@ -9,6 +9,22 @@ enum MintReceiptProjection {
         let quote: String
     }
 
+    /// A failed attempt to claim a BOLT11 payment is not a failed payment. While
+    /// the mint still holds the money the wallet tries again, so the receipt
+    /// stays pending. `paidQuoteIDs` are the quotes paid but not yet issued.
+    static func keepingClaimable(
+        _ transactions: [WalletTransaction],
+        paidQuoteIDs: Set<String>
+    ) -> [WalletTransaction] {
+        transactions.map { tx in
+            guard tx.status == .failed, tx.type == .incoming, tx.paymentMethod == .bolt11,
+                  let quote = tx.quoteId, paidQuoteIDs.contains(quote) else { return tx }
+            var claimable = tx
+            claimable.status = .pending
+            return claimable
+        }
+    }
+
     static func project(_ transactions: [WalletTransaction]) -> [WalletTransaction] {
         var groups: [Key: [Int]] = [:]
         for (index, tx) in transactions.enumerated() {
