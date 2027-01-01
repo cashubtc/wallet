@@ -1,5 +1,8 @@
 import SwiftUI
 
+/// Mint chooser for a Cashu request. Full height: the request page is a
+/// full-screen cover, and on a device iOS leaves a shorter sheet over one out
+/// of the accessibility tree.
 struct CashuRequestMintPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(WalletMints.self) private var walletMints
@@ -49,8 +52,15 @@ struct CashuRequestMintPickerSheet: View {
             .background(Color.clear)
             .navigationTitle("Mint")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    SheetCloseButton()
+                }
+            }
         }
-        .compactBottomSheetSurface()
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        .walletSheetSurface(fillsScreen: true)
     }
 
     private func select(_ mintUrl: String?) {

@@ -385,34 +385,40 @@ struct NearbyReceiveRow: View {
     }
 }
 
-/// Edits the name payers see: one field, fitted to its height on the app's
-/// solid compact surface (as the mint and unit pickers), with the keyboard up
-/// as it opens. Done or Save keeps the name and closes the sheet; like the
-/// app's other small sheets it has no X, and swiping it down leaves the name
-/// as it was.
+/// Edits the name payers see: one field at the top of a full-height sheet, with
+/// the keyboard up as it opens. Done or Save keeps the name and closes the
+/// sheet; X or swiping it down leaves the name as it was. Full height because
+/// the request page is a full-screen cover, and on a device iOS leaves a
+/// shorter sheet over one out of the accessibility tree.
 struct NearbyNameEditSheet: View {
     let name: String
     let onSave: (String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         NavigationStack {
-            NearbyNameField(name: name, focusesOnAppear: true) { saved in
-                onSave(saved)
-                dismiss()
+            ScrollView {
+                NearbyNameField(name: name, focusesOnAppear: true) { saved in
+                    onSave(saved)
+                    dismiss()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 16)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 16)
-            .contentFitMeasured { contentHeight = $0 }
+            .scrollBounceBehavior(.basedOnSize)
             .navigationTitle(NearbyCopy.nearbyName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    SheetCloseButton()
+                }
+            }
         }
-        .contentFitDetent(contentHeight, estimate: 96)
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .compactBottomSheetSurface()
+        .walletSheetSurface(fillsScreen: true)
         .accessibilityIdentifier("bitchatNameSheet")
     }
 }

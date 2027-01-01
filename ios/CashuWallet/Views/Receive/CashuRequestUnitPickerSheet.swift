@@ -8,6 +8,6 @@ struct CashuRequestUnitPickerSheet: View {
     let onSelect: (String) -> Void
 
     var body: some View {
-        UnitSelectorSheet(units: units, selectedUnit: currentUnit, onSelect: onSelect, title: "Unit", usesList: true)
+        UnitSelectorSheet(units: units, selectedUnit: currentUnit, onSelect: onSelect, title: "Unit", fillsScreen: true)
     }
 }

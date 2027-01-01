@@ -8,7 +8,9 @@ struct UnitSelectorSheet: View {
     let selectedUnit: String
     let onSelect: (String) -> Void
     var title = "Select Unit"
-    var usesList = false
+    /// Full height, with a close button: for a page in a full-screen cover, where
+    /// iOS leaves a shorter sheet out of the accessibility tree.
+    var fillsScreen = false
 
     /// Measured height of the rows, driving a content-fit detent so the sheet
     /// hugs its units instead of stretching to `.medium`. Mirrors `AddMintToPaySheet`.
@@ -17,7 +19,7 @@ struct UnitSelectorSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if usesList {
+                if fillsScreen {
                     List(units, id: \.self) { unit in
                         Button(action: { select(unit) }) { unitRow(unit) }
                             .listRowSeparator(.hidden)
@@ -33,10 +35,17 @@ struct UnitSelectorSheet: View {
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if fillsScreen {
+                    ToolbarItem(placement: .cancellationAction) {
+                        SheetCloseButton()
+                    }
+                }
+            }
         }
-        .contentFitDetent(rowsHeight, enabled: !usesList)
+        .contentFitDetent(rowsHeight, enabled: !fillsScreen)
         .presentationDragIndicator(.visible)
-        .compactBottomSheetSurface()
+        .walletSheetSurface(fillsScreen: fillsScreen)
     }
 
     private var scrollRows: some View {

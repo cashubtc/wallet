@@ -223,8 +223,6 @@ def tap_until(phone, pat, expect, tries=4, timeout=3):
     raise AssertionError(f"{phone.name}: {expect!r} never came after {pat!r}; on screen: {texts(phone)}")
 
 
-# Row centres of the iPhone mint sheet, in points, in the order the mints were added.
-IOS_MINT_ROWS = {"Any mint": 540, "ucash": 609, "Testnut": 676, "mutinynet": 742}
 TEST_MINTS = r"mutinynet|Testnut"
 
 
@@ -244,18 +242,9 @@ def open_request(phone, amount=None, mint="mutinynet"):
             phone.tap_at(k["x"], k["y"]); time.sleep(0.12)
         wait(phone, r"^New Request$", 5); time.sleep(0.5)
     if mint:
-        if phone is ios:
-            # Known issue NB-05: the mint sheet is missing from the accessibility tree, so pick by place.
-            tap(phone, r"^Choose a mint$|^Mint$", 5, index=0); time.sleep(1.3)
-            if find(phone, mint):
-                tap(phone, mint)
-            else:
-                phone.tap_at(150, IOS_MINT_ROWS[mint])
-            time.sleep(0.8)
-        else:
-            tap_until(phone, r"^Choose a mint$|^Mint$", mint)
-            time.sleep(0.4)
-            tap(phone, mint)
+        tap_until(phone, r"^Choose a mint$|^Mint$", mint)
+        time.sleep(0.4)
+        tap(phone, mint)
         wait(phone, r"^New Request$", 5)
         if not find(phone, mint):
             raise AssertionError(f"{phone.name}: mint not set: {texts(phone)}")

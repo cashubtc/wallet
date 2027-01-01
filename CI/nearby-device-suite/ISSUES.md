@@ -131,7 +131,7 @@ Order: most important first; the numbers are only names.
 
 ## NB-05 iPhone: the "Choose a mint" sheet of a Cashu Request is missing from the accessibility tree (medium)
 
-**Open.** Narrowed down: on the iPhone, iOS leaves out a sheet of medium or content height when it is opened from a full-screen cover. An empty SwiftUI page does the same; a large sheet, or one opened from a normal page or from another sheet, is read. The simulator does not show it. `accessibilityAddTraits(.isModal)` and `accessibilityViewIsModal` do not help. Making the mint picker and the name sheet large would, but changes the design. Listen with VoiceOver first.
+**Changed after the runs below, on 29 December 2026:** the mint, unit and name sheets now open at full height. On the iPhone, iOS leaves out a sheet of medium or content height when it is opened from a full-screen cover. An empty SwiftUI page does the same; a large sheet, or one opened from a normal page or from another sheet, is read. The simulator does not show it. `accessibilityAddTraits(.isModal)` and `accessibilityViewIsModal` do not help. Not yet listened to with VoiceOver itself.
 
 - **Case:** E3.
 - **Steps:** iPhone, Receive, Ecash, tap the mint row. Read the screen with an
