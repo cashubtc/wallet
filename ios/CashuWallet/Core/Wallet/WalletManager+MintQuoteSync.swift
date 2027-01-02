@@ -19,56 +19,65 @@ extension WalletManager {
     /// Reconcile one persisted quote against its mint. The returned counters
     /// distinguish "the Lightning payment arrived" from "the ecash was
     /// actually issued"; callers must never present success from the former.
-    /// Does not touch the global loading flag.
+    ///
+    /// The caller only waits for it: the check and the issuance are the
+    /// wallet's and finish even when the screen that asked has closed.
+    /// `confirmationOwner` is nil for a quote the wallet pays itself, which is
+    /// never a payment received.
     @discardableResult
     func refreshPendingMintQuote(
         quoteId: String,
-        force: Bool = false,
-        observingQuoteID: String? = nil
+        confirmationOwner: ReceiveConfirmationOwner?,
+        force: Bool = false
     ) async -> MintQuoteReconciliationResult? {
-        var shouldObserveOnchain = false
-        let result: MintQuoteReconciliationResult?
-        do {
-            result = try await operationCoordinator.perform(
+        await Task {
+            try? await operationCoordinator.perform(
                 kind: .mintQuote,
-                resourceID: quoteId
-            ) {
-                guard let result = await self.reconcileMintQuoteAssumingLease(quoteId: quoteId, force: force) else {
-                    await self.loadTransactionsAssumingWalletOperationLease(
-                        includeRemoteObservations: false
-                    )
-                    shouldObserveOnchain = observingQuoteID != nil
-                    return nil
-                }
-                // A previous status observer may already have recovered the
-                // saga. Settled receives still need their visible balance read.
-                if result.newlyIssued > 0 || result.hasSettledPayment {
-                    await self.refreshBalanceAssumingWalletOperationLease()
-                }
-                if self.shouldReloadTransactionsAfterMintQuoteRefresh(
+                resourceID: quoteId,
+                protectsBackgroundExecution: true
+            ) { lease in
+                await self.refreshPendingMintQuote(
+                    holding: lease,
                     quoteId: quoteId,
-                    result: result
-                ) {
-                    await self.loadTransactionsAssumingWalletOperationLease(
-                        includeRemoteObservations: false
-                    )
-                    shouldObserveOnchain = observingQuoteID != nil && result.quote.paymentMethod == .onchain
-                }
-                return result
+                    confirmationOwner: confirmationOwner,
+                    force: force
+                )
             }
-        } catch {
+        }.value
+    }
+
+    private func refreshPendingMintQuote(
+        holding lease: borrowing WalletLease,
+        quoteId: String,
+        confirmationOwner: ReceiveConfirmationOwner?,
+        force: Bool
+    ) async -> MintQuoteReconciliationResult? {
+        guard let result = await reconcileMintQuote(holding: lease, quoteId: quoteId, force: force) else {
+            await loadTransactions(holding: lease, includeRemoteObservations: false)
             return nil
         }
-
-        if shouldObserveOnchain, let observingQuoteID {
-            await refreshOnchainDepositObservations(observingQuoteID: observingQuoteID)
+        // Another path may already have recovered the saga. Settled receives
+        // still need their visible balance read.
+        if result.newlyIssued > 0 || result.hasSettledPayment {
+            await refreshBalance(holding: lease)
         }
+        if shouldReloadTransactionsAfterMintQuoteRefresh(quoteId: quoteId, result: result) {
+            await loadTransactions(holding: lease, includeRemoteObservations: false)
+        }
+        if let confirmationOwner, !isMintTransferQuote(quoteId) {
+            postReceivedMintNotification(
+                amount: result.newlyIssued, unit: result.quote.unit, confirmationOwner: confirmationOwner
+            )
+        }
+        // Last, so a screen that shows the outcome finds the balance and the
+        // history already there.
+        focusedMintQuoteMonitor.publish(result.quote, retryStatus: result.retryStatus, isIssuing: false)
         return result
     }
 
     /// Skip full SQLite + UserDefaults history rebuilds on unchanged unpaid
-    /// Lightning ticks while a receive sheet polls every 2 seconds. On-chain
-    /// quotes still reload so scoped explorer observations keep updating.
+    /// Lightning ticks while a receive sheet watches its quote. On-chain
+    /// quotes still reload so their row keeps the stage of the deposit.
     private func shouldReloadTransactionsAfterMintQuoteRefresh(
         quoteId: String,
         result: MintQuoteReconciliationResult
@@ -106,29 +115,72 @@ extension WalletManager {
         return MintQuoteSchedulePolicy.retryStatus(for: record)
     }
 
-    func shouldAttemptMintQuote(quoteID: String) -> Bool {
-        MintQuoteSchedulePolicy.shouldAttempt(
-            record: walletStore.loadMintQuoteSchedules()[quoteID], now: Date(), force: false
+    // MARK: - Watching a quote on screen
+
+    /// Whether a quote on screen has been paid, and whether it has been minted.
+    ///
+    /// The quote is watched for as long as the stream is read, and the stream
+    /// finishes when nothing more can happen to it: it was paid and issued, or
+    /// its Lightning invoice ran out unpaid. A reusable offer never finishes.
+    /// What the screen finds paid is issued by the wallet, which finishes that
+    /// after the screen has gone. `confirmationOwner` is nil for a quote the
+    /// wallet pays itself.
+    func watchMintQuote(
+        quoteID: String,
+        confirmationOwner: ReceiveConfirmationOwner?
+    ) -> AsyncStream<WatchedMintQuote> {
+        focusedMintQuoteMonitor.watch(
+            quoteID: quoteID,
+            changes: [mintQuoteUpdates(quoteID: quoteID), onchainDepositSightings(quoteID: quoteID)],
+            refresh: { quoteID in
+                let result = await self.refreshPendingMintQuote(
+                    quoteId: quoteID, confirmationOwner: confirmationOwner
+                )
+                return result?.wasChecked == true ? result?.quote : nil
+            }
         )
     }
 
-    // MARK: - Foreground polling
-
-    /// Called from a lifecycle-bound detail task. The balance and local receipt
-    /// are refreshed before feedback; unrelated quotes/explorers are not polled.
-    func monitorDisplayedMintQuote(quoteID: String, homeHaptic: Bool) async {
-        await focusedMintQuoteMonitor.monitor(quoteID: quoteID) { quoteID in
-            let result = await self.refreshPendingMintQuote(
-                quoteId: quoteID, observingQuoteID: quoteID
-            )
-            if let result, result.newlyIssued > 0, !self.isMintTransferQuote(quoteID) {
-                self.postReceivedMintNotification(
-                    amount: result.newlyIssued, unit: result.quote.unit, homeHaptic: homeHaptic
-                )
+    /// The mint's own updates, for wallets that allow websockets.
+    private func mintQuoteUpdates(quoteID: String) -> AsyncStream<Void> {
+        guard SettingsManager.shared.useWebsockets else { return AsyncStream { $0.finish() } }
+        return .mintQuoteUpdates(quoteID: quoteID) {
+            // Opening the subscription touches the wallet and is serialized;
+            // waiting for its updates is not.
+            try await self.operationCoordinator.perform(kind: .mintQuote, resourceID: quoteID) { _ in
+                try await self.lightningService.subscribeToMintQuote(quoteId: quoteID)
             }
-            return result?.quote
         }
     }
+
+    /// New block explorer sightings of a deposit to a watched address. Until
+    /// the mint credits a deposit, the explorer is the only source for "in
+    /// mempool" and confirmations (DESIGN.md → On-chain receive status), and
+    /// since the mint credits on its own confirmation threshold, each new
+    /// sighting is a reason to ask it.
+    private func onchainDepositSightings(quoteID: String) -> AsyncStream<Void> {
+        .signals { signal in
+            var lastSighting: OnchainPaymentObservation?
+            while !Task.isCancelled {
+                let stored = try? await self.operationCoordinator.perform(kind: .history, resourceID: quoteID) { _ in
+                    await self.lightningService.storedMintQuote(quoteId: quoteID)
+                }
+                // A quote that cannot be read right now is looked at again.
+                if let quote = stored {
+                    guard quote.paymentMethod == .onchain, quote.amountPaid == 0 else { return }
+                    if let sighting = await self.observeOnchainDeposit(quote: quote), !Task.isCancelled,
+                       sighting != lastSighting {
+                        lastSighting = sighting
+                        self.focusedMintQuoteMonitor.publishDeposit(sighting, for: quote)
+                        signal()
+                    }
+                }
+                try? await Task.sleep(for: self.onchainSightingInterval)
+            }
+        }
+    }
+
+    // MARK: - Foreground polling
 
     /// While the app is active, re-check pending quotes every
     /// `pendingQuotePollInterval` so a payment lands on its own — e.g. a
@@ -180,7 +232,6 @@ extension WalletManager {
     /// - Parameter force: `false` (poll / startup / History open) only runs
     ///   when the repository lane is idle; `true` (pull-to-refresh) preempts.
     func syncPendingMintQuotes(force: Bool = false) async {
-        guard force || !focusedMintQuoteMonitor.isActive else { return }
         if force {
             // Run in an unstructured task so SwiftUI `.refreshable` cancellation
             // cannot abort a mid-flight mint before balance & history refresh.
@@ -188,8 +239,8 @@ extension WalletManager {
                 guard let self else { return }
                 var shouldObserveOnchain = false
                 do {
-                    shouldObserveOnchain = try await self.operationCoordinator.perform(kind: .quotePoll) {
-                        await self.mintUnissuedQuotesAcrossWallets(force: true)
+                    shouldObserveOnchain = try await self.operationCoordinator.perform(kind: .quotePoll) { lease in
+                        await self.mintUnissuedQuotesAcrossWallets(holding: lease, force: true)
                     }
                 } catch {
                     // Best-effort: coordinator may reject if the wallet is shutting down.
@@ -204,8 +255,8 @@ extension WalletManager {
 
         var shouldObserveOnchain = false
         do {
-            try await operationCoordinator.performIfIdle(kind: .quotePoll) {
-                shouldObserveOnchain = await self.mintUnissuedQuotesAcrossWallets(force: false)
+            try await operationCoordinator.performIfIdle(kind: .quotePoll) { lease in
+                shouldObserveOnchain = await self.mintUnissuedQuotesAcrossWallets(holding: lease, force: false)
             }
         } catch {
             // Passive maintenance is best effort and will run again next tick.
@@ -215,17 +266,16 @@ extension WalletManager {
         }
     }
 
-    private func mintUnissuedQuotesAcrossWallets(force: Bool) async -> Bool {
+    private func mintUnissuedQuotesAcrossWallets(holding lease: borrowing WalletLease, force: Bool) async -> Bool {
         guard walletRepository != nil else { return false }
-        guard force || !focusedMintQuoteMonitor.isActive else { return false }
         lastMintQuoteSyncAt = Date()
 
         var recoveredAny = false
         if force {
-            recoveredAny = await recoverIncompleteSagasAssumingWalletOperationLease()
+            recoveredAny = await recoverIncompleteSagas(holding: lease)
         }
 
-        await failEndedMintTransfersAssumingWalletOperationLease()
+        await failEndedMintTransfers(holding: lease)
         let transfers = walletStore.loadMintTransfers()
         let transferQuoteIDs = transfers.ownedMintQuoteIDs
 
@@ -260,21 +310,22 @@ extension WalletManager {
         // the user confirms.
         quoteIDs.subtract(transfers.draftMintQuoteIDs)
 
-        guard force || !focusedMintQuoteMonitor.isActive else { return false }
         let selection = MintQuoteSchedulePolicy.select(
             quoteIDs: quoteIDs,
             existing: walletStore.loadMintQuoteSchedules(),
             now: Date(),
             force: force,
-            reopenedQuoteIDs: reopenedQuoteIDs
+            reopenedQuoteIDs: reopenedQuoteIDs,
+            // The screens that show these check them; the rest still get their turn.
+            watchedQuoteIDs: force ? [] : focusedMintQuoteMonitor.watchedQuoteIDs
         )
         walletStore.saveMintQuoteSchedules(selection.records)
 
         var mintedAny = false
         for quoteID in selection.quoteIDs {
             if !force && Task.isCancelled { break }
-            guard force || !focusedMintQuoteMonitor.isActive else { break }
-            guard let result = await reconcileMintQuoteAssumingLease(quoteId: quoteID, force: force) else { continue }
+            guard let result = await reconcileMintQuote(holding: lease, quoteId: quoteID, force: force) else { continue }
+            focusedMintQuoteMonitor.publish(result.quote, retryStatus: result.retryStatus, isIssuing: false)
             if result.newlyIssued > 0 {
                 mintedAny = true
                 // A transfer finishing late is the user's own money arriving,
@@ -283,7 +334,7 @@ extension WalletManager {
                     postReceivedMintNotification(
                         amount: result.newlyIssued,
                         unit: result.quote.unit,
-                        homeHaptic: true
+                        confirmationOwner: .home
                     )
                 }
             }
@@ -298,27 +349,31 @@ extension WalletManager {
         )
 
         if decision.shouldRefreshBalance {
-            await refreshBalanceAssumingWalletOperationLease()
+            await refreshBalance(holding: lease)
         }
 
         if decision.shouldReloadTransactions {
-            await loadTransactionsAssumingWalletOperationLease(
+            await loadTransactions(
+                holding: lease,
                 includeRemoteObservations: false
             )
         }
         return decision.shouldReloadTransactions && !focusedMintQuoteMonitor.isActive
     }
 
-    /// Check → mint → verify one quote while the wallet operation lane is held.
+    /// Check → mint → verify one quote.
     /// A follow-up check also resolves the important ambiguous case where the
     /// mint issued ecash but the client lost the response. If another payment
     /// arrives during the attempt, `remainingAmount` stays positive and the
     /// next foreground tick mints that new delta.
-    func reconcileMintQuoteAssumingLease(quoteId: String, force: Bool) async -> MintQuoteReconciliationResult? {
+    func reconcileMintQuote(holding lease: borrowing WalletLease, quoteId: String, force: Bool) async -> MintQuoteReconciliationResult? {
         let reconciler = MintQuoteReconciler(
             storedQuote: lightningService.storedMintQuote,
             checkQuote: lightningService.checkMintQuote,
             mintQuote: lightningService.mintTokens,
+            issuing: { quote in
+                self.focusedMintQuoteMonitor.publish(quote, retryStatus: MintQuoteRetryStatus(), isIssuing: true)
+            },
             schedule: { self.walletStore.loadMintQuoteSchedules()[$0] },
             observed: recordMintQuoteObservation,
             failed: recordMintQuoteFailure,
@@ -330,7 +385,7 @@ extension WalletManager {
         )
         let result = await reconciler.reconcile(quoteID: quoteId, force: force)
         if let result, result.hasSettledPayment {
-            noteMintTransferIssued(quoteID: quoteId)
+            noteMintTransferIssued(holding: lease, quoteID: quoteId)
         }
         return result
     }
@@ -374,7 +429,11 @@ extension WalletManager {
         return MintQuoteSchedulePolicy.retryStatus(for: record)
     }
 
-    func postReceivedMintNotification(amount: UInt64, unit: String, homeHaptic: Bool) {
+    private func postReceivedMintNotification(
+        amount: UInt64,
+        unit: String,
+        confirmationOwner: ReceiveConfirmationOwner
+    ) {
         guard amount > 0 else { return }
         NotificationCenter.default.post(
             name: .cashuTokenReceived,
@@ -382,7 +441,7 @@ extension WalletManager {
             userInfo: [
                 "amount": amount,
                 "unit": unit,
-                "homeHaptic": homeHaptic
+                "homeHaptic": confirmationOwner == .home
             ]
         )
     }
@@ -391,8 +450,9 @@ extension WalletManager {
 
     func loadTransactions(includeRemoteObservations: Bool = true) async {
         do {
-            try await operationCoordinator.perform(kind: .history) {
-                await self.loadTransactionsAssumingWalletOperationLease(
+            try await operationCoordinator.perform(kind: .history) { lease in
+                await self.loadTransactions(
+                    holding: lease,
                     includeRemoteObservations: false
                 )
             }
@@ -408,14 +468,12 @@ extension WalletManager {
     /// Observe unissued on-chain deposit addresses against the block explorer
     /// without holding the wallet operation lane across network I/O. Reloads
     /// local history only when a sighting or txid changed.
-    func refreshOnchainDepositObservations(observingQuoteID: String? = nil) async {
+    func refreshOnchainDepositObservations() async {
         guard walletRepository != nil, db != nil else { return }
         let candidates: [TransactionService.OnchainObservationCandidate]
         do {
-            candidates = try await operationCoordinator.perform(kind: .history) {
-                await self.transactionService.unissuedOnchainQuoteCandidates(
-                    observingQuoteID: observingQuoteID
-                )
+            candidates = try await operationCoordinator.perform(kind: .history) { _ in
+                await self.transactionService.unissuedOnchainQuoteCandidates()
             }
         } catch {
             return
@@ -426,17 +484,15 @@ extension WalletManager {
         await loadTransactions(includeRemoteObservations: false)
     }
 
-    /// Internal form for workflows that already own the repository lease.
-    func loadTransactionsAssumingWalletOperationLease(
-        includeRemoteObservations: Bool = true,
-        observingQuoteID: String? = nil
+    /// For a workflow that is already inside a wallet operation, where
+    /// `loadTransactions(includeRemoteObservations:)` would wait for its own
+    /// caller.
+    func loadTransactions(
+        holding lease: borrowing WalletLease,
+        includeRemoteObservations: Bool = true
     ) async {
-        await transactionService.loadTransactions(
-            includeRemoteObservations: includeRemoteObservations,
-            observingQuoteID: observingQuoteID
-        )
+        await transactionService.loadTransactions(includeRemoteObservations: includeRemoteObservations)
         reconcileQuoteIntents()
-        objectWillChange.send()
     }
 
     /// Attach freshly-loaded incoming Lightning / on-chain transactions to the
@@ -455,21 +511,5 @@ extension WalletManager {
             guard let quoteId = tx.quoteId, ownedQuoteIds.contains(quoteId) else { continue }
             store.attachPayment(quoteId: quoteId, transactionId: tx.id, amount: tx.amount, mintUrl: tx.mintUrl)
         }
-    }
-
-    func isAlreadyIssuedMintError(_ error: Error) -> Bool {
-        let errorString = "\(error.localizedDescription) \(String(describing: error))".lowercased()
-
-        if errorString.contains("already being minted")
-            || errorString.contains("not issued")
-            || errorString.contains("not yet")
-            || errorString.contains("unissued") {
-            return false
-        }
-
-        return errorString.contains("already issued")
-            || errorString.contains("already minted")
-            || errorString.contains("quote is issued")
-            || errorString.contains("state=issued")
     }
 }

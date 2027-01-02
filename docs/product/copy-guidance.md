@@ -26,8 +26,8 @@ fills it, and a fee that couldn't be found keeps it. Never "0 sat", "Free" or
 "No fee" as a fee value.
 
 - iOS: `ReceiveTokenDetailView` review, the Cashu Request pay confirm and
-  status rows in `SendView` and `ScannerWrapperView`, and the Lightning pay
-  confirm's Network fee when the reserve is exactly zero.
+  status rows in `SendView`, and the Lightning pay confirm's Network fee when
+  the reserve is exactly zero.
 - Android: `ReceiveTokenReview`, `CashuRequestFeeEstimate` (no row for
   `NoFee`), and the `SendPaymentDetailRows` fee rows with amount 0.
 
@@ -195,7 +195,8 @@ Rules this generalizes to:
   to a dead screen with no pointer.
 
 Both platforms hold these strings in one place (`RestoreMints*` constants in
-`RestoreWalletFlow.kt`; `emptyMintListNotice` in `OnboardingView.swift`).
+`RestoreWalletFlow.kt`; `emptyMintListNotice` in
+`OnboardingRestoreMintsStage.swift`).
 
 ## Seed entry, word by word
 
@@ -212,7 +213,7 @@ furniture. The line only speaks when it has news.
 | Entering | *(nothing)* |
 | All twelve in | "All 12 words verified." |
 | Word refused | "Not a seed word. Check the spelling." |
-| Checksum failed | "That's not a valid seed phrase." / "One of the words is probably mistyped. Tap any word below to fix it." |
+| Checksum failed | "That's not a valid seed phrase." / "One of the words is probably mistyped. Tap any word to fix it." |
 | Pasted fewer than 12 | "Pasted N words. Enter the rest." |
 | Pasted 12, one bad | "Pasted 12 words, but word N isn't in the list." |
 | Clipboard unusable | "Nothing in the clipboard looked like a seed phrase." |
@@ -220,7 +221,7 @@ furniture. The line only speaks when it has news.
 Rules this generalizes to:
 
 - **Tell them what to do, not what the field is.** The checksum recovery line
-  is "Tap any word below to fix it", not "Seed word 3 of 12" — the ordinal is
+  is "Tap any word to fix it", not "Seed word 3 of 12" — the ordinal is
   already on the card and the rail already shows the position. Copy earns its
   place by saying something the layout cannot; the old "Press space after each
   word" helper was cut on exactly this rule once the keyboard's Next key made
@@ -228,7 +229,7 @@ Rules this generalizes to:
 - **An error that can't be localised must still point somewhere.** A BIP-39
   checksum failure proves one of the twelve is wrong but never which. "That
   seed phrase doesn't look right" (the old string) left the user with no move.
-  The replacement names the recovery — "Tap any word below to fix it" — and the
+  The replacement names the recovery — "Tap any word to fix it" — and the
   UI puts all twelve within reach to make that true.
 - **Say what landed, then what's left.** Paste outcomes report the count that
   went in *and* the next action, because a partial paste looks identical to a
@@ -316,5 +317,5 @@ Rules this generalizes to:
   with a reason code; the sender's phone picks its own sentence. Text from
   another device never reaches the screen.
 
-Android holds these strings in `BitchatCopy` (`ui/bitchat/BitchatCopy.kt`), and iOS holds them in `NearbyCopy` (`Views/Bitchat/NearbyCopy.swift`).
+Android holds these strings in `BitchatCopy` (`nearby/BitchatCopy.kt`), and iOS holds them in `NearbyCopy` (`Views/Bitchat/NearbyCopy.swift`).
 

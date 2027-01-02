@@ -28,51 +28,45 @@ struct AmountEntryColumn<Content: View>: View {
     }
 }
 
+extension View {
+    /// Keeps a screen's typed amount in the wallet's current unit and price.
+    ///
+    /// `current` is `typed` re-read under them (`AmountEntry.reexpressed`), and
+    /// is what the screen shows and pays. This stores that reading, so the next
+    /// change starts from the amount that was on screen. It re-reads `typed`
+    /// itself: text set in the same update, by the screen opening, is newer
+    /// than `current`.
+    func keepsAmountEntry(
+        _ typed: Binding<AmountEntry>,
+        as current: AmountEntry,
+        exact: UInt64? = nil
+    ) -> some View {
+        onChange(of: current, initial: true) { _, current in
+            typed.wrappedValue = typed.wrappedValue.reexpressed(
+                unit: current.unit,
+                display: current.display,
+                amount: exact
+            )
+        }
+    }
+}
+
 /// Family-style digit-only number pad.
 ///
-/// Used to drive a `UInt64`-shaped amount string for both Ecash and Melt flows.
+/// Types into an `AmountEntry`, which knows what its own digits count.
 /// Per-keypress selection haptics, long-press on delete clears the whole value.
 struct NumberPadAmountInput: View {
-    @Binding var amountString: String
-
-    /// How keystrokes are interpreted:
-    /// - `.display`: sats or the user's fiat — the sats↔fiat display flip.
-    /// - `.mintUnit`: a mint account unit entered directly, with `decimals`
-    ///   fraction digits (0 → integer like sats, 2 → a fraction like fiat).
-    /// Either way it reduces to a fraction-digit count, which is what decides
-    /// whether the bottom-left slot carries a decimal key or stays blank.
-    private enum Mode {
-        case display(AmountDisplayPrimary)
-        case mintUnit(decimals: Int)
-    }
-    private let mode: Mode
+    @Binding var entry: AmountEntry
 
     /// Fraction digits this pad can enter. Zero means no decimal key: sats are
     /// indivisible here, so a fraction would only produce a rounding surprise.
-    private var decimals: Int {
-        switch mode {
-        case .display(let unit): return AmountFormatter.entryDecimals(for: unit)
-        case .mintUnit(let decimals): return decimals
-        }
-    }
+    private var decimals: Int { entry.decimals }
 
     /// Bottom-left key label — the locale's separator, or blank when the active
     /// unit has no fraction. The slot is reserved either way, so the grid never
     /// shifts when the user flips sats↔fiat.
     private var separatorKey: String {
         decimals > 0 ? AmountFormatter.decimalSeparator : ""
-    }
-
-    /// Sats/fiat display-flip entry (existing call sites).
-    init(amountString: Binding<String>, unit: AmountDisplayPrimary = .sats) {
-        self._amountString = amountString
-        self.mode = .display(unit)
-    }
-
-    /// Direct entry in a mint account unit with the given fraction-digit count.
-    init(amountString: Binding<String>, decimals: Int) {
-        self._amountString = amountString
-        self.mode = .mintUnit(decimals: decimals)
     }
 
     @ScaledMetric(relativeTo: .title) private var scaledKeyHeight: CGFloat = 64
@@ -152,27 +146,27 @@ struct NumberPadAmountInput: View {
     }
 
     private func append(_ key: String) {
-        apply(AmountFormatter.entryAppendUnit(key, to: amountString, decimals: decimals))
+        apply(AmountFormatter.entryAppendUnit(key, to: entry.raw, decimals: decimals))
     }
 
     private func appendSeparator() {
-        apply(AmountFormatter.entryAppendSeparatorUnit(amountString, decimals: decimals))
+        apply(AmountFormatter.entryAppendSeparatorUnit(entry.raw, decimals: decimals))
     }
 
     private func backspace() {
-        apply(AmountFormatter.entryBackspaceUnit(amountString))
+        apply(AmountFormatter.entryBackspaceUnit(entry.raw))
     }
 
     /// A rejected key leaves the string untouched, so it gets no haptic either.
     private func apply(_ updated: String) {
-        guard updated != amountString else { return }
+        guard updated != entry.raw else { return }
         HapticFeedback.selection()
-        amountString = updated
+        entry.raw = updated
     }
 
     private func clearAll() {
-        guard !amountString.isEmpty else { return }
+        guard !entry.raw.isEmpty else { return }
         HapticFeedback.impact(.light)
-        amountString = ""
+        entry.raw = ""
     }
 }

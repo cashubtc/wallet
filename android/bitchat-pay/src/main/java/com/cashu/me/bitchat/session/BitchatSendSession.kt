@@ -93,6 +93,8 @@ class BitchatSendSession(
     /** The receiver turned down a SELECT, so no OFFER will come. */
     private class SelectRejectedException : Exception()
 
+    private class UnpaidReceiver(val peerId: String, val requestId: String)
+
     /** What [checkReceiverReachable] found out before any ecash is sent. */
     private enum class ReceiverCheck { Reachable, Rejected, Unreachable }
 
@@ -120,6 +122,14 @@ class BitchatSendSession(
     /** Kept until the receiver is left: a repeated SELECT must carry the same commitment. */
     private var pendingSelectContext: PendingSelectContext? = null
     @Volatile private var pendingReceiptGate: CompletableDeferred<CashuPaymentReceiptPayload>? = null
+
+    /**
+     * Decides who comes first when the receiver leaves just as the ecash goes out. Guards
+     * [ecashOnItsWay], which is set right before the first token packet, while the phase is still
+     * [BitchatSendPhase.Sending].
+     */
+    private val deliveryLock = Any()
+    private var ecashOnItsWay = false
     @Volatile private var pendingRejectionReason: PaymentReceiptReason? = null
     /** When the selected receiver last sent anything over its Noise session. */
     @Volatile private var lastHeardFromReceiverMs: Long = 0L
@@ -143,6 +153,7 @@ class BitchatSendSession(
                     match
                 }
                 if (removed) publishNearby()
+                handleReceiverGone(peerId, requestId = null)
             }
 
             override fun onCashuPaymentRequestBroadcast(
@@ -156,11 +167,12 @@ class BitchatSendSession(
 
             override fun onCashuPaymentCancelBroadcast(peer: VerifiedPeerInfo, payload: ByteArray) {
                 val cancel = CashuPaymentCancelBroadcast.decode(payload) ?: return
-                val existing = discoveredByRequestId[cancel.requestId] ?: return
-                if (existing.peerId.equals(peer.peerId, ignoreCase = true)) {
+                val existing = discoveredByRequestId[cancel.requestId]
+                if (existing != null && existing.peerId.equals(peer.peerId, ignoreCase = true)) {
                     discoveredByRequestId.remove(cancel.requestId)
                     publishNearby()
                 }
+                handleReceiverGone(peer.peerId, cancel.requestId)
             }
 
             override fun onNoiseEstablished(peerId: String, remoteStaticPublicKey: ByteArray) {
@@ -259,14 +271,7 @@ class BitchatSendSession(
         handshakeJob?.cancel()
         verifyJob?.cancel()
         verifyJob = null
-        val abandoned = synchronized(verifyLock) {
-            val prev = verifyingOffer?.takeIf { mutableState.value.phase == BitchatSendPhase.Verifying }
-            verifyingOffer = null
-            pendingSelectContext = null
-            matchedNoiseKeyHex = null
-            forgottenNamesakesOnMatch = emptyList()
-            prev
-        }
+        val abandoned = takeUnpaidReceiver()
         // A check stopped a moment ago is still closing its session; a new
         // attempt starts from a fresh handshake, and so with fresh emojis.
         stopResetJobs.remove(selected.peerId.lowercase())?.let { pending ->
@@ -601,20 +606,13 @@ class BitchatSendSession(
     }
 
     fun returnToNearbyList() {
-        // Leaving the emojis is not a match: the receiver stops showing them too.
-        val abandonedOffer = synchronized(verifyLock) {
-            val offer = verifyingOffer?.takeIf { mutableState.value.phase == BitchatSendPhase.Verifying }
-            verifyingOffer = null
-            pendingSelectContext = null
-            matchedNoiseKeyHex = null
-            forgottenNamesakesOnMatch = emptyList()
-            offer
-        }
+        // Leaving the emojis or the review is not a payment: the receiver stops waiting for one.
+        val abandoned = takeUnpaidReceiver()
         verifyJob?.cancel()
         verifyJob = null
         pendingRejectionReason = null
-        abandonedOffer?.let { offer ->
-            sendStopThenReset(offer.peerId, offer.requestId)
+        abandoned?.let { receiver ->
+            sendStopThenReset(receiver.peerId, receiver.requestId)
         }
         handshakeJob?.cancel()
         handshakeJob = null
@@ -673,7 +671,10 @@ class BitchatSendSession(
 
         val receiptGate = CompletableDeferred<CashuPaymentReceiptPayload>()
         pendingReceiptGate?.cancel()
-        pendingReceiptGate = receiptGate
+        synchronized(deliveryLock) {
+            ecashOnItsWay = false
+            pendingReceiptGate = receiptGate
+        }
 
         var tokenTransmitted = false
         var deferredPeerRejection = false
@@ -690,7 +691,17 @@ class BitchatSendSession(
                 )
             }
 
-            val check = checkReceiverReachable(offer)
+            val reached = checkReceiverReachable(offer)
+            // The receiver may have withdrawn its request in the meantime. Once the ecash is on
+            // its way, a receiver that leaves no longer turns the payment down.
+            val check = synchronized(deliveryLock) {
+                if (receiptGate.isCompleted) {
+                    ReceiverCheck.Rejected
+                } else {
+                    ecashOnItsWay = reached == ReceiverCheck.Reachable
+                    reached
+                }
+            }
             // After a rejected SELECT the receipt is already in: handle it without sending ecash.
             val sent = check == ReceiverCheck.Reachable && router.sendNoisePayload(
                 peerId = peerId,
@@ -907,17 +918,9 @@ class BitchatSendSession(
     }
 
     fun stop() {
-        // Closing the sheet mid-check is not a match: tell the receiver once.
-        val abandonedOffer = synchronized(verifyLock) {
-            val offer = verifyingOffer?.takeIf { mutableState.value.phase == BitchatSendPhase.Verifying }
-            verifyingOffer = null
-            pendingSelectContext = null
-            matchedNoiseKeyHex = null
-            forgottenNamesakesOnMatch = emptyList()
-            offer
-        }
-        abandonedOffer?.let { offer ->
-            runCatching { sendVerify(offer.peerId, offer.requestId, PaymentVerifyStatus.STOPPED) }
+        // Closing the sheet before paying: tell the receiver once.
+        takeUnpaidReceiver()?.let { receiver ->
+            runCatching { sendVerify(receiver.peerId, receiver.requestId, PaymentVerifyStatus.STOPPED) }
         }
         verifyJob?.cancel()
         verifyJob = null
@@ -1230,6 +1233,83 @@ class BitchatSendSession(
                 sendVerify(offer.peerId, offer.requestId, PaymentVerifyStatus.STARTED, payerNonce)
             }
         }
+    }
+
+    /**
+     * The receiver this phone connected to and has not paid, to be told that no payment is coming;
+     * null when there is none, or when ecash may already be on its way. Forgets the emoji check.
+     */
+    private fun takeUnpaidReceiver(): UnpaidReceiver? = synchronized(verifyLock) {
+        verifyingOffer = null
+        pendingSelectContext = null
+        matchedNoiseKeyHex = null
+        forgottenNamesakesOnMatch = emptyList()
+        val peerId = activeHandshakePeerId ?: return null
+        val requestId = activeRequestId ?: return null
+        when (mutableState.value.phase) {
+            BitchatSendPhase.Sending, BitchatSendPhase.WaitingReceipt, BitchatSendPhase.Success -> null
+            else -> UnpaidReceiver(peerId, requestId)
+        }
+    }
+
+    /**
+     * The receiver withdrew [requestId] or left (null: whatever it was asking for). Before ecash
+     * goes out the payment ends here, and says why. Afterwards only its receipt, or the mint, can
+     * say what became of the ecash, so nothing changes.
+     */
+    private fun handleReceiverGone(peerId: String, requestId: String?) {
+        if (!peerId.equals(activeHandshakePeerId, ignoreCase = true)) return
+        val activeId = activeRequestId ?: return
+        if (requestId != null && requestId != activeId) return
+        val before = mutableState.value.phase
+        if (before == BitchatSendPhase.Sending) {
+            synchronized(deliveryLock) {
+                if (ecashOnItsWay) return
+                // deliverToken is still making sure the receiver is there: answer in its place.
+                pendingReceiptGate?.complete(
+                    CashuPaymentReceiptPayload(
+                        requestId = activeId,
+                        status = PaymentReceiptStatus.REJECTED,
+                        reason = PaymentReceiptReason.REQUEST_INACTIVE,
+                    ),
+                )
+            }
+            pendingOfferGate?.completeExceptionally(SelectRejectedException())
+            return
+        }
+        var ended = false
+        mutableState.update { current ->
+            ended = current.phase == BitchatSendPhase.Handshaking ||
+                current.phase == BitchatSendPhase.Verifying ||
+                current.phase == BitchatSendPhase.ReadyToConfirm
+            if (!ended) {
+                current
+            } else {
+                current.copy(
+                    phase = BitchatSendPhase.Failure,
+                    confirmedOffer = null,
+                    emojiCode = null,
+                    message = null,
+                    error = null,
+                    rejection = PaymentReceiptReason.REQUEST_INACTIVE,
+                    stoppedBy = null,
+                )
+            }
+        }
+        if (!ended) return
+        // For a token the wallet is preparing right now: it is taken back for the same reason.
+        pendingRejectionReason = PaymentReceiptReason.REQUEST_INACTIVE
+        verifyJob?.cancel()
+        verifyJob = null
+        handshakeJob?.cancel()
+        handshakeJob = null
+        synchronized(verifyLock) {
+            verifyingOffer = null
+            matchedNoiseKeyHex = null
+            forgottenNamesakesOnMatch = emptyList()
+        }
+        router.resetNoiseSession(peerId)
+        clearActive()
     }
 
     /** The receiver said the emojis don't match. */

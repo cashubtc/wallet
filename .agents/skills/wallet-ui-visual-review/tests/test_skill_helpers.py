@@ -375,6 +375,13 @@ class RouterTests(unittest.TestCase):
         self.assertEqual(result["platforms"], ["ios"])
         self.assertEqual(result["impact"]["ios"], "direct")
 
+    def test_routes_ios_design_system_as_direct(self) -> None:
+        result = self.route(
+            {"ios/CashuWallet/DesignSystem/ButtonStyles.swift": "UI\n"}
+        )
+        self.assertEqual(result["platforms"], ["ios"])
+        self.assertEqual(result["impact"]["ios"], "direct")
+
     def test_routes_both_and_flags_version_gate(self) -> None:
         result = self.route(
             {

@@ -114,6 +114,34 @@ Unknown TLVs or statuses make the payload invalid (ignored). No text travels.
 - After STOPPED either side resets that Noise session; the receiver goes back
   to Broadcasting with the request still open.
 
+### When one side leaves
+
+- A payer that leaves before paying (Back, closing the sheet, choosing someone
+  else) sends `STOPPED` from any step after the handshake, not only from
+  Verifying. The receiver acts on it while Verifying or Connected to that payer.
+- A receiver that closes or replaces its request sends
+  `CASHU_PAYMENT_CANCEL (0x31)`. A payer connected for that request, or whose
+  receiver sends `LEAVE`, ends in Failure with the reason `REQUEST_INACTIVE` and
+  sends nothing. Once a TOKEN is out neither changes anything: only the receipt,
+  or the mint, says what became of the ecash.
+- Those goodbyes are the last frames before Bluetooth stops. The transport stops
+  scanning and advertising at once, but closes its links only when the frames
+  queued on them have gone out (at most about a second).
+- A goodbye can still be lost: the app was killed, or the phone walked off. The
+  payer announces itself every 4 s while its sheet is open; a receiver that has
+  heard nothing from a connected payer for 15 s stops showing it as connected. It
+  keeps that payer's `SELECT`, so a payment that still arrives is taken.
+
+## Claimed is paid
+
+Once the receiver has claimed the ecash at the mint that issued it, the payment
+has happened: the payer can't take it back. Moving it to the receiver's own mint
+comes after that. If the move fails, the receiver still answers ACCEPTED, keeps
+the money at the mint it came from, and its receipt names that mint. If the
+source mint has paid but the receiver's mint has not credited it yet, the receipt
+names the receiver's mint and the amount on its way. REJECTED is only for ecash
+that was not claimed. NFC follows the same rule.
+
 ## States
 
 Payer: `… Handshaking → Verifying → ReadyToConfirm → Sending → …`.
@@ -168,7 +196,10 @@ words changed. Not asked yet: radio waves, "Pay people nearby", the button
 for Cashu" and "Open Settings", since the system won't ask again. Bluetooth
 off: "Bluetooth is off", "Open Settings" and "Check Again". Android keeps its
 Bluetooth glyphs and, as the system may still ask once more, "Allow
-Bluetooth" with an "Open Settings" link under it after a refusal.
+Bluetooth" with an "Open Settings" link under it after a refusal. When
+Bluetooth (or Location) comes back on, both the payer's sheet and the Cashu
+Request go on by themselves; "Check Again" is only there in case the system
+doesn't tell.
 
 **Check the emojis (both phones).**
 - Four emojis at 96 pt/dp, each with its label under it, on a circle.
@@ -194,7 +225,9 @@ ring once a payer connects. While you are visible your name is underlined and
 the line is the button that edits it; while a payer is connected it takes no
 taps. In the setup states (permission, Bluetooth off, or Location off on older
 Android) the field dims, the line reads `"Nearby is off."` and the fix, and the
-line is the button for that. The rings grow with the text and
+line is the button for that. On Android the button asks again after a refusal
+for as long as the system will show its question, and opens the app's settings
+after that. The rings grow with the text and
 never take room from the QR. A change happens in place: the old words go, the
 new ones come, and the rings move with them. *(2026-12-26: a "Nearby name" row
 under the line repeated the name and held the edit.)*

@@ -3,7 +3,7 @@ package com.cashu.me.ui.journeys
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Core.NPCQuote
+import com.cashu.me.nostr.NPCQuote
 import com.cashu.me.test.UiFailureArtifactsRule
 import com.cashu.me.test.WalletJourneyRobot
 import com.cashu.me.test.fixtures.*

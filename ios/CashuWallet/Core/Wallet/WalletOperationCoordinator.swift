@@ -1,7 +1,26 @@
 import CryptoKit
-import Cdk
 import Foundation
 import UIKit
+
+/// Proof that the holder is running inside a `WalletOperationCoordinator`
+/// operation, so nothing else is using the wallet repository.
+///
+/// A helper that needs the repository to itself takes a
+/// `borrowing WalletLease`, and calling it anywhere else does not compile.
+/// The type is noncopyable and only ever lent out, so the compiler also refuses
+/// to return it, store it, or capture it in a `Task`, an `async let` or a task
+/// group, where it could outlive the operation. Only the coordinator creates
+/// leases.
+struct WalletLease: ~Copyable {
+    /// Keep a `UUID` here. Swift 6.4 and older crash on some of those captures,
+    /// instead of reporting them, when the struct's layout is known at compile
+    /// time.
+    fileprivate let operationID: UUID
+
+    fileprivate init(operationID: UUID) {
+        self.operationID = operationID
+    }
+}
 
 /// The shared execution lane for CDK calls that use the wallet repository and
 /// SQLite database. `@MainActor` is not sufficient here: an actor can accept a
@@ -10,6 +29,10 @@ import UIKit
 /// This coordinator records ownership explicitly, so actor reentrancy cannot
 /// admit a second operation until the first native future has actually
 /// returned. Cancellation never force-releases an executing lease.
+///
+/// The lane is not reentrant: `perform` called from inside an operation waits
+/// for a lease its own caller holds. Debug builds trap on that; see
+/// `checkForNestedPerform`.
 actor WalletOperationCoordinator {
     enum Kind: String, Sendable {
         case addMint
@@ -72,20 +95,28 @@ actor WalletOperationCoordinator {
     private var waiters: [Waiter] = []
     private var nextSequence: UInt64 = 0
     private let watchdogThresholdNanoseconds: UInt64
+    private let onNestedPerform: @Sendable (String) -> Void
 
-    init(watchdogThreshold: TimeInterval = 30) {
+    /// `onNestedPerform` is replaced by tests only, and never called in release
+    /// builds.
+    init(
+        watchdogThreshold: TimeInterval = 30,
+        onNestedPerform: @escaping @Sendable (String) -> Void = { assertionFailure($0) }
+    ) {
         watchdogThresholdNanoseconds = UInt64(max(0, watchdogThreshold) * 1_000_000_000)
+        self.onNestedPerform = onNestedPerform
     }
 
     /// Queue an operation until the repository is exclusively available.
     /// Higher-priority work is selected first; ordering is FIFO within a tier.
+    /// `operation` is lent the lease to pass on to helpers that require it.
     nonisolated func perform<T>(
         kind: Kind,
         priority: Priority = .userInitiated,
         resourceID: String? = nil,
         protectsBackgroundExecution: Bool = false,
         defaultFailureOutcome: FailureOutcome = .definiteFailure,
-        operation: () async throws -> T
+        operation: (borrowing WalletLease) async throws -> T
     ) async throws -> T {
         let requestedAt = DispatchTime.now().uptimeNanoseconds
         let lease = try await acquire(kind: kind, priority: priority)
@@ -114,7 +145,7 @@ actor WalletOperationCoordinator {
     nonisolated func performIfIdle(
         kind: Kind,
         resourceID: String? = nil,
-        operation: () async throws -> Void
+        operation: (borrowing WalletLease) async throws -> Void
     ) async throws -> Bool {
         let requestedAt = DispatchTime.now().uptimeNanoseconds
         guard let lease = await tryAcquire(kind: kind, priority: .maintenance) else {
@@ -152,9 +183,11 @@ actor WalletOperationCoordinator {
         waiters.contains { $0.request.priority != .maintenance }
     }
 
-    /// Called with the wallet-boundary lease held. Queued closures may retain
+    /// Called from the wallet-boundary operation. Queued closures may retain
     /// the previous repository and must not run after its files are replaced.
-    func cancelPendingOperations() {
+    func cancelPendingOperations(holding lease: borrowing WalletLease) {
+        let operationID = lease.operationID
+        assert(operationID == activeLease?.request.id, "The lease belongs to another coordinator")
         let pending = waiters
         waiters.removeAll()
         for waiter in pending {
@@ -163,6 +196,9 @@ actor WalletOperationCoordinator {
     }
 
     private func acquire(kind: Kind, priority: Priority) async throws -> Lease {
+        #if DEBUG
+        checkForNestedPerform(kind: kind)
+        #endif
         let request = makeRequest(kind: kind, priority: priority)
         if activeLease == nil {
             let lease = Lease(request: request, acquiredAt: DispatchTime.now().uptimeNanoseconds)
@@ -245,7 +281,7 @@ actor WalletOperationCoordinator {
         resourceID: String?,
         protectsBackgroundExecution: Bool,
         defaultFailureOutcome: FailureOutcome,
-        operation: () async throws -> T
+        operation: (borrowing WalletLease) async throws -> T
     ) async throws -> T {
         let correlationID = Self.correlationID(for: lease.request.id)
         let resourceHash = resourceID.map(Self.privacySafeIdentifier) ?? "none"
@@ -269,7 +305,7 @@ actor WalletOperationCoordinator {
         )
 
         do {
-            let value = try await operation()
+            let value = try await run(operation, lease: lease)
             watchdog?.cancel()
             await backgroundLease?.end()
             let duration = Self.milliseconds(
@@ -303,6 +339,54 @@ actor WalletOperationCoordinator {
             throw error
         }
     }
+
+    private nonisolated func run<T>(
+        _ operation: (borrowing WalletLease) async throws -> T,
+        lease: Lease
+    ) async throws -> T {
+        #if DEBUG
+        let running = RunningOperation(requestID: lease.request.id, taskID: Self.currentTaskID())
+        return try await Self.$runningOperation.withValue(running) {
+            try await operation(WalletLease(operationID: lease.request.id))
+        }
+        #else
+        return try await operation(WalletLease(operationID: lease.request.id))
+        #endif
+    }
+
+    #if DEBUG
+    /// The operation the current task runs in, or was started from.
+    private struct RunningOperation: Sendable {
+        let requestID: UUID
+        let taskID: Int?
+    }
+
+    @TaskLocal private static var runningOperation: RunningOperation?
+
+    private nonisolated static func currentTaskID() -> Int? {
+        withUnsafeCurrentTask { $0?.hashValue }
+    }
+
+    /// The task running the active operation can never be granted another
+    /// lease, so a request from it is a certain deadlock and traps.
+    ///
+    /// Tasks started inside the operation inherit `runningOperation` too, and
+    /// Swift offers no way to tell a child task, which the operation waits for,
+    /// from an unstructured `Task`, which may rightly queue until the operation
+    /// ends. Those are only logged. A detached task inherits nothing.
+    private func checkForNestedPerform(kind: Kind) {
+        guard let running = Self.runningOperation,
+              let active = activeLease?.request,
+              active.id == running.requestID else { return }
+        if running.taskID == Self.currentTaskID() {
+            onNestedPerform("perform(\(kind.rawValue)) called from inside the \(active.kind.rawValue) operation it would wait for")
+        } else {
+            AppLogger.wallet.debug(
+                "wallet-op kind=\(kind.rawValue, privacy: .public) queued behind the operation that started its task correlation=\(Self.correlationID(for: active.id), privacy: .public) kind=\(active.kind.rawValue, privacy: .public); deadlocks if that operation awaits it"
+            )
+        }
+    }
+    #endif
 
     private nonisolated func makeWatchdog(
         kind: Kind,
@@ -345,115 +429,6 @@ actor WalletOperationCoordinator {
     private nonisolated static func milliseconds(from start: UInt64, to end: UInt64) -> UInt64 {
         guard end >= start else { return 0 }
         return (end - start) / 1_000_000
-    }
-}
-
-extension WalletManager {
-    /// Read-only state capture at a failed-operation boundary. This method is
-    /// called while the coordinator lease is still held so the snapshot cannot
-    /// race a second CDK writer. It logs counts and hashes only—never tokens,
-    /// invoices, preimages, URLs, or saga JSON.
-    func captureWalletFailureDiagnostics(
-        kind: WalletOperationCoordinator.Kind,
-        operationID: String? = nil,
-        quoteID: String? = nil
-    ) async {
-        var incompleteSagaCount = -1
-        var knownSagaExists = false
-        var reservedProofCount = -1
-        var quoteReserved = false
-        var quoteOperationHash = "none"
-
-        if let db {
-            incompleteSagaCount = (try? await db.getIncompleteSagas().count) ?? -1
-            if let operationID {
-                knownSagaExists = ((try? await db.getSaga(id: operationID)) ?? nil) != nil
-                reservedProofCount = (try? await db.getReservedProofs(operationId: operationID).count) ?? -1
-            }
-            if let quoteID,
-               let quote = try? await db.getMeltQuote(quoteId: quoteID) {
-                quoteReserved = quote.usedByOperation != nil
-                if let usedByOperation = quote.usedByOperation {
-                    quoteOperationHash = WalletOperationCoordinator.privacySafeIdentifier(usedByOperation)
-                }
-            }
-        }
-
-        var inspectedWalletCount = 0
-        var totalReservedBalance: UInt64 = 0
-        var pendingSendCount = 0
-        if let walletRepository {
-            for mintURL in trackedMintUrlsForWalletAccess() {
-                guard let wallet = try? await walletRepository.getWallet(
-                    mintUrl: MintUrl(url: mintURL),
-                    unit: .sat
-                ) else { continue }
-                inspectedWalletCount += 1
-                if let reserved = try? await wallet.totalReservedBalance().value {
-                    totalReservedBalance &+= reserved
-                }
-                pendingSendCount += (try? await wallet.getPendingSends().count) ?? 0
-            }
-        }
-
-        let operationHash = operationID.map(WalletOperationCoordinator.privacySafeIdentifier) ?? "none"
-        let quoteHash = quoteID.map(WalletOperationCoordinator.privacySafeIdentifier) ?? "none"
-        AppLogger.wallet.info(
-            "wallet-op failure-state kind=\(kind.rawValue, privacy: .public) operation=\(operationHash, privacy: .public) quote=\(quoteHash, privacy: .public) incomplete_sagas=\(incompleteSagaCount, privacy: .public) known_saga=\(knownSagaExists, privacy: .public) quote_reserved=\(quoteReserved, privacy: .public) quote_operation=\(quoteOperationHash, privacy: .public) reserved_proofs=\(reservedProofCount, privacy: .public) reserved_balance=\(totalReservedBalance, privacy: .public) pending_sends=\(pendingSendCount, privacy: .public) wallets=\(inspectedWalletCount, privacy: .public)"
-        )
-    }
-
-    /// Ask CDK to reconcile any saga left by a failed interactive operation.
-    /// Call only while the shared operation lease is held. Recovery is
-    /// status-aware and may deliberately leave an externally ambiguous saga in
-    /// place; this method never releases proofs, quotes, or saga rows directly.
-    func recoverWalletStateAfterFailureAssumingWalletOperationLease(
-        kind: WalletOperationCoordinator.Kind,
-        preferredMintURL: String?,
-        unit: Cdk.CurrencyUnit = .sat
-    ) async {
-        guard let walletRepository else { return }
-
-        let mintURLs: [String]
-        if let preferredMintURL, !preferredMintURL.isEmpty {
-            mintURLs = [preferredMintURL]
-        } else {
-            mintURLs = trackedMintUrlsForWalletAccess()
-        }
-
-        for mintURL in mintURLs {
-            do {
-                let wallet = try await walletRepository.getWallet(
-                    mintUrl: MintUrl(url: mintURL),
-                    unit: unit
-                )
-                let sagasBefore = (try? await db?.getIncompleteSagas().count) ?? -1
-                let reservedBefore = (try? await wallet.totalReservedBalance().value) ?? UInt64.max
-                let pendingBefore = (try? await wallet.getPendingSends().count) ?? -1
-
-                // A successful zero count is positive evidence that this
-                // operation did not leave a recoverable saga. A failed read
-                // (-1) still warrants a best-effort CDK recovery attempt.
-                guard sagasBefore != 0 else {
-                    AppLogger.wallet.info(
-                        "wallet-op foreground recovery kind=\(kind.rawValue, privacy: .public) resource=\(WalletOperationCoordinator.privacySafeIdentifier(mintURL), privacy: .public) skipped=no-incomplete-sagas reserved_before=\(reservedBefore, privacy: .public) pending_before=\(pendingBefore, privacy: .public)"
-                    )
-                    continue
-                }
-
-                let report = try await wallet.recoverIncompleteSagas()
-                let sagasAfter = (try? await db?.getIncompleteSagas().count) ?? -1
-                let reservedAfter = (try? await wallet.totalReservedBalance().value) ?? UInt64.max
-                let pendingAfter = (try? await wallet.getPendingSends().count) ?? -1
-                AppLogger.wallet.info(
-                    "wallet-op foreground recovery kind=\(kind.rawValue, privacy: .public) resource=\(WalletOperationCoordinator.privacySafeIdentifier(mintURL), privacy: .public) recovered=\(report.recovered, privacy: .public) compensated=\(report.compensated, privacy: .public) skipped=\(report.skipped, privacy: .public) failed=\(report.failed, privacy: .public) sagas_before=\(sagasBefore, privacy: .public) sagas_after=\(sagasAfter, privacy: .public) reserved_before=\(reservedBefore, privacy: .public) reserved_after=\(reservedAfter, privacy: .public) pending_before=\(pendingBefore, privacy: .public) pending_after=\(pendingAfter, privacy: .public)"
-                )
-            } catch {
-                AppLogger.wallet.warning(
-                    "wallet-op foreground recovery failed kind=\(kind.rawValue, privacy: .public) resource=\(WalletOperationCoordinator.privacySafeIdentifier(mintURL), privacy: .public) error_type=\(String(reflecting: type(of: error)), privacy: .public)"
-                )
-            }
-        }
     }
 }
 

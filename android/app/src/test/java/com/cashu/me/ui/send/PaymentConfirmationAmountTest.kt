@@ -1,7 +1,8 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountFormatter
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -15,11 +16,7 @@ class PaymentConfirmationAmountTest {
         val presentation = paymentConfirmationAmountPresentation(
             amount = 100_000,
             unit = "sat",
-            preferredPrimary = AmountDisplayPrimary.Sats.rawValue,
-            showFiat = true,
-            btcPrice = 20_000.0,
-            currencyCode = "USD",
-            useBitcoinSymbol = false,
+            display = AmountDisplayContext(AmountDisplayPrimary.Sats, btcPrice = 20_000.0),
             formatter = formatter,
         )
 
@@ -36,11 +33,7 @@ class PaymentConfirmationAmountTest {
         val presentation = paymentConfirmationAmountPresentation(
             amount = 100_000,
             unit = "sat",
-            preferredPrimary = AmountDisplayPrimary.Fiat.rawValue,
-            showFiat = true,
-            btcPrice = 20_000.0,
-            currencyCode = "USD",
-            useBitcoinSymbol = false,
+            display = AmountDisplayContext(AmountDisplayPrimary.Fiat, btcPrice = 20_000.0),
             formatter = formatter,
         )
 
@@ -57,11 +50,7 @@ class PaymentConfirmationAmountTest {
         val presentation = paymentConfirmationAmountPresentation(
             amount = 1_234,
             unit = "usd",
-            preferredPrimary = AmountDisplayPrimary.Sats.rawValue,
-            showFiat = true,
-            btcPrice = 20_000.0,
-            currencyCode = "USD",
-            useBitcoinSymbol = false,
+            display = AmountDisplayContext(AmountDisplayPrimary.Sats, btcPrice = 20_000.0),
             formatter = formatter,
         )
 

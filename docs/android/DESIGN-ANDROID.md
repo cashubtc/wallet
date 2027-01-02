@@ -459,7 +459,7 @@ like a port, make the Android-native choice instead.
   Bitchat Bluetooth mesh. On screen it is only ever "Nearby" (Send's method
   row "Nearby" / "Pay a phone close by", the sheet title, Settings ›
   "Nearby payments"); Bitchat, Noise and hops are never named. Every string
-  lives in `BitchatCopy` (`ui/bitchat/BitchatCopy.kt`), the contract in
+  lives in `BitchatCopy` (`nearby/BitchatCopy.kt`), the contract in
   `docs/product/copy-guidance.md`, Nearby.
   - *One glyph.* Material's `Radar` (`NearbyIcon`) marks Nearby wherever it
     appears: Send's method row and Settings › Nearby payments. It previews the radar sheet it opens, names no transport, and
@@ -726,7 +726,7 @@ like a port, make the Android-native choice instead.
   both apps). Send's "Payment processing" and "Waiting for mint" faces stay
   until the outcome is final, then follow the ledger: the check when the
   mint pays, the same failure face an immediate failure gets when it gives
-  the funds back (`SendStatus.resolvedBy`). The screen asks the mint again
+  the funds back (`Step.Status.resolvedBy`). The screen asks the mint again
   every 10 s while it waits, and the glyph crossfades from the clock.
 - **A refunded payment is a plain failure** (2026-12-10, both apps). When a
   Lightning or on-chain payment fails and the mint gives the funds back,
@@ -767,7 +767,7 @@ like a port, make the Android-native choice instead.
   While a QR is cycling through animated frames, `Modifier.keepScreenOn()`
   holds the screen on; brightness is left alone.
 - **QR codes use the shared rounded style** (2026-12-20, both apps).
-  `QrSymbolImage` (`Views/Components/QrSymbolStyle.kt`) draws ZXing's module
+  `QrSymbolImage` (`ui/components/QrSymbolStyle.kt`) draws ZXing's module
   grid as one even-odd vector path: rounded-square modules, rounded finder
   markers, square alignment markers, black on white. Geometry matches iOS
   `QRCodeStyle.swift`; see DESIGN.md → QR codes.
@@ -789,7 +789,7 @@ empty clipboard gives the same tick and no notice.
 **Copied seeds, private keys and the Wallet Connect code are sensitive and expire** (2026-12-10, both
 apps). `copy(…, sensitive = true)` marks the clip with
 `ClipDescription.EXTRA_IS_SENSITIVE`, so Android 13 and later show dots in
-the system's copy preview, and `Core/SensitiveClipboard.kt` takes it off the
+the system's copy preview, and `security/SensitiveClipboard.kt` takes it off the
 clipboard two minutes later. Android lets only the app in front look at the
 clipboard, so if the two minutes end while the app is in the background the
 clip stays until the app is next in front, and is cleared then. It is
@@ -835,8 +835,8 @@ contactless, onboarding. See git history for the parity passes.
 
 ## 4. Protected areas
 
-- QR pipeline internals (`Views/Components/QRCodeView.kt`,
-  `Core/AnimatedUrDecoder.kt`) are off-limits; style around them. The module
+- QR pipeline internals (`ui/components/QRCodeView.kt`,
+  `requests/AnimatedUrDecoder.kt`) are off-limits; style around them. The module
   drawing lives in `QrSymbolStyle.kt` and follows DESIGN.md → QR codes; any
   change to it needs the scanner checks described in
   `docs/product/qr-style-scan-compatibility.md`.

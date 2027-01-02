@@ -634,29 +634,28 @@ final class CashuRequestListenerWorkGateTests: XCTestCase {
 
 final class CashuRequestTopUpTests: XCTestCase {
     func testNewMintIsToppedUpByTheWholeRequest() {
-        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 8_500, inputFeePpk: 0, heldBalance: 0), 8_500)
+        XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 8_500, inputFeePpk: 0, heldBalance: 0), 8_500)
     }
 
     func testHeldMintIsToppedUpOnlyByItsShortfall() {
-        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 8_500, inputFeePpk: 0, heldBalance: 7_986), 514)
+        XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 8_500, inputFeePpk: 0, heldBalance: 7_986), 514)
     }
 
     func testShortfallKeepsTheInputFeeBuffer() {
         // 32 proofs at 100 ppk round up to a 4 sat buffer.
-        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 100, inputFeePpk: 100, heldBalance: 60), 44)
-        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 42, inputFeePpk: 1, heldBalance: 0), 43)
-        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 42, inputFeePpk: 1_000, heldBalance: 0), 74)
+        XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 100, inputFeePpk: 100, heldBalance: 60), 44)
+        XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 42, inputFeePpk: 1, heldBalance: 0), 43)
+        XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 42, inputFeePpk: 1_000, heldBalance: 0), 74)
     }
 
-    func testTopUpNeverAsksForZero() {
-        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 10, inputFeePpk: 0, heldBalance: 10), 1)
+    func testMintThatCoversTheRequestNeedsNoTopUp() {
         XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 10, inputFeePpk: 0, heldBalance: 10), 0)
         XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 10, inputFeePpk: 100, heldBalance: 14), 0)
         XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 10, inputFeePpk: 100, heldBalance: 13), 1)
     }
 
     func testHugeAdvertisedFeeSaturatesInsteadOfTrapping() {
-        XCTAssertEqual(CashuRequestTopUp.mintAmount(requested: 10, inputFeePpk: .max, heldBalance: 0), .max)
+        XCTAssertEqual(CashuRequestTopUp.shortfall(requested: 10, inputFeePpk: .max, heldBalance: 0), .max)
     }
 }
 

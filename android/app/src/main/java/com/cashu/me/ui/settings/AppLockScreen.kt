@@ -25,8 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.cashu.me.Core.AppLockManager
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.security.AppLockManager
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.components.ToggleRow
@@ -87,14 +87,14 @@ fun AppLockScreen(
                 onCheckedChange = { enabled ->
                     showEnableFailure = false
                     if (!enabled) {
-                        settingsManager.setAppLockEnabled(false)
+                        settingsManager.update { copy(appLockEnabled = false) }
                     } else {
                         scope.launch {
                             isEnablingAppLock = true
                             try {
                                 val authenticated = enableAppLockAfterAuthentication(
                                     authenticate = { appLockManager.authenticateForAppLockEnablement(activity) },
-                                    setEnabled = settingsManager::setAppLockEnabled,
+                                    setEnabled = { value -> settingsManager.update { copy(appLockEnabled = value) } },
                                 )
                                 if (!authenticated) showEnableFailure = true
                             } finally {

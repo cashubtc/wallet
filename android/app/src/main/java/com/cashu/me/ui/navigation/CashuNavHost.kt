@@ -37,8 +37,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
-import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Models.MintQuoteInfo
+import com.cashu.me.history.TransactionDisplay
+import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.ui.receive.ReceiveLightningScreen
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -51,10 +51,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.cashu.me.App.AppContainer
-import com.cashu.me.Models.CashuRequest
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.ui.history.HistoryScreen
-import com.cashu.me.Models.liveDetail
+import com.cashu.me.model.liveDetail
 import com.cashu.me.ui.components.DescriptionReaderPage
 import com.cashu.me.ui.components.LocalActivityDetailPage
 import com.cashu.me.ui.components.LocalDescriptionReader
@@ -462,6 +462,7 @@ fun CashuNavHost(
         page(Routes.SETTINGS_P2PK) {
             P2PKScreen(
                 settingsManager = container.settingsManager,
+                p2pkKeyStore = container.p2pkKeyStore,
                 nostrService = container.nostrService,
                 appLockManager = container.appLockManager,
                 onOpenAdvancedKeys = { navController.navigate(Routes.SETTINGS_P2PK_ADVANCED) },
@@ -470,7 +471,7 @@ fun CashuNavHost(
         }
         page(Routes.SETTINGS_P2PK_ADVANCED) {
             AdvancedKeysScreen(
-                settingsManager = container.settingsManager,
+                p2pkKeyStore = container.p2pkKeyStore,
                 onOpenKey = { keyId ->
                     navController.navigate(
                         Routes.SETTINGS_P2PK_KEY.replace(
@@ -489,7 +490,7 @@ fun CashuNavHost(
             val encoded = entry.arguments?.getString("keyId").orEmpty()
             val keyId = URLDecoder.decode(encoded, StandardCharsets.UTF_8.name())
             DeviceKeyDetailScreen(
-                settingsManager = container.settingsManager,
+                p2pkKeyStore = container.p2pkKeyStore,
                 appLockManager = container.appLockManager,
                 keyId = keyId,
                 onClose = { navController.popBackStack() },

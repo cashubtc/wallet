@@ -6,12 +6,7 @@ import Cdk
 /// Service responsible for ecash token operations.
 /// Handles sending, receiving, encoding, and decoding tokens.
 @MainActor
-class TokenService: ObservableObject {
-    
-    // MARK: - Published Properties
-    
-    /// Whether an operation is in progress
-    @Published var isLoading = false
+class TokenService {
     
     // MARK: - Dependencies
     
@@ -31,13 +26,6 @@ class TokenService: ObservableObject {
         self.getActiveMint = getActiveMint
     }
 
-    // MARK: - State
-
-    /// Reset transient state when the wallet is torn down.
-    func clearState() {
-        isLoading = false
-    }
-    
     // MARK: - Send Operations
     
     /// Send tokens (create ecash token string)
@@ -59,9 +47,6 @@ class TokenService: ObservableObject {
             throw WalletError.notInitialized
         }
 
-        isLoading = true
-        defer { isLoading = false }
-
         let mintUrl = MintUrl(url: mintUrlString)
         // For a non-sat unit, ensure the per-unit wallet exists before fetching
         // it (the sat wallet is always already tracked). `amount` is denominated
@@ -79,7 +64,7 @@ class TokenService: ObservableObject {
         
         // Sign with the full set: the seed-derived primary key plus any stored
         // device/imported keys. Lets a locked send be re-claimed by the sender.
-        let localP2PKSigningKeys = SettingsManager.shared.allP2PKSigningKeyHexes().map { SecretKey(hex: $0) }
+        let localP2PKSigningKeys = P2PKKeyStore.shared.allP2PKSigningKeyHexes().map { SecretKey(hex: $0) }
 
         // Create SendOptions
         // includeFee: false — the token carries exactly `amount`; the redeem
@@ -144,10 +129,10 @@ class TokenService: ObservableObject {
         let transactionId = SagaTransactionId.transactionIdHex(operationId: operationId)
 
         if let normalizedP2PKPubkey,
-           SettingsManager.shared.p2pkKeys.contains(where: {
+           P2PKKeyStore.shared.p2pkKeys.contains(where: {
                normalizedP2PKForComparison($0.publicKey) == normalizedP2PKForComparison(normalizedP2PKPubkey)
            }) {
-            SettingsManager.shared.markP2PKKeyUsed(publicKey: normalizedP2PKPubkey)
+            P2PKKeyStore.shared.markP2PKKeyUsed(publicKey: normalizedP2PKPubkey)
         }
 
         return SendTokenResult(token: tokenString, fee: fee, transactionId: transactionId)
@@ -163,9 +148,6 @@ class TokenService: ObservableObject {
             throw WalletError.notInitialized
         }
         
-        isLoading = true
-        defer { isLoading = false }
-        
         // Parse the token string
         let token = try Token.decode(encodedToken: tokenString)
         let tokenMintUrl = try token.mintUrl()
@@ -178,17 +160,17 @@ class TokenService: ObservableObject {
 
         // Offer the full signing set (primary seed-derived key + stored keys) so a
         // token locked to the user's own identity is redeemable.
-        let localP2PKSigningKeys = SettingsManager.shared.allP2PKSigningKeyHexes().map { SecretKey(hex: $0) }
+        let localP2PKSigningKeys = P2PKKeyStore.shared.allP2PKSigningKeyHexes().map { SecretKey(hex: $0) }
         let tokenP2PKPubkeys = token.p2pkPubkeys()
 
         if !tokenP2PKPubkeys.isEmpty,
-           !tokenP2PKPubkeys.contains(where: { SettingsManager.shared.isKnownP2PKPublicKey($0) }) {
+           !tokenP2PKPubkeys.contains(where: { P2PKKeyStore.shared.isKnownP2PKPublicKey($0) }) {
             throw TokenServiceError.missingP2PKSigningKey
         }
 
         // A stored-key match is only needed to bump that key's "used" counter;
         // the primary key has no counter to advance.
-        let matchingLocalP2PKKey = SettingsManager.shared.p2pkKeys.first {
+        let matchingLocalP2PKKey = P2PKKeyStore.shared.p2pkKeys.first {
             let localKey = normalizedP2PKForComparison($0.publicKey)
             return tokenP2PKPubkeys.contains { normalizedP2PKForComparison($0) == localKey }
         }
@@ -205,9 +187,7 @@ class TokenService: ObservableObject {
         // deterministically from the keyset counter (NUT-13). If that counter is
         // behind what the mint has already signed (e.g. the same seed received
         // from this mint before, or a reinstall/DB reset that kept the seed), the
-        // mint rejects the swap — worded either "Duplicate outputs" (Nutshell) or
-        // "Blinded Message is already signed" (macadamia et al.), both matched by
-        // isCounterDesyncError.
+        // mint rejects the swap: `WalletFailureKind.outputsAlreadySigned`.
         //
         // Two recovery levers, both advancing the counter past already-signed
         // indices: (1) a one-shot restore() rescan on the first collision jumps
@@ -225,12 +205,12 @@ class TokenService: ObservableObject {
                 )
                 let amount = try await wallet.receive(token: token, options: receiveOptions)
                 if let matchingLocalP2PKKey {
-                    SettingsManager.shared.markP2PKKeyUsed(publicKey: matchingLocalP2PKKey.publicKey)
+                    P2PKKeyStore.shared.markP2PKKeyUsed(publicKey: matchingLocalP2PKKey.publicKey)
                 }
                 return amount.value
             } catch {
                 lastError = error
-                guard Self.isCounterDesyncError(error), attempt < maxAttempts - 1 else {
+                guard error.walletFailureKind == .outputsAlreadySigned, attempt < maxAttempts - 1 else {
                     throw error
                 }
                 if !didRestore {
@@ -252,18 +232,6 @@ class TokenService: ObservableObject {
             }
         }
         throw lastError ?? WalletError.notInitialized
-    }
-
-    /// Whether an error is a mint rejection caused by a stale NUT-13 keyset
-    /// counter — i.e. the wallet asked the mint to sign blinded outputs it has
-    /// already signed for this seed. Mints word this differently ("Duplicate
-    /// outputs" on Nutshell, "Blinded Message is already signed" on macadamia and
-    /// others); all are recoverable by advancing the counter and retrying.
-    static func isCounterDesyncError(_ error: Error) -> Bool {
-        let message = String(describing: error).lowercased()
-        return message.contains("duplicate outputs")
-            || message.contains("already signed")            // "Blinded Message is already signed"
-            || message.contains("outputs already signed")
     }
     
     // MARK: - Token Utilities
@@ -312,20 +280,6 @@ class TokenService: ObservableObject {
 
         // If any proofs are spent, the token has been redeemed.
         return spentStates.contains(true)
-    }
-
-    /// Passive checks keep their historical non-throwing contract. Interactive
-    /// checks call `checkTokenSpent` so failures can be shown instead of being
-    /// misreported as a definitive "not claimed" result.
-    func checkTokenSpendable(token: String, mintUrl: String) async -> Bool {
-        do {
-            return try await checkTokenSpent(token: token, mintUrl: mintUrl)
-        } catch {
-            AppLogger.wallet.error(
-                "token spent status failed error_type=\(String(reflecting: type(of: error)), privacy: .public)"
-            )
-            return false
-        }
     }
 
     /// Normalize and validate a P2PK pubkey.

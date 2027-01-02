@@ -1,9 +1,9 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.PendingSend
-import com.cashu.me.Core.PendingSendRecovery
-import com.cashu.me.Core.SendRecoveryOutcome
 import com.cashu.me.ui.components.NoticeSeverity
+import com.cashu.me.wallet.PendingSend
+import com.cashu.me.wallet.PendingSendRecovery
+import com.cashu.me.wallet.SendRecoveryOutcome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

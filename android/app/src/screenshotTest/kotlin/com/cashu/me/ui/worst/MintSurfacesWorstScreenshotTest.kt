@@ -30,10 +30,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.android.tools.screenshot.PreviewTest
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
-import com.cashu.me.Models.MintInfo
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.CurrencyAmount
+import com.cashu.me.format.CurrencyRegistry
+import com.cashu.me.model.MintInfo
 import com.cashu.me.ui.components.InspectorRow
 import com.cashu.me.ui.components.InspectorRowStyle
 import com.cashu.me.ui.components.MintAvatar

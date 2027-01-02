@@ -2,7 +2,7 @@
 
 ## Background
 
-The app currently has inconsistent button styling across screens. We have a good foundation with `.glassButton()` and `.liquidGlass()` modifiers in `LiquidGlassModifiers.swift`, but they are not applied uniformly. The goal is a deep audit and fix of every button in the app to enforce one coherent system.
+The app currently has inconsistent button styling across screens. We have a good foundation with `.glassButton()` and `.liquidGlass()` modifiers in `DesignSystem/ButtonStyles.swift` and `DesignSystem/LiquidGlass.swift`, but they are not applied uniformly. The goal is a deep audit and fix of every button in the app to enforce one coherent system.
 
 ## The Reference Standard
 
@@ -75,7 +75,8 @@ Apply the following button hierarchy consistently:
 
 ## Existing Utilities to Reuse
 
-- `LiquidGlassModifiers.swift` — `.glassButton()`, `.glassButton(prominent: true)`, `.liquidGlass()`
+- `DesignSystem/ButtonStyles.swift` — `.glassButton()`, `.glassButton(prominent: true)`
+- `DesignSystem/LiquidGlass.swift` — `.liquidGlass()`
 - Do not create new button styles; use what exists
 
 ## Verification

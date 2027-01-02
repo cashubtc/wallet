@@ -9,6 +9,7 @@ import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.bitchat.store.PeerTrustState
 import com.cashu.me.bitchat.store.RememberedBitchatPeer
+import com.cashu.me.nearby.BitchatCopy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -263,6 +264,11 @@ class BitchatPresentationTest {
         val beforeOffer = BitchatSendState(phase = BitchatSendPhase.Failure, selectedRequest = request("a"))
         assertEquals("Couldn't connect", BitchatPresentation.statusTitle(beforeOffer))
         assertTrue(BitchatPresentation.failedBeforeOffer(beforeOffer))
+
+        // The receiver was reached and withdrew: nothing was sent, but this is no connection problem.
+        val withdrawn = beforeOffer.copy(rejection = PaymentReceiptReason.REQUEST_INACTIVE)
+        assertEquals("Payment failed", BitchatPresentation.statusTitle(withdrawn))
+        assertTrue(BitchatPresentation.failedBeforeOffer(withdrawn))
 
         val afterOffer = beforeOffer.copy(confirmedOffer = request("a"), error = "Rejected.")
         assertEquals("Payment failed", BitchatPresentation.statusTitle(afterOffer))

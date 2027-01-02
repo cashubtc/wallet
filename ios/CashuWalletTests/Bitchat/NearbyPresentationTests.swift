@@ -18,10 +18,6 @@ final class NearbyPresentationTests: XCTestCase {
         XCTAssertEqual(NearbyPresentation.trustMark(for: .remembered(peer)), .remembered)
         XCTAssertEqual(NearbyPresentation.trustMark(for: imposter), .caution)
 
-        XCTAssertTrue(NearbyPresentation.requiresEmojiCheck(for: .new))
-        XCTAssertTrue(NearbyPresentation.requiresEmojiCheck(for: imposter))
-        XCTAssertFalse(NearbyPresentation.requiresEmojiCheck(for: .remembered(peer)))
-
         XCTAssertEqual(NearbyPresentation.cardTrustWords(for: .new), "New")
         XCTAssertEqual(NearbyPresentation.cardTrustWords(for: .remembered(peer)), "Remembered")
         XCTAssertEqual(NearbyPresentation.cardTrustWords(for: imposter), "Not the Cafe you saved")
@@ -62,6 +58,12 @@ final class NearbyPresentationTests: XCTestCase {
         // Without a stop the old words still apply.
         let plain = BitchatSendState(phase: .failure)
         XCTAssertEqual(NearbyPresentation.statusTitle(for: plain), NearbyCopy.couldNotConnect)
+
+        // The receiver was reached and withdrew: nothing was sent, but this is no connection problem.
+        var withdrawn = BitchatSendState(phase: .failure)
+        withdrawn.rejection = .requestInactive
+        XCTAssertEqual(NearbyPresentation.statusTitle(for: withdrawn), NearbyCopy.paymentFailed)
+        XCTAssertTrue(NearbyPresentation.failureIsCaution(withdrawn))
     }
 
     func testEmojiCheckCopy() {
@@ -265,14 +267,9 @@ final class NearbyPresentationTests: XCTestCase {
         let extent = 135.0
         let minimum = NearbyPresentation.emojiOrbitMinimumSide(tileExtent: extent)
         XCTAssertEqual(minimum, extent * (1 + 2.0.squareRoot()), accuracy: 0.0001)
-        XCTAssertTrue(NearbyPresentation.emojiOrbitFits(side: minimum, tileExtent: extent, reduceMotion: false))
-        XCTAssertFalse(NearbyPresentation.emojiOrbitFits(side: minimum - 1, tileExtent: extent, reduceMotion: false))
-        // Reduce Motion never orbits.
-        XCTAssertFalse(NearbyPresentation.emojiOrbitFits(side: 360, tileExtent: extent, reduceMotion: true))
         // Past the orbit's largest side a wider screen doesn't help: large text grids.
         let tall = 160.0
         XCTAssertGreaterThan(NearbyPresentation.emojiOrbitMinimumSide(tileExtent: tall), NearbyPresentation.emojiOrbitMaxSide)
-        XCTAssertFalse(NearbyPresentation.emojiOrbitFits(side: 1_000, tileExtent: tall, reduceMotion: false))
 
         // Two columns while each tile, down to its longest word, fits half the width.
         XCTAssertEqual(NearbyPresentation.emojiGridColumns(width: 343, tileMinimumWidth: 118, spacing: 16), 2)

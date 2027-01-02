@@ -104,7 +104,7 @@ final class WalletSurfaceCoordinatorTests: XCTestCase {
         XCTAssertEqual(nav.activeWalletSheet?.id, WalletSheet.sendAmount(destination).id)
     }
 
-    func testCashuRequestPayWaitsForScannerThenOpensAsSheet() {
+    func testScannedCashuRequestWaitsForScannerThenOpensAsSheet() {
         let nav = NavigationManager()
         let request = CashuPaymentRequestSummary(
             encoded: "creqAtest",
@@ -115,15 +115,15 @@ final class WalletSurfaceCoordinatorTests: XCTestCase {
         )
         nav.activeWalletSheet = .scanner
 
-        nav.present(.sheet(.cashuRequestPay(request)))
+        nav.present(.sheet(.sendAmount(.cashuRequest(request, fromScan: true))))
 
         XCTAssertNil(nav.activeWalletSheet)
         XCTAssertTrue(nav.isFlowSurfaceOpen, "the scanner sheet is still dismissing")
 
         nav.sheetDidDismiss()
 
-        guard case .cashuRequestPay(let presented) = nav.activeWalletSheet else {
-            return XCTFail("Expected the Cashu request payment sheet")
+        guard case .sendAmount(.cashuRequest(let presented, _), _) = nav.activeWalletSheet else {
+            return XCTFail("Expected Send's payment sheet for the Cashu request")
         }
         XCTAssertEqual(presented.encoded, "creqAtest")
         XCTAssertNil(nav.activeFlowCover)

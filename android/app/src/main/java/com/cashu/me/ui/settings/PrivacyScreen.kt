@@ -19,7 +19,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.settings.SettingsManager
 import com.cashu.me.ui.components.SettingsFooterText
 import com.cashu.me.ui.components.ToggleRow
 import com.cashu.me.ui.components.ToolbarIcon
@@ -59,14 +59,14 @@ fun PrivacyScreen(
                 subtitle = "Checks for incoming payments while the app is open, contacting the mint each time. " +
                     "Off, the wallet doesn't check on its own.",
                 checked = settings.checkIncomingInvoices,
-                onCheckedChange = settingsManager::setCheckIncomingInvoices,
+                onCheckedChange = { value -> settingsManager.update { copy(checkIncomingInvoices = value) } },
             )
             ToggleRow(
                 title = "Repeat checks on a timer",
                 subtitle = "Every couple of minutes while the app is open, each check contacting the mint. " +
                     "Off, the wallet checks only once when it opens.",
                 checked = settings.periodicallyCheckIncomingInvoices,
-                onCheckedChange = settingsManager::setPeriodicallyCheckIncomingInvoices,
+                onCheckedChange = { value -> settingsManager.update { copy(periodicallyCheckIncomingInvoices = value) } },
                 enabled = settings.checkIncomingInvoices,
             )
             ToggleRow(
@@ -74,19 +74,19 @@ fun PrivacyScreen(
                 subtitle = "Asks the mint whether sent ecash was claimed, while the app is open. " +
                     "Off, the wallet stays quiet and you check manually instead.",
                 checked = settings.checkSentTokens,
-                onCheckedChange = settingsManager::setCheckSentTokens,
+                onCheckedChange = { value -> settingsManager.update { copy(checkSentTokens = value) } },
             )
             ToggleRow(
                 title = "Use WebSockets",
                 subtitle = "Required for Nostr discovery and live invoice updates.",
                 checked = settings.useWebsockets,
-                onCheckedChange = settingsManager::setUseWebsockets,
+                onCheckedChange = { value -> settingsManager.update { copy(useWebsockets = value) } },
             )
             ToggleRow(
                 title = "Listen for payment requests",
                 subtitle = "Receives ecash sent to your Nostr key while the app is open.",
                 checked = settings.enablePaymentRequests,
-                onCheckedChange = settingsManager::setEnablePaymentRequests,
+                onCheckedChange = { value -> settingsManager.update { copy(enablePaymentRequests = value) } },
             )
             ToggleRow(
                 title = "Receive payments automatically",

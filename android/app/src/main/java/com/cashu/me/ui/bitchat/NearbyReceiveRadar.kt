@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.cashu.me.nearby.BitchatCopy
 import com.cashu.me.ui.components.lineWithAction
 import com.cashu.me.ui.components.morphBlur
 import com.cashu.me.ui.theme.CashuMotion

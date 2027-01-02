@@ -1,6 +1,6 @@
 package com.cashu.me.ui.receive.nfc
 
-import com.cashu.me.Core.NfcReceive.NfcReceivePhase
+import com.cashu.me.nfc.NfcReceivePhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

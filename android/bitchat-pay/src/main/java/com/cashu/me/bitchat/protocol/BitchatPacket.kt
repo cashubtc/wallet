@@ -62,13 +62,8 @@ data class BitchatPacket(
 ) {
     val senderPeerId: String get() = BitchatHex.bytesToPeerId(senderID)
 
-    val recipientPeerId: String? get() = recipientID?.let(BitchatHex::bytesToPeerId)
-
     fun isBroadcast(): Boolean =
         recipientID == null || recipientID.contentEquals(SpecialRecipients.BROADCAST)
-
-    fun toBinaryData(padding: Boolean = true): ByteArray? =
-        BinaryProtocol.encode(this, padding = padding)
 
     /**
      * Canonical binary representation for Ed25519 signing/verification:

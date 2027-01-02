@@ -86,7 +86,7 @@ enum NearbyCopy {
     static let unsupportedUnit = "This wallet can only pay sat-denominated Cashu Requests."
     static let noAcceptedMint = "No accepted mint"
     static let noAcceptedMintDetail = "They only accept mints you haven't added."
-    static let notEnoughBalance = "Insufficient balance"
+    static let notEnoughBalance = "Not enough balance."
     static func mintHolds(_ balance: String) -> String { "This mint holds \(balance)." }
 
     static func recipient(name: String, trustWord: String?) -> String {
@@ -124,7 +124,6 @@ enum NearbyCopy {
     }
 
     static let tryAgain = "Try Again"
-    static let done = "Done"
     static let to = "To"
     /// The discover face's amount when the request takes any amount.
     static let anyAmount = "Any amount"

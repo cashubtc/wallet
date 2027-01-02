@@ -10,7 +10,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.launch
-import com.cashu.me.Core.AppLockManager
+import com.cashu.me.security.AppLockManager
 
 @Composable
 fun rememberWalletAuthenticationLauncher(

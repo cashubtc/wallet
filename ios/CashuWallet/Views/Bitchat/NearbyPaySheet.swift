@@ -6,7 +6,7 @@ import UIKit
 struct NearbyPaySheet: View {
     let onClose: () -> Void
 
-    @EnvironmentObject private var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
     @ObservedObject private var coordinator = BitchatPaymentCoordinator.shared
     @ObservedObject private var settings = SettingsManager.shared
     @Environment(\.scenePhase) private var scenePhase
@@ -18,7 +18,7 @@ struct NearbyPaySheet: View {
 
     // Per-offer pay draft
     @State private var payStep: NearbyPayStep = .confirm
-    @State private var amountString = ""
+    @State private var typedAmount = AmountEntry()
     @State private var selectedMint: MintInfo?
     @State private var draftOfferKey: String?
 
@@ -97,7 +97,7 @@ struct NearbyPaySheet: View {
                         NearbyPayView(
                             offer: offer,
                             step: $payStep,
-                            amountString: $amountString,
+                            typedAmount: $typedAmount,
                             selectedMint: $selectedMint,
                             submitting: coordinator.isSending,
                             onPay: { amountSats, mintUrl in
@@ -113,7 +113,7 @@ struct NearbyPaySheet: View {
                 case .status:
                     NearbyStatusView(
                         state: effectiveState,
-                        mints: walletManager.mints,
+                        mints: walletMints.all,
                         useBitcoinSymbol: settings.useBitcoinSymbol,
                         onDone: onClose,
                         onRetry: {
@@ -190,7 +190,7 @@ struct NearbyPaySheet: View {
                 if draftOfferKey != key {
                     draftOfferKey = key
                     payStep = offer.isAmountless ? .amount : .confirm
-                    amountString = ""
+                    typedAmount.raw = ""
                     selectedMint = nil
                 }
             }

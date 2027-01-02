@@ -482,6 +482,21 @@ final class ActivityDetailUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Tapped Try Again"].waitForExistence(timeout: 5))
     }
 
+    func testTheMintCanBeChangedOnAPaymentReview() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["SHOW_COMPONENT_CATALOG": "pay-review", "CI_INTEGRATION_TEST": "1"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+
+        let mint = app.buttons["From Alpine Mint"]
+        XCTAssertTrue(mint.waitForExistence(timeout: 10))
+        mint.tap()
+        XCTAssertTrue(app.buttons["From Harbor Mint"].waitForExistence(timeout: 5),
+                      "A tap on the mint must reach its button")
+    }
+
     func testOpeningQRSheets() {
         continueAfterFailure = false
         let app = XCUIApplication()

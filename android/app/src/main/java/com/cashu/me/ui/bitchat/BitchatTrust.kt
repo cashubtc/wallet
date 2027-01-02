@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.bitchat.store.PeerTrustState
+import com.cashu.me.nearby.BitchatCopy
 import com.cashu.me.ui.components.InlineAvatarSize
 import com.cashu.me.ui.components.NameMonogram
 import com.cashu.me.ui.send.ToRow
