@@ -1395,7 +1395,7 @@ class LightningService {
         // Reusable BOLT12 offers (amountless or fixed) have no CDK creation field;
         // the amountless one is also reused across opens. Stamp the first time we
         // materialize each offer, then read it back so the "Created" row stays put.
-        // Keyed by quote id, so a fixed offer minted from the Amount pencil gets
+        // Keyed by quote id, so a fixed offer minted from the Amount row gets
         // its own stable date.
         let createdAt: Date? = paymentMethod == .bolt12
             ? MintQuoteCreatedAtStore.recordIfAbsent(quoteId: quote.id, date: Date())

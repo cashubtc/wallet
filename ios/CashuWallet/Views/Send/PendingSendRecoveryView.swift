@@ -395,7 +395,7 @@ struct PendingSendRecoveryView: View {
             .frame(minHeight: 220, alignment: .top)
         } details: {
             DetailRowGroup {
-                PaymentDetailTextRow(label: "Mint", value: mintName, layout: .status)
+                PaymentDetailTextRow(label: "Mint", value: mintName)
             }
             .padding(.horizontal)
         } footer: {

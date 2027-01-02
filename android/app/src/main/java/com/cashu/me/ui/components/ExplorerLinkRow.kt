@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.cashu.me.ui.theme.CashuTheme
 
@@ -36,12 +37,13 @@ fun ExplorerLinkRow(
     label: String = "View in block explorer",
     style: InspectorRowStyle = InspectorRowStyle.Payment,
 ) {
-    // In a DetailRowGroup it takes the group's measures, whatever its style.
+    // In a DetailRowGroup it takes the group's type and measures, whatever its style.
     val grouped = LocalInDetailRowGroup.current
     val payment = style == InspectorRowStyle.Payment && !grouped
     Row(
         modifier = (if (payment) modifier.paymentDetailWidth() else modifier.fillMaxWidth())
             .heightIn(min = 48.dp)
+            .then(if (grouped) Modifier.clip(DetailRowPressShape) else Modifier)
             .clickable(onClick = onClick)
             .padding(
                 horizontal = CashuTheme.spacing.comfortable,
@@ -54,7 +56,7 @@ fun ExplorerLinkRow(
         // external-link glyph.
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
+            style = if (grouped) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )

@@ -246,15 +246,17 @@ Both platforms hold these strings in one place (`SeedEntryCopy` in
 
 The request screen lists its facts under the QR in the app's shared detail
 rows, label on the left and value on the right, like every other request and
-receipt. A value that isn't set says what the payer may choose, never "None"
-or a dash. Status lines and pills end without a full stop, like Send's method
-rows.
+receipt. A row always has a value, never "None" or a dash: what can still be
+added is a small button under the code that says what a tap does. Status lines
+and badges end without a full stop, like Send's method rows.
 
 | Where | String |
 | --- | --- |
-| Request rows | "Amount" / "{amount}" or "Set an amount" (read-only: "Any amount"); "Mint" / "{mint name}" or "Choose a mint" (read-only: "Any mint"); "Unit" / "SAT"; "Description"; "Total received" (only once something arrived) |
+| Badge | "Set an amount", while the request has none and can be given one |
+| Request rows | "Amount" / "{amount}" ("Any amount" while an open request can't be changed); "Mint" / "{mint name}" or "Any mint"; "Unit" / "SAT"; "Description"; "Total received" (only once something arrived) |
 | Last row | "Details", opening the Details sheet |
-| Tap pill (Android) | one of: "Ask the sender to hold their phone near yours" (ready); "Add an amount to turn it on" (opens the amount editor); "Turn on NFC to use it" (opens NFC settings); "Choose a default mint to use it". No pill on a phone that can't receive by tap |
+| In its place once there is an amount, on a phone that can receive by tap (Android) | "Ask the sender to hold their phone near yours" (ready); "NFC is off. Open Settings" when the phone's own switch is off (the line opens it); "Add a mint to receive by NFC" in a wallet with no mints. Never "it" for NFC: the glyph alone doesn't say what "it" is |
+| Reusable invoice badges | "Set an amount" and "Add a description", each until it is set |
 
 The request's date is not on this screen; it lives in the Details sheet.
 
@@ -292,9 +294,8 @@ are already on their row, so no caption repeats them.
 | Status | "Processing…"; "Payment sent"; "Payment sent" + "Not confirmed yet." (pending clock); "Couldn't connect" (caution); "Payment failed" + Try Again / Done |
 | Status, check stopped | "Stopped" + "Nothing was sent." (this phone said no) or "They said the emojis didn't match. Nothing was sent." + Try Again / Done |
 | Status, receiver declined | "Payment failed" + one of: "They're no longer asking for this payment." / "They're receiving another payment. Try again in a moment." / "Their wallet couldn't read the payment." / "The payment didn't match their request." / "Their wallet couldn't claim the payment." / "They couldn't accept the payment." |
-| Receiver radar line (Cashu Request) | "Visible nearby as {your name}", the name in primary semibold |
-| Receiver radar line, payer connected | "{sender name} connected", or "Sender connected" with no name, takes the line's place while connected or paying, and is announced |
-| Receiver name row | "Nearby name" / "{your name}", with the pencil; the pencil goes and the name can't be edited while a payer is connected |
+| Receiver radar line (Cashu Request) | "Visible nearby as {your name}", the name in primary semibold and underlined: tapping the line opens the "Nearby name" sheet. VoiceOver hint: "Edits the name people nearby see"; TalkBack: "Edit" |
+| Receiver radar line, payer connected | "{sender name} connected", or "Sender connected" with no name, takes the line's place while connected or paying, and is announced; your name can't be edited meanwhile |
 | Receiver radar, setup | "Nearby is off." then the fix, underlined: "Allow Bluetooth", "Turn on Bluetooth", "Turn on Location" (older Android), or "Open Settings" once permission was refused (iOS). The state comes first because a value reading "Allow Bluetooth" looked like a permission already granted. VoiceOver and TalkBack hint: "Allow Bluetooth for Nearby" / "Turn on Bluetooth for Nearby" |
 | Receiver overlay | the NFC overlay's titles ("Payment Received!" …), no transport line |
 | Settings | "Nearby payments"; "Your name"; "Remembered receivers" / "People you remember when paying appear here."; "Details" › "Key"; receiver page "Name", "Their name", "Key", "Forget Receiver" |

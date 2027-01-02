@@ -21,9 +21,9 @@ private val PlaceholderHeight = 16.dp
 private val PlaceholderCorner = 4.dp
 private const val PlaceholderAlpha = 0.6f
 
-// On a DetailRowGroup's grey the canvas bar above all but vanishes, so there
-// it is a faint wash of ink instead: a step darker in light mode, a step
-// lighter in dark, on either fill.
+// Detail rows sit on the canvas or on a sheet's grey, where the canvas bar above
+// all but vanishes, so theirs is a faint wash of ink instead: a step darker in
+// light mode, a step lighter in dark, on either ground.
 private const val GroupedPlaceholderAlpha = 0.08f
 
 /**

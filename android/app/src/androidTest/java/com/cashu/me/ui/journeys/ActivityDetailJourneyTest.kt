@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
@@ -146,7 +147,7 @@ class ActivityDetailJourneyTest {
         assertEquals(original.mints, fresh.mints)
         assertEquals(original.encoded, store.request(original.id)?.encoded)
         assertEquals(fresh.id, store.state.value.currentRequestId)
-        // The fixture takes any amount, so its Amount row reads as the action.
+        // The fixture takes any amount, so a badge offers to set one.
         compose.onNodeWithText("Set an amount").performScrollTo().performClick()
         robot.awaitText("Done").pressSystemBack().awaitText("New Request")
         robot.pressSystemBack().awaitTag(UiTestTags.HistoryScreen)
@@ -305,13 +306,16 @@ class ActivityDetailJourneyTest {
             mints = listOf("https://usd.example"), memo = "Coffee", encoded = "creqAoriginal")
         store.attachPayment(original.id, "first", 1200)
         store.attachPayment(original.id, "second", 34)
-        robot.tapText("History").tapText("Cashu Request").awaitText("New Request")
+        robot.tapText("History").tapText("Cashu Request").awaitText("New Request").awaitText("USD")
         compose.onNodeWithText("Mint").performScrollTo().performClick()
-        robot.tapText("Nutshell UI Test Mint").awaitText("SAT")
+        robot.tapText("Nutshell UI Test Mint")
+        // The new request is in sat from a mint with nothing else, so no row says a unit.
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("USD").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("SAT").assertDoesNotExist()
+        compose.onNodeWithText("Nutshell UI Test Mint").assertIsDisplayed()
         compose.onNodeWithText("Waiting for payment…").assertDoesNotExist()
         compose.onNodeWithText("Total received").assertDoesNotExist()
-        compose.onNodeWithText("SAT").assertIsDisplayed()
-        // No amount set on a request that can take one: the row is the action.
+        // No amount set on a request that can take one: a badge, and no row.
         compose.onNodeWithText("Set an amount").assertIsDisplayed()
         compose.onNodeWithText("Any amount").assertDoesNotExist()
         val next = checkNotNull(store.state.value.currentRequest)

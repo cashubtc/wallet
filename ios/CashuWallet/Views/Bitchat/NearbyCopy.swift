@@ -152,7 +152,7 @@ enum NearbyCopy {
     static let nearbyOffAccessibility = "Nearby is off"
     /// The radar's action once Bluetooth has been refused.
     static let openSettingsShort = "Open Settings"
-    /// The detail row that holds the name payers see.
+    /// The name payers see: its sheet's title, and what Voice Control can call it.
     static let nearbyName = "Nearby name"
     /// What Voice Control can call the radar while Bluetooth needs setting up.
     static let nearbyRowLabel = "Nearby"

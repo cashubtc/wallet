@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - Rows
 
 /// One fact on the Cashu Request page, in the app's shared detail rows:
-/// the label on the left, the value on the right, and a pencil when tapping
+/// the label on the left, the value on the right, and a chevron when tapping
 /// it edits the request.
 struct CashuRequestInspectorRow: Equatable, Identifiable {
     enum Field: String, Hashable {
@@ -18,9 +18,9 @@ struct CashuRequestInspectorRow: Equatable, Identifiable {
     /// the row on the same text view.
     var amount: UInt64? = nil
     var isEditable = false
-    /// Set on an editable row with nothing chosen ("Set an amount", "Choose a
-    /// mint"): the row reads as that action instead of its label and value.
-    var actionLabel: String? = nil
+    /// Set while the fact can be added and isn't there yet ("Set an amount"):
+    /// the page offers it as a badge with these words instead of a row.
+    var badge: String? = nil
 
     /// What VoiceOver adds after the value on an editable row.
     var accessibilityHint: String? {
@@ -36,7 +36,6 @@ enum CashuRequestInspectorCopy {
     static let setAmount = "Set an amount"
     static let mint = "Mint"
     static let anyMint = "Any mint"
-    static let chooseMint = "Choose a mint"
     static let unit = "Unit"
     static let description = "Description"
     static let totalReceived = "Total received"
@@ -55,9 +54,9 @@ enum CashuRequestInspectorRows {
         typealias Copy = CashuRequestInspectorCopy
         // Only the ecash NUT-18 request can rebuild its Mint / Amount / Unit
         // in place; other rails show the same rows read-only. Nothing is
-        // editable while a Nearby payment is arriving. An editable row with
-        // nothing set reads as what tapping it does; a read-only one keeps
-        // "Any amount" or "Any mint" as its value.
+        // editable while a Nearby payment is arriving. An amount that can
+        // still be added is a badge; one that can't reads "Any amount". A
+        // request open to every mint says so in its row either way.
         let editable = request.rail == .ecash && !transferActive
         let fixedAmount = request.amount.flatMap { $0 > 0 ? $0 : nil }
         var rows: [CashuRequestInspectorRow] = [
@@ -67,25 +66,29 @@ enum CashuRequestInspectorRows {
                 value: fixedAmount.map { formatAmount($0, request.unit) } ?? Copy.anyAmount,
                 amount: fixedAmount ?? 0,
                 isEditable: editable,
-                actionLabel: editable && fixedAmount == nil ? Copy.setAmount : nil
+                badge: editable && fixedAmount == nil ? Copy.setAmount : nil
             ),
             .init(
                 id: .mint,
                 label: Copy.mint,
                 value: mintName(for: request.mints.first, in: mints),
-                isEditable: editable,
-                actionLabel: editable && request.mints.first == nil ? Copy.chooseMint : nil
+                isEditable: editable
             ),
         ]
         if request.rail == .ecash {
+            // The amount already reads in its unit, so the row is there for the
+            // choice: only with a mint that has several. A request in anything
+            // but sat keeps it, so the unit is never left unsaid.
             let mint = request.mints.first.flatMap { url in mints.first { $0.url == url } }
-            rows.append(.init(
-                id: .unit,
-                label: Copy.unit,
-                value: request.unit.uppercased(),
-                // A mint with one unit has nothing to choose between.
-                isEditable: editable && (mint?.supportsMultipleUnits ?? false)
-            ))
+            let hasChoice = mint?.supportsMultipleUnits ?? false
+            if hasChoice || request.unit.lowercased() != "sat" {
+                rows.append(.init(
+                    id: .unit,
+                    label: Copy.unit,
+                    value: request.unit.uppercased(),
+                    isEditable: editable && hasChoice
+                ))
+            }
         }
         if let description = request.displayDescription {
             rows.append(.init(id: .description, label: Copy.description, value: description))
@@ -117,11 +120,11 @@ enum CashuRequestInspectorRows {
 /// LE, not started), and then the page shows nothing for Nearby.
 struct NearbyReceiveRowModel: Equatable {
     enum Face: Equatable {
-        /// Visible to payers: the radar's rings spread, "Visible nearby as"
-        /// your name, and a name that can be edited.
+        /// Visible to payers: the radar's rings spread, and the line reads
+        /// "Visible nearby as" your name, which tapping it edits.
         case visible
-        /// A payer has connected: their name takes the radar's line, the
-        /// dots hold still and the name can't be edited.
+        /// A payer has connected: their name takes the line, the dots hold
+        /// still and yours can't be edited.
         case connected
         /// Bluetooth needs permission, or is off: the radar is dim and asks
         /// for it.
@@ -214,8 +217,9 @@ private struct InspectorRevealMask: ViewModifier, Animatable {
 
 // MARK: - The page's details
 
-/// Everything under the QR, in the shared detail rows: a delivery notice,
-/// Nearby, the request's facts, Details and a New Request error.
+/// Everything under the QR: a delivery notice, Nearby, what can still be
+/// added as badges, the request's facts and Details in the shared detail rows,
+/// and a New Request error.
 struct CashuRequestInspectorDetails: View {
     let nearby: NearbyReceiveRowModel?
     var nearbyPermissionDenied = false
@@ -234,15 +238,19 @@ struct CashuRequestInspectorDetails: View {
     /// entrance.
     @State private var animatesChanges = false
 
-    /// What changes the page's shape: a row or note arriving or leaving, a
-    /// row's pencil, or a row trading its action label for a value.
+    /// What can still be added, and what is there.
+    private var badges: [CashuRequestInspectorRow] { rows.filter { $0.badge != nil } }
+    private var facts: [CashuRequestInspectorRow] { rows.filter { $0.badge == nil } }
+
+    /// What changes the page's shape: a row, badge or note arriving or
+    /// leaving, or a row's chevron.
     private struct Structure: Equatable {
         var nearby: Bool
         var nearbyFace: NearbyReceiveRowModel.Face?
         var notice: Bool
-        var rows: [CashuRequestInspectorRow.Field]
+        var badges: [CashuRequestInspectorRow.Field]
+        var facts: [CashuRequestInspectorRow.Field]
         var editable: [Bool]
-        var prompts: [Bool]
         var error: Bool
     }
 
@@ -251,9 +259,9 @@ struct CashuRequestInspectorDetails: View {
             nearby: nearby != nil,
             nearbyFace: nearby?.face,
             notice: deliveryNotice != nil,
-            rows: rows.map(\.id),
+            badges: badges.map(\.id),
+            facts: facts.map(\.id),
             editable: rows.map(\.isEditable),
-            prompts: rows.map { $0.actionLabel != nil },
             error: regenerationError != nil
         )
     }
@@ -261,8 +269,6 @@ struct CashuRequestInspectorDetails: View {
     private var reveal: AnyTransition { .inspectorReveal(reduceMotion: reduceMotion) }
 
     var body: some View {
-        // The app's shared detail rows in their grouped box, as the Lightning
-        // and Bitcoin requests, History and the review screens show their facts.
         VStack(spacing: 0) {
             // Whether this request can be paid at all: said first, under the
             // code it is about, where main's request page put its delivery status.
@@ -279,30 +285,32 @@ struct CashuRequestInspectorDetails: View {
                 .transition(reveal)
             }
 
-            // Nearby's radar over the box: whether payers can see this phone,
-            // and the way to fix it when they can't.
+            // Nearby's radar over the rows: whether payers can see this phone
+            // and by what name, and the way to change either.
             if let nearby {
                 NearbyReceiveRadar(
                     model: nearby,
                     permissionDenied: nearbyPermissionDenied,
+                    onWillEditName: onWillEditNearbyName,
+                    onRename: onRenameNearby,
                     onPermissionAction: onNearbyPermission
                 )
                 .transition(reveal)
             }
 
-            // One box: Nearby's name first while payers can see it, then the
-            // request's facts and Details.
-            DetailRowGroup {
-                if let nearby, !nearby.isSetup {
-                    NearbyReceiveRow(
-                        model: nearby,
-                        onWillEditName: onWillEditNearbyName,
-                        onRename: onRenameNearby
-                    )
-                    .transition(reveal)
+            // What the request can still be given, in the page's own centre
+            // with the lines about its code; once set it is a row below.
+            if !badges.isEmpty {
+                DetailBadges {
+                    ForEach(badges) { row in
+                        DetailBadge(row.badge ?? row.label) { onEdit(row.id) }
+                    }
                 }
+                .transition(reveal)
+            }
 
-                ForEach(rows) { row in
+            DetailRowGroup {
+                ForEach(facts) { row in
                     if row.id == .description {
                         DescriptionDetailRow(description: row.value)
                             .transition(reveal)
@@ -311,7 +319,6 @@ struct CashuRequestInspectorDetails: View {
                             label: row.label,
                             value: row.value,
                             hint: row.accessibilityHint,
-                            actionLabel: row.actionLabel,
                             amount: row.amount,
                             action: row.isEditable ? { onEdit(row.id) } : nil
                         )

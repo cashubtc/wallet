@@ -54,7 +54,7 @@ struct DescriptionDetailRow: View {
     }
 
     private var stacked: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text("Description")
                     .foregroundStyle(.secondary)

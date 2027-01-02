@@ -90,8 +90,6 @@ import com.cashu.me.ui.components.rememberAccessibilityAnnouncer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.cashu.me.ui.components.PayFlowTopSpacer
-import com.cashu.me.ui.components.LocalStatusDetailRows
-import androidx.compose.runtime.CompositionLocalProvider
 
 internal enum class SendRecoveryActivity { Idle, Checking, Reclaiming }
 
@@ -704,10 +702,7 @@ private fun UnconfirmedFace(
                         .padding(horizontal = CashuTheme.spacing.comfortable)
                         .padding(top = CashuTheme.spacing.snug),
                 ) {
-                    // The status screen's rows.
-                    CompositionLocalProvider(LocalStatusDetailRows provides true) {
-                        InspectorRow(label = "Mint", value = mintName)
-                    }
+                    InspectorRow(label = "Mint", value = mintName)
                 }
             }
             Column(
