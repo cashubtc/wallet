@@ -296,6 +296,35 @@ class ReceiveRequestFlowTest {
         assertEquals("Never the old address", List(2) { "create onchain null sat alpha null" }, wallet.calls)
     }
 
+    /** A page opened for a request made in Receive: the mint it was made at is not the default one. */
+    @Test
+    fun checkTryAgainOnAPageStaysAtTheRequestsMintAndUnit() {
+        val gamma = alpha.copy(url = "https://gamma.example", name = "Gamma")
+        state = state.copy(mints = listOf(alpha, beta, gamma))
+        screenTest(quote("offer", Bolt12, amount = null, unit = "usd", mintUrl = gamma.url)) {
+            wallet.calls.clear()
+            wallet.create = { error("offline") }
+            act { setOfferAmount(500) }
+            wallet.create = null
+            act { tryAgain() }
+            assertEquals(List(2) { "create bolt12 500 usd gamma null" }, wallet.calls)
+        }
+    }
+
+    @Test
+    fun checkTryAgainForANewAddressStaysAtItsMint() {
+        val gamma = alpha.copy(url = "https://gamma.example", name = "Gamma")
+        state = state.copy(mints = listOf(alpha, beta, gamma))
+        screenTest(quote("address", Onchain, amount = null, mintUrl = gamma.url)) {
+            wallet.calls.clear()
+            wallet.create = { error("offline") }
+            act { newAddress() }
+            wallet.create = null
+            act { tryAgain() }
+            assertEquals(List(2) { "create onchain null sat gamma null" }, wallet.calls)
+        }
+    }
+
     // The payment
 
     @Test
