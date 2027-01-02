@@ -72,26 +72,19 @@ final class TokenServiceTests: XCTestCase {
         }
     }
 
-    // MARK: - checkTokenSpendable — wallet not initialised
+    // MARK: - checkTokenSpent — wallet not initialised
 
-    func testCheckTokenSpendableReturnsFalseWhenNoRepository() async {
-        let result = await service.checkTokenSpendable(
-            token: "cashuAtest",
-            mintUrl: "https://mint.example.com"
-        )
-        XCTAssertFalse(result)
-    }
-
-    // MARK: - isLoading state
-
-    func testIsLoadingFalseInitially() {
-        XCTAssertFalse(service.isLoading)
-    }
-
-    func testClearStateResetsLoading() {
-        service.isLoading = true
-        service.clearState()
-        XCTAssertFalse(service.isLoading, "clearState must reset isLoading to false")
+    func testCheckTokenSpentThrowsNotInitializedWhenNoRepository() async {
+        do {
+            _ = try await service.checkTokenSpent(token: "cashuAtest", mintUrl: "https://mint.example.com")
+            XCTFail("Expected WalletError.notInitialized")
+        } catch let err as WalletError {
+            guard case .notInitialized = err else {
+                XCTFail("Expected .notInitialized, got \(err)"); return
+            }
+        } catch {
+            XCTFail("Expected WalletError.notInitialized, got \(error)")
+        }
     }
 
     // MARK: - P2PK pubkey validation (normalizedP2PKPubkey)
@@ -173,9 +166,9 @@ final class TokenServiceTests: XCTestCase {
         XCTAssertFalse(error.errorDescription?.isEmpty ?? true)
     }
 
-    // MARK: - isCounterDesyncError (stale NUT-13 keyset counter detection)
+    // MARK: - Stale NUT-13 keyset counter detection
     //
-    // The receive retry loop only fires when this returns true, so it must match
+    // The receive retry loop only fires for `outputsAlreadySigned`, so it must match
     // every wording mints use for the same "you asked me to re-sign an output I
     // already signed" rejection — notably macadamia's "Blinded Message is already
     // signed", which the original "duplicate outputs"-only check missed (the bug).
@@ -185,44 +178,44 @@ final class TokenServiceTests: XCTestCase {
     }
 
     func testCounterDesyncMatchesBlindedMessageAlreadySigned() {
-        XCTAssertTrue(TokenService.isCounterDesyncError(
-            StubError(description: "Blinded Message is already signed")))
+        XCTAssertEqual(
+            StubError(description: "Blinded Message is already signed").walletFailureKind, .outputsAlreadySigned)
     }
 
     func testCounterDesyncMatchesDuplicateOutputs() {
-        XCTAssertTrue(TokenService.isCounterDesyncError(
-            StubError(description: "NUT03: Duplicate outputs")))
+        XCTAssertEqual(
+            StubError(description: "NUT03: Duplicate outputs").walletFailureKind, .outputsAlreadySigned)
     }
 
     func testCounterDesyncMatchesOutputsAlreadySigned() {
-        XCTAssertTrue(TokenService.isCounterDesyncError(
-            StubError(description: "outputs already signed")))
+        XCTAssertEqual(
+            StubError(description: "outputs already signed").walletFailureKind, .outputsAlreadySigned)
     }
 
     func testCounterDesyncIsCaseInsensitive() {
-        XCTAssertTrue(TokenService.isCounterDesyncError(
-            StubError(description: "BLINDED MESSAGE IS ALREADY SIGNED")))
+        XCTAssertEqual(
+            StubError(description: "BLINDED MESSAGE IS ALREADY SIGNED").walletFailureKind, .outputsAlreadySigned)
     }
 
     func testCounterDesyncDoesNotMatchAlreadySpent() {
         // "already spent" / "already redeemed" is a real, distinct terminal error
         // — it must NOT be treated as a recoverable counter desync.
-        XCTAssertFalse(TokenService.isCounterDesyncError(
-            StubError(description: "Token already spent")))
-        XCTAssertFalse(TokenService.isCounterDesyncError(
-            StubError(description: "proofs are already redeemed")))
+        XCTAssertNotEqual(
+            StubError(description: "Token already spent").walletFailureKind, .outputsAlreadySigned)
+        XCTAssertNotEqual(
+            StubError(description: "proofs are already redeemed").walletFailureKind, .outputsAlreadySigned)
     }
 
     func testCounterDesyncDoesNotMatchUnrelatedErrors() {
-        XCTAssertFalse(TokenService.isCounterDesyncError(
-            StubError(description: "insufficient funds")))
-        XCTAssertFalse(TokenService.isCounterDesyncError(
-            StubError(description: "Could not connect to the server.")))
+        XCTAssertNotEqual(
+            StubError(description: "insufficient funds").walletFailureKind, .outputsAlreadySigned)
+        XCTAssertNotEqual(
+            StubError(description: "Could not connect to the server.").walletFailureKind, .outputsAlreadySigned)
     }
 }
 
 @MainActor
-final class SettingsManagerP2PKStorageTests: XCTestCase {
+final class P2PKKeyStoreStorageTests: XCTestCase {
     private let privateKeyHex = String(repeating: "0", count: 63) + "1"
     private let publicKeyHex = "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
 
@@ -231,7 +224,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
         secureStorage.failSaves = true
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -248,7 +241,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let storage = InMemoryStorage()
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -265,11 +258,41 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         XCTAssertTrue(manager.isKnownP2PKPublicKey(publicKeyHex))
     }
 
+    /// A public key that a screen can show must be able to claim what is locked to it.
+    func testAKeyIsPublishedOnlyOnceItsSecretAndItsMetadataAreSaved() throws {
+        let settingsStore = SettingsStore(storage: InMemoryStorage())
+        let secureStorage = P2PKTestSecureStorage()
+        let manager = P2PKKeyStore(settingsStore: settingsStore, secureStorage: secureStorage)
+        var published: [[P2PKKey]] = []
+        let observation = manager.$p2pkKeys.dropFirst().sink { keys in
+            published.append(keys)
+            for key in keys {
+                XCTAssertEqual(secureStorage.secrets[self.secureStorageKey(for: key.id)], key.privateKey)
+                XCTAssertTrue(settingsStore.p2pkKeys.contains { $0.id == key.id })
+            }
+        }
+
+        try manager.importP2PKNsec(nsecForPrivateKeyOne())
+        try manager.generateP2PKKey()
+
+        XCTAssertEqual(published.map(\.count), [1, 2])
+        observation.cancel()
+    }
+
+    func testAPrintedKeyDoesNotShowItsSecret() throws {
+        let key = P2PKKey(publicKey: publicKeyHex, privateKey: privateKeyHex, used: false, usedCount: 0)
+        var dumped = ""
+        dump([key], to: &dumped)
+        for text in ["\(key)", String(reflecting: key), "\([key])", dumped] {
+            XCTAssertFalse(text.contains(privateKeyHex), text)
+        }
+    }
+
     func testMetadataWriteFailureRollsBackNewSecureSecretAndPublishedState() throws {
         let storage = P2PKFailingStorage()
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -300,7 +323,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let storageKey = secureStorageKey(for: id)
         try secureStorage.saveSecret(privateKeyHex, forKey: storageKey)
         secureStorage.failLoads = true
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -324,7 +347,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let secureStorage = P2PKTestSecureStorage()
         secureStorage.failSaves = true
 
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -350,7 +373,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
 
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -371,7 +394,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
                 usedCount: 0
             )
         ])
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: P2PKTestSecureStorage()
         )
@@ -395,7 +418,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
             )
         ])
         let secureStorage = P2PKTestSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -416,7 +439,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let storage = P2PKFailingStorage()
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -443,7 +466,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let storage = P2PKFailingStorage()
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -473,7 +496,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let storage = P2PKFailingStorage()
         let settingsStore = SettingsStore(storage: storage)
         let secureStorage = P2PKTestSecureStorage()
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -494,7 +517,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         XCTAssertNil(secureStorage.secrets[secureRemovalFallbackKey(for: key.id)])
         XCTAssertTrue(settingsStore.p2pkPendingDeletionIDs.isEmpty)
 
-        let reloaded = SettingsManager(
+        let reloaded = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -520,7 +543,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let secureStorage = P2PKTestSecureStorage()
         try secureStorage.saveSecret(privateKeyHex, forKey: secureRemovalFallbackKey(for: id))
 
-        let manager = SettingsManager(
+        let manager = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -540,7 +563,7 @@ final class SettingsManagerP2PKStorageTests: XCTestCase {
         let secureStorage = P2PKTestSecureStorage()
         try secureStorage.saveSecret(privateKeyHex, forKey: secureRemovalFallbackKey(for: id))
 
-        _ = SettingsManager(
+        _ = P2PKKeyStore(
             settingsStore: settingsStore,
             secureStorage: secureStorage
         )
@@ -662,7 +685,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
 
         let tasks = (0..<12).map { index in
             Task {
-                try await coordinator.perform(kind: index.isMultiple(of: 2) ? .receiveFee : .receive) {
+                try await coordinator.perform(kind: index.isMultiple(of: 2) ? .receiveFee : .receive) { _ in
                     await probe.enter()
                     try await Task.sleep(nanoseconds: 5_000_000)
                     await probe.leave()
@@ -687,7 +710,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
 
         let tasks = kinds.map { kind in
             Task {
-                try await coordinator.perform(kind: kind) {
+                try await coordinator.perform(kind: kind) { _ in
                     await probe.enter()
                     try await Task.sleep(nanoseconds: 5_000_000)
                     await probe.leave()
@@ -707,7 +730,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let coordinator = WalletOperationCoordinator(watchdogThreshold: 0)
 
         do {
-            _ = try await coordinator.perform(kind: .receive) {
+            _ = try await coordinator.perform(kind: .receive) { _ in
                 throw TestFailure.expected
             }
             XCTFail("Expected the first operation to throw")
@@ -715,7 +738,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
             // Expected.
         }
 
-        let value = try await coordinator.perform(kind: .send) { 42 }
+        let value = try await coordinator.perform(kind: .send) { _ in 42 }
         XCTAssertEqual(value, 42)
     }
 
@@ -724,7 +747,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let gate = AsyncTestGate()
 
         let active = Task {
-            try await coordinator.perform(kind: .receive) {
+            try await coordinator.perform(kind: .receive) { _ in
                 await gate.wait()
             }
         }
@@ -732,7 +755,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         XCTAssertTrue(receiveBecameActive)
 
         let waiting = Task {
-            try await coordinator.perform(kind: .send) { 1 }
+            try await coordinator.perform(kind: .send) { _ in 1 }
         }
         let waiterWasQueued = await eventually { await coordinator.snapshot().waitingCount == 1 }
         XCTAssertTrue(waiterWasQueued)
@@ -757,7 +780,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let secondStarted = BooleanProbe()
 
         let first = Task {
-            try await coordinator.perform(kind: .melt) {
+            try await coordinator.perform(kind: .melt) { _ in
                 // CheckedContinuation intentionally ignores Swift cancellation,
                 // matching the iOS UniFFI bridge described by the regression.
                 await nativeGate.wait()
@@ -769,7 +792,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         first.cancel()
 
         let second = Task {
-            try await coordinator.perform(kind: .receive) {
+            try await coordinator.perform(kind: .receive) { _ in
                 await secondStarted.setTrue()
                 return 2
             }
@@ -794,14 +817,14 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let gate = AsyncTestGate()
 
         let active = Task {
-            try await coordinator.perform(kind: .send) {
+            try await coordinator.perform(kind: .send) { _ in
                 await gate.wait()
             }
         }
         let sendBecameActive = await eventually { await coordinator.snapshot().activeKind == .send }
         XCTAssertTrue(sendBecameActive)
 
-        let performed = try await coordinator.performIfIdle(kind: .quotePoll) {
+        let performed = try await coordinator.performIfIdle(kind: .quotePoll) { _ in
             XCTFail("Passive operation should have been skipped")
         }
         XCTAssertFalse(performed)
@@ -816,7 +839,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let order = StringRecorder()
 
         let active = Task {
-            try await coordinator.perform(kind: .restore) {
+            try await coordinator.perform(kind: .restore) { _ in
                 await gate.wait()
             }
         }
@@ -824,12 +847,12 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         XCTAssertTrue(restoreBecameActive)
 
         let maintenance = Task {
-            try await coordinator.perform(kind: .history, priority: .maintenance) {
+            try await coordinator.perform(kind: .history, priority: .maintenance) { _ in
                 await order.append("maintenance")
             }
         }
         let user = Task {
-            try await coordinator.perform(kind: .receive) {
+            try await coordinator.perform(kind: .receive) { _ in
                 await order.append("user")
             }
         }
@@ -851,7 +874,7 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let order = StringRecorder()
 
         let melt = Task {
-            try await coordinator.perform(kind: .melt) {
+            try await coordinator.perform(kind: .melt) { _ in
                 await order.append("prepare")
                 await nativeGate.wait()
                 await order.append("confirm")
@@ -860,13 +883,13 @@ final class WalletOperationCoordinatorTests: XCTestCase {
         let meltBecameActive = await eventually { await coordinator.snapshot().activeKind == .melt }
         XCTAssertTrue(meltBecameActive)
 
-        let pollRan = try await coordinator.performIfIdle(kind: .quotePoll) {
+        let pollRan = try await coordinator.performIfIdle(kind: .quotePoll) { _ in
             await order.append("poll")
         }
         XCTAssertFalse(pollRan)
 
         let history = Task {
-            try await coordinator.perform(kind: .history) {
+            try await coordinator.perform(kind: .history) { _ in
                 await order.append("history")
             }
         }
@@ -879,6 +902,131 @@ final class WalletOperationCoordinatorTests: XCTestCase {
 
         let recordedOrder = await order.values()
         XCTAssertEqual(recordedOrder, ["prepare", "confirm", "history"])
+    }
+
+    // MARK: - Lease
+
+    /// Stands in for a wallet helper that needs the repository to itself.
+    private func activeKind(
+        in coordinator: WalletOperationCoordinator,
+        holding lease: borrowing WalletLease
+    ) async -> WalletOperationCoordinator.Kind? {
+        await coordinator.snapshot().activeKind
+    }
+
+    func testOperationsAreLentTheLeaseWhileTheyHoldTheLane() async throws {
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0)
+
+        let queued = try await coordinator.perform(kind: .send) { lease in
+            await self.activeKind(in: coordinator, holding: lease)
+        }
+        XCTAssertEqual(queued, .send)
+
+        var passive: WalletOperationCoordinator.Kind?
+        let performed = try await coordinator.performIfIdle(kind: .quotePoll) { lease in
+            passive = await self.activeKind(in: coordinator, holding: lease)
+        }
+        XCTAssertTrue(performed)
+        XCTAssertEqual(passive, .quotePoll)
+
+        let afterwards = await coordinator.snapshot().activeKind
+        XCTAssertNil(afterwards)
+    }
+
+    #if DEBUG
+    func testPerformInsideAnOperationIsReported() async throws {
+        let reported = expectation(description: "Nested perform is reported")
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0) { message in
+            XCTAssertTrue(message.contains("balance"), message)
+            XCTAssertTrue(message.contains("send"), message)
+            reported.fulfill()
+        }
+
+        let outer = Task {
+            try await coordinator.perform(kind: .send) { _ in
+                try await coordinator.perform(kind: .balance) { _ in
+                    XCTFail("A nested operation can never be granted the lease")
+                }
+            }
+        }
+        await fulfillment(of: [reported], timeout: 3)
+
+        // Without the trap the nested call waits for its own caller, and
+        // cancelling both is the only way out.
+        outer.cancel()
+        do {
+            try await outer.value
+            XCTFail("Expected the nested operation to be cancelled")
+        } catch is CancellationError {
+            // Expected.
+        }
+        let value = try await coordinator.perform(kind: .send) { _ in 42 }
+        XCTAssertEqual(value, 42)
+    }
+
+    func testPerformInsideATaskStartedByAnOperationIsReported() async throws {
+        let reported = expectation(description: "Nested perform is reported")
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0) { _ in reported.fulfill() }
+
+        // The task inherits the first operation, then runs one of its own.
+        let task = try await coordinator.perform(kind: .send) { _ in
+            Task {
+                try await coordinator.perform(kind: .receive) { _ in
+                    try await coordinator.perform(kind: .balance) { _ in }
+                }
+            }
+        }
+        await fulfillment(of: [reported], timeout: 3)
+        task.cancel()
+        _ = await task.result
+    }
+    #endif
+
+    func testTasksStartedByAnOperationMayQueueForTheirOwnLease() async throws {
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0) { XCTFail($0) }
+        let order = StringRecorder()
+
+        let (unstructured, detached) = try await coordinator.perform(kind: .send) { _ in
+            let unstructured = Task {
+                try await coordinator.perform(kind: .balance) { _ in await order.append("unstructured") }
+            }
+            let detached = Task.detached {
+                try await coordinator.perform(kind: .history) { _ in await order.append("detached") }
+            }
+            // Both ask while this operation still holds the lane.
+            let bothWereQueued = await self.eventually { await coordinator.snapshot().waitingCount == 2 }
+            XCTAssertTrue(bothWereQueued)
+            await order.append("operation")
+            return (unstructured, detached)
+        }
+        try await unstructured.value
+        try await detached.value
+
+        let recordedOrder = await order.values()
+        XCTAssertEqual(recordedOrder.first, "operation")
+        XCTAssertEqual(Set(recordedOrder), ["operation", "unstructured", "detached"])
+    }
+
+    func testPassiveWorkInsideAnOperationIsSkippedWithoutAReport() async throws {
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0) { XCTFail($0) }
+
+        let performed = try await coordinator.perform(kind: .send) { _ in
+            try await coordinator.performIfIdle(kind: .quotePoll) { _ in
+                XCTFail("Passive work must not run while an operation holds the lane")
+            }
+        }
+        XCTAssertFalse(performed)
+    }
+
+    func testOneTaskMayRunOperationsInSequenceAndOnAnotherCoordinator() async throws {
+        let coordinator = WalletOperationCoordinator(watchdogThreshold: 0) { XCTFail($0) }
+        let other = WalletOperationCoordinator(watchdogThreshold: 0) { XCTFail($0) }
+
+        let first = try await coordinator.perform(kind: .send) { _ in
+            try await other.perform(kind: .balance) { _ in 1 }
+        }
+        let second = try await coordinator.perform(kind: .balance) { _ in 2 }
+        XCTAssertEqual([first, second], [1, 2])
     }
 
     func testCompensatedMeltRequiresFreshQuoteAndAllowsRetry() {
@@ -1090,9 +1238,16 @@ final class ReceiveTokenPreviewTests: XCTestCase {
         }
     }
 
-    private func token(ids: [String], unit: String = "sat") throws -> String {
+    func testTokenInfoRequiresValidCdkValue() throws {
+        let encoded = try token(ids: ["0011223344556677", "0011223344556677"], sharedSecret: true)
+        let decoded = try Token.decode(encodedToken: encoded)
+        XCTAssertThrowsError(try decoded.value())
+        XCTAssertNil(TokenParser.tokenInfo(from: encoded))
+    }
+
+    private func token(ids: [String], unit: String = "sat", sharedSecret: Bool = false) throws -> String {
         let proofs = ids.enumerated().map { index, id in
-            ["amount": 8, "id": id, "secret": "preview-\(index)",
+            ["amount": 8, "id": id, "secret": "preview-\(sharedSecret ? 0 : index)",
              "C": "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"] as [String: Any]
         }
         let json: [String: Any] = ["token": [["mint": "https://preview.invalid", "proofs": proofs]],

@@ -5,14 +5,16 @@ import Cdk
 @MainActor
 final class TransactionServiceTests: XCTestCase {
     private var service: TransactionService!
+    private var walletStore: CashuWallet.WalletStore!
 
     override func setUp() {
         super.setUp()
+        walletStore = WalletStore(storage: InMemoryStorage())
         service = TransactionService(
             walletRepository: { nil },
             walletDatabase: { nil },
             getTrackedMintUrls: { [] },
-            walletStore: WalletStore(storage: InMemoryStorage())
+            walletStore: walletStore
         )
     }
 
@@ -297,6 +299,25 @@ final class TransactionServiceTests: XCTestCase {
         ]).map(\.id), ["failed"])
     }
 
+    func testAFailedClaimStaysPendingWhileTheMintHoldsThePayment() {
+        let attempts = [mintAttempt("first", status: .failed, time: 10), mintAttempt("last", status: .failed, time: 20)]
+        let held = MintReceiptProjection.project(
+            MintReceiptProjection.keepingClaimable(attempts, paidQuoteIDs: ["quote"])
+        )
+        XCTAssertEqual(held.map(\.id), ["last"])
+        XCTAssertEqual(held.map(\.status), [.pending])
+
+        XCTAssertEqual(MintReceiptProjection.keepingClaimable(attempts, paidQuoteIDs: ["another"]).map(\.status),
+                       [.failed, .failed])
+        let completed = mintAttempt("completed", status: .completed, time: 30)
+        XCTAssertEqual(MintReceiptProjection.keepingClaimable([completed], paidQuoteIDs: ["quote"]).map(\.status),
+                       [.completed])
+        let outgoing = WalletTransaction(id: "out", amount: 64, type: .outgoing, kind: .lightning,
+            date: Date(), status: .failed, sagaId: "out", paymentMethod: .bolt11, quoteId: "quote")
+        XCTAssertEqual(MintReceiptProjection.keepingClaimable([outgoing], paidQuoteIDs: ["quote"]).map(\.status),
+                       [.failed])
+    }
+
     func testMintReceiptProjectionPreservesDistinctPaymentsAndUncertainRecords() {
         let first = mintAttempt("first", status: .failed, time: 1)
         let second = mintAttempt("second", status: .completed, time: 2)
@@ -341,26 +362,26 @@ final class TransactionServiceTests: XCTestCase {
 
     // MARK: - Saved token (txId ↔ encoded token)
 
-    func testGetTokenNilByDefault() {
-        XCTAssertNil(service.getToken(txId: "nonexistent"))
+    func testNoTokensAreSavedByDefault() {
+        XCTAssertTrue(walletStore.loadSavedTokens().isEmpty)
     }
 
-    func testSaveAndGetToken() {
+    func testSaveTokenStoresItUnderItsTransaction() {
         service.saveToken(txId: "tx1", token: "cashuAtoken123")
-        XCTAssertEqual(service.getToken(txId: "tx1"), "cashuAtoken123")
+        XCTAssertEqual(walletStore.loadSavedTokens()["tx1"], "cashuAtoken123")
     }
 
     func testSaveTokenOverwritesPrevious() {
         service.saveToken(txId: "tx1", token: "cashuAold")
         service.saveToken(txId: "tx1", token: "cashuAnew")
-        XCTAssertEqual(service.getToken(txId: "tx1"), "cashuAnew")
+        XCTAssertEqual(walletStore.loadSavedTokens()["tx1"], "cashuAnew")
     }
 
     func testSaveMultipleTokensIndependently() {
         service.saveToken(txId: "a", token: "cashuAaaa")
         service.saveToken(txId: "b", token: "cashuAbbb")
-        XCTAssertEqual(service.getToken(txId: "a"), "cashuAaaa")
-        XCTAssertEqual(service.getToken(txId: "b"), "cashuAbbb")
+        XCTAssertEqual(walletStore.loadSavedTokens()["a"], "cashuAaaa")
+        XCTAssertEqual(walletStore.loadSavedTokens()["b"], "cashuAbbb")
     }
 
     func testTransactionIdLookupByTokenString() {

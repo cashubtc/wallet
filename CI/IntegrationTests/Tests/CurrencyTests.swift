@@ -8,60 +8,60 @@ final class CurrencyAmountTests: XCTestCase {
     // MARK: - displayValue
 
     func testSatsDisplayValue() {
-        XCTAssertEqual(CurrencyAmount.sats(1000).displayValue, 1000.0)
+        XCTAssertEqual(CurrencyAmount(value: 1000, currency: SatoshiCurrency()).displayValue, 1000.0)
     }
 
     func testSatsZeroDisplayValue() {
-        XCTAssertEqual(CurrencyAmount.sats(0).displayValue, 0.0)
+        XCTAssertEqual(CurrencyAmount(value: 0, currency: SatoshiCurrency()).displayValue, 0.0)
     }
 
     func testUSDCentsDisplayValue() {
-        XCTAssertEqual(CurrencyAmount.usdCents(100).displayValue, 1.0, accuracy: 0.0001)
+        XCTAssertEqual(CurrencyAmount(value: 100, currency: USDCurrency()).displayValue, 1.0, accuracy: 0.0001)
     }
 
     func testUSDCentsOddDisplayValue() {
-        XCTAssertEqual(CurrencyAmount.usdCents(150).displayValue, 1.5, accuracy: 0.0001)
+        XCTAssertEqual(CurrencyAmount(value: 150, currency: USDCurrency()).displayValue, 1.5, accuracy: 0.0001)
     }
 
     func testEurCentsDisplayValue() {
-        XCTAssertEqual(CurrencyAmount.eurCents(250).displayValue, 2.5, accuracy: 0.0001)
+        XCTAssertEqual(CurrencyAmount(value: 250, currency: EURCurrency()).displayValue, 2.5, accuracy: 0.0001)
     }
 
     // MARK: - formatted
 
     func testSatsFormattedContainsBitcoinSymbol() {
-        XCTAssertTrue(CurrencyAmount.sats(1000).formatted().contains("₿"))
+        XCTAssertTrue(CurrencyAmount(value: 1000, currency: SatoshiCurrency()).formatted().contains("₿"))
     }
 
     func testSatsFormattedContainsGroupedNumber() {
-        XCTAssertTrue(CurrencyAmount.sats(1000).formatted().contains("1,000"))
+        XCTAssertTrue(CurrencyAmount(value: 1000, currency: SatoshiCurrency()).formatted().contains("1,000"))
     }
 
     func testUSDCentsFormattedContainsDollarSign() {
-        XCTAssertTrue(CurrencyAmount.usdCents(150).formatted().contains("$"))
+        XCTAssertTrue(CurrencyAmount(value: 150, currency: USDCurrency()).formatted().contains("$"))
     }
 
     func testUSDCentsFormattedTwoDecimalPlaces() {
-        let result = CurrencyAmount.usdCents(150).formatted()
+        let result = CurrencyAmount(value: 150, currency: USDCurrency()).formatted()
         XCTAssertTrue(result.contains("1.50"), "USD should show 2 decimal places: \(result)")
     }
 
     func testEurCentsFormattedContainsEuroSign() {
-        XCTAssertTrue(CurrencyAmount.eurCents(299).formatted().contains("€"))
+        XCTAssertTrue(CurrencyAmount(value: 299, currency: EURCurrency()).formatted().contains("€"))
     }
 
     func testEurCentsFormattedTwoDecimalPlaces() {
-        let result = CurrencyAmount.eurCents(299).formatted()
+        let result = CurrencyAmount(value: 299, currency: EURCurrency()).formatted()
         XCTAssertTrue(result.contains("2.99"), "EUR should show 2 decimal places: \(result)")
     }
 
     func testFormattedWithoutSymbolOmitsSymbol() {
-        let result = CurrencyAmount.sats(500).formatted(showSymbol: false)
+        let result = CurrencyAmount(value: 500, currency: SatoshiCurrency()).formatted(showSymbol: false)
         XCTAssertFalse(result.contains("₿"), "Symbol should be omitted when showSymbol: false")
     }
 
     func testUSDFormattedWithoutSymbolOmitsDollarSign() {
-        let result = CurrencyAmount.usdCents(200).formatted(showSymbol: false)
+        let result = CurrencyAmount(value: 200, currency: USDCurrency()).formatted(showSymbol: false)
         XCTAssertFalse(result.contains("$"))
         XCTAssertTrue(result.contains("2.00"))
     }
@@ -69,23 +69,23 @@ final class CurrencyAmountTests: XCTestCase {
     // MARK: - Equality
 
     func testSameAmountSameCurrencyEqual() {
-        XCTAssertEqual(CurrencyAmount.sats(100), CurrencyAmount.sats(100))
+        XCTAssertEqual(CurrencyAmount(value: 100, currency: SatoshiCurrency()), CurrencyAmount(value: 100, currency: SatoshiCurrency()))
     }
 
     func testDifferentValueNotEqual() {
-        XCTAssertNotEqual(CurrencyAmount.sats(100), CurrencyAmount.sats(200))
+        XCTAssertNotEqual(CurrencyAmount(value: 100, currency: SatoshiCurrency()), CurrencyAmount(value: 200, currency: SatoshiCurrency()))
     }
 
     func testSameValueDifferentCurrencyNotEqual() {
-        XCTAssertNotEqual(CurrencyAmount.sats(100), CurrencyAmount.usdCents(100))
+        XCTAssertNotEqual(CurrencyAmount(value: 100, currency: SatoshiCurrency()), CurrencyAmount(value: 100, currency: USDCurrency()))
     }
 
     func testUSDEqualsSelf() {
-        XCTAssertEqual(CurrencyAmount.usdCents(50), CurrencyAmount.usdCents(50))
+        XCTAssertEqual(CurrencyAmount(value: 50, currency: USDCurrency()), CurrencyAmount(value: 50, currency: USDCurrency()))
     }
 
     func testUSDNotEqualsEUR() {
-        XCTAssertNotEqual(CurrencyAmount.usdCents(100), CurrencyAmount.eurCents(100))
+        XCTAssertNotEqual(CurrencyAmount(value: 100, currency: USDCurrency()), CurrencyAmount(value: 100, currency: EURCurrency()))
     }
 
     // MARK: - Currency properties
@@ -143,28 +143,8 @@ final class CurrencyRegistryTests: XCTestCase {
         XCTAssertEqual(CurrencyRegistry.currency(forMintUnit: "").decimals, 0)
     }
 
-    func testLookupSATByCode() {
-        XCTAssertEqual(CurrencyRegistry.currency(forCode: "SAT")?.code, "SAT")
-    }
-
-    func testLookupUSDByCode() {
-        XCTAssertEqual(CurrencyRegistry.currency(forCode: "USD")?.code, "USD")
-    }
-
-    func testLookupEURByCode() {
-        XCTAssertEqual(CurrencyRegistry.currency(forCode: "EUR")?.code, "EUR")
-    }
-
-    func testCodeLookupCaseInsensitive() {
-        XCTAssertEqual(CurrencyRegistry.currency(forCode: "eur")?.code, "EUR")
-        XCTAssertEqual(CurrencyRegistry.currency(forCode: "Usd")?.code, "USD")
-    }
-
-    func testUnknownCodeReturnsNil() {
-        XCTAssertNil(CurrencyRegistry.currency(forCode: "GBP"))
-    }
-
-    func testSupportedCurrenciesContainsThree() {
-        XCTAssertEqual(CurrencyRegistry.supportedCurrencies.count, 3)
+    func testMintUnitLookupIsCaseInsensitive() {
+        XCTAssertEqual(CurrencyRegistry.currency(forMintUnit: "SAT").code, "SAT")
+        XCTAssertEqual(CurrencyRegistry.currency(forMintUnit: "Usd").code, "USD")
     }
 }

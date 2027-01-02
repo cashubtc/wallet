@@ -29,11 +29,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.history.TransactionDisplay
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.withMonoDigits
 

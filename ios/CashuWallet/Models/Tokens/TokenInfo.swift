@@ -7,11 +7,6 @@ struct TokenInfo {
     let unit: String
     let memo: String?
     let proofCount: Int
-    
-    /// Parse a cashu token string
-    static func parse(_ tokenString: String) -> TokenInfo? {
-        TokenParser.tokenInfo(from: tokenString)
-    }
 }
 
 /// CDK's resolved metadata and a known redemption fee, ready for review.

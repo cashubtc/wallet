@@ -20,12 +20,12 @@ import org.junit.Assert.assertTrue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.core.graphics.writeToTestStorage
-import com.cashu.me.Models.MintQuoteState
-import com.cashu.me.Models.PaymentMethodKind
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionStatus
-import com.cashu.me.Models.TransactionType
-import com.cashu.me.Models.WalletTransaction
+import com.cashu.me.model.MintQuoteState
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionStatus
+import com.cashu.me.model.TransactionType
+import com.cashu.me.model.WalletTransaction
 import com.cashu.me.test.UiFailureArtifactsRule
 import com.cashu.me.test.WalletJourneyRobot
 import com.cashu.me.test.fixtures.AppTestFixture
@@ -138,14 +138,15 @@ class ActivityDetailJourneyTest {
             labelLayout.getLineBottom(0) <= labelLayout.size.height + 1f)
         screenshot("activity-cashu")
         compose.onNodeWithText("New Request").assertIsDisplayed().performClick()
-        compose.waitUntil(5_000) {
-            fixture.container.cashuRequestStore.request(original.id)?.encoded != original.encoded
-        }
-        val updated = checkNotNull(fixture.container.cashuRequestStore.request(original.id))
-        assertTrue(updated.encoded.startsWith("creqA"))
-        assertEquals(original.memo, updated.memo)
-        assertEquals(original.mints, updated.mints)
-        assertEquals(1, fixture.container.cashuRequestStore.state.value.requests.size)
+        // The new request has the same terms; the old one stays in History untouched.
+        val store = fixture.container.cashuRequestStore
+        compose.waitUntil(5_000) { store.state.value.requests.size == 2 }
+        val fresh = store.state.value.requests.single { it.id != original.id }
+        assertTrue(fresh.encoded.startsWith("creqA"))
+        assertEquals(original.memo, fresh.memo)
+        assertEquals(original.mints, fresh.mints)
+        assertEquals(original.encoded, store.request(original.id)?.encoded)
+        assertEquals(fresh.id, store.state.value.currentRequestId)
         // The fixture takes any amount, so a badge offers to set one.
         compose.onNodeWithText("Set an amount").performScrollTo().performClick()
         robot.awaitText("Done").pressSystemBack().awaitText("New Request")
@@ -291,7 +292,7 @@ class ActivityDetailJourneyTest {
             mints = listOf(FakeWalletGateway.TestMintUrl), encoded = "creqAfixture")
         robot.tapText("Cashu Request").awaitText("New Request")
         compose.onNode(hasText("Amount").and(hasText("₿2,100"))).assertExists()
-        compose.runOnIdle { fixture.container.settingsManager.setUseBitcoinSymbol(false) }
+        compose.runOnIdle { fixture.container.settingsManager.update { copy(useBitcoinSymbol = false) } }
         compose.onNode(hasText("Amount").and(hasText("2,100 sat"))).assertExists()
         compose.onNodeWithText("Total received").assertDoesNotExist()
     }

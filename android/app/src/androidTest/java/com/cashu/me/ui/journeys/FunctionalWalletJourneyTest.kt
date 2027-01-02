@@ -4,8 +4,8 @@ import androidx.compose.ui.test.*
 import kotlinx.coroutines.CompletableDeferred
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.cashu.me.Models.TransactionKind
-import com.cashu.me.Models.TransactionType
+import com.cashu.me.model.TransactionKind
+import com.cashu.me.model.TransactionType
 import com.cashu.me.test.UiFailureArtifactsRule
 import com.cashu.me.test.WalletJourneyRobot
 import com.cashu.me.test.fixtures.AppTestFixture
@@ -389,7 +389,7 @@ class FunctionalWalletJourneyTest {
             .tapText("Delete Wallet")
             .awaitText("Delete wallet?")
             .tapText("Delete")
-            .awaitText(com.cashu.me.Core.Wallet.WalletErrorMessages.classify(failure).text)
+            .awaitText(com.cashu.me.wallet.WalletErrorMessages.classify(failure).text)
             .tapText("Delete Wallet")
             .awaitText("Delete wallet?")
             .tapText("Cancel")

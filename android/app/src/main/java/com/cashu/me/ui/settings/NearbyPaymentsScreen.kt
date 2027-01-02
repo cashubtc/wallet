@@ -49,9 +49,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
 import com.cashu.me.bitchat.store.RememberedBitchatPeer
-import com.cashu.me.ui.bitchat.BitchatCopy
+import com.cashu.me.nearby.BitchatCopy
+import com.cashu.me.nearby.BitchatPaymentCoordinator
 import com.cashu.me.ui.bitchat.NearbyNameField
 import com.cashu.me.ui.components.DestructiveTextButton
 import com.cashu.me.ui.components.NameMonogram

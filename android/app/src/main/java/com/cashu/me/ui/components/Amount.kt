@@ -19,7 +19,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import com.cashu.me.Core.AmountFormatter
+import com.cashu.me.format.AmountFormatter
 import com.cashu.me.ui.theme.CashuFonts
 import com.cashu.me.ui.theme.CashuTheme
 import com.cashu.me.ui.theme.quietFade

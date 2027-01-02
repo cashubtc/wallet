@@ -65,11 +65,11 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.NPCPaymentReceipt
-import com.cashu.me.Core.NPCReceiveSession
-import com.cashu.me.Core.NPCService
-import com.cashu.me.Core.SettingsManager
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.nostr.NPCPaymentReceipt
+import com.cashu.me.nostr.NPCReceiveSession
+import com.cashu.me.nostr.NPCService
+import com.cashu.me.settings.SettingsManager
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import com.cashu.me.ui.components.rememberCopyAction
@@ -178,7 +178,6 @@ internal fun LightningAddressReceiveContent(
     preparing: Boolean = false,
 ) {
     val copyAction = rememberCopyAction()
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
     val hasAddress = shouldShowLightningAddressQrAndActions(address)

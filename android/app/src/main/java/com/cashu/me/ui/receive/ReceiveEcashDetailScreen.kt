@@ -40,25 +40,24 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.cashu.me.format.AmountDisplayContext
 import com.cashu.me.ui.theme.fadeThrough
 import com.cashu.me.ui.theme.statusSwap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.AmountParts
-import com.cashu.me.Core.mintDisplayName
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Models.PendingReceiveToken
+import com.cashu.me.format.AmountDisplayPrimary
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.mints.mintDisplayName
+import com.cashu.me.settings.P2PKKeyStore
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.wallet.WalletMessage
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.model.PendingReceiveToken
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.AmountFlipDisplay
-import com.cashu.me.ui.components.AmountHero
 import com.cashu.me.ui.components.GhostButton
 import com.cashu.me.ui.components.DetailNote
 import com.cashu.me.ui.components.DetailNotes
@@ -92,6 +91,7 @@ import com.cashu.me.ui.testing.UiTestTags
 fun ReceiveEcashDetailScreen(
     walletManager: WalletManager,
     settingsManager: SettingsManager,
+    p2pkKeyStore: P2PKKeyStore,
     priceService: PriceService,
     payload: String,
     onDone: () -> Unit,
@@ -104,6 +104,7 @@ fun ReceiveEcashDetailScreen(
     val settings by settingsManager.state.collectAsState()
     val walletState by walletManager.state.collectAsState()
     val priceState by priceService.state.collectAsState()
+    val display = AmountDisplayContext.of(settings, priceState)
     val formatter = remember { AmountFormatter() }
     val scope = rememberCoroutineScope()
 
@@ -114,6 +115,7 @@ fun ReceiveEcashDetailScreen(
     var isLoadingFee by remember(payload) { mutableStateOf(true) }
     var feeAttempt by remember(payload) { mutableStateOf(0) }
     var status by remember(payload) { mutableStateOf<TokenClaimStatus?>(null) }
+    var isSavingForLater by remember(payload) { mutableStateOf(false) }
     val mintTrust = remember(parsed, walletState.mints) { receiveMintTrust(parsed, walletState.mints) }
 
     // Fee preview + P2PK lock check land async; the fee row shows the
@@ -126,7 +128,7 @@ fun ReceiveEcashDetailScreen(
             token = ok.token,
             info = ok.info,
             walletManager = walletManager,
-            settingsManager = settingsManager,
+            p2pkKeyStore = p2pkKeyStore,
         )
         // A retry shows "Retrying…" for at least this long, so one that fails at
         // once (offline) reads as a check rather than a flicker, as on iOS. The
@@ -144,10 +146,27 @@ fun ReceiveEcashDetailScreen(
     BackHandler(enabled = status == TokenClaimStatus.Claiming) {}
 
     fun claim(target: TokenReview) {
-        if (status != null || isLoadingFee || !target.canClaim) return
+        if (status != null || isSavingForLater || isLoadingFee || !target.canClaim) return
         status = TokenClaimStatus.Claiming
         scope.launch {
             status = claimToken(target, walletManager, claimPendingReceiveToken)
+        }
+    }
+
+    /** Closes once the token is on disk: this page may hold the only copy. */
+    fun saveForLater(token: PendingReceiveToken) {
+        if (status != null || isSavingForLater) return
+        isSavingForLater = true
+        scope.launch {
+            val saved = runCatching { walletManager.savePendingReceiveToken(token) }
+            isSavingForLater = false
+            if (saved.isSuccess) onDone() else status = TokenClaimStatus.Failed(
+                message = WalletMessage("Couldn't save this ecash for later. Try again, or receive it now."),
+                amount = token.amount,
+                fee = 0,
+                unit = token.unit,
+                mint = token.mintUrl,
+            )
         }
     }
 
@@ -183,7 +202,7 @@ fun ReceiveEcashDetailScreen(
                     TokenClaimTerminal(
                         status = current,
                         formatter = formatter,
-                        useBitcoinSymbol = settings.useBitcoinSymbol,
+                        display = display,
                         onDone = onDone,
                         onRetry = { status = null },
                         knownMints = walletState.mints,
@@ -201,10 +220,7 @@ fun ReceiveEcashDetailScreen(
                         review = review,
                         isLoadingFee = isLoadingFee,
                         formatter = formatter,
-                        fiatPrice = if (settings.showFiatBalance) priceState.btcPrice.takeIf { it > 0 } else null,
-                        currencyCode = settings.bitcoinPriceCurrency,
-                        useBitcoinSymbol = settings.useBitcoinSymbol,
-                        amountPrimary = AmountDisplayPrimary.fromRaw(settings.amountDisplayPrimary),
+                        display = display,
                         onFlipPrimary = { settingsManager.setAmountDisplayPrimary(it.rawValue) },
                         mintTrust = mintTrust,
                         mintName = mintDisplayName(parsed.info.mint, walletState.mints),
@@ -220,10 +236,8 @@ fun ReceiveEcashDetailScreen(
                             } else {
                                 val alreadyPending = walletManager.state.value.pendingReceiveTokens
                                     .any { pending -> pending.token == parsed.token }
-                                if (!alreadyPending) {
-                                    walletManager.savePendingReceiveToken(pendingReceiveTokenFrom(parsed.token, parsed.info))
-                                }
-                                onDone()
+                                if (alreadyPending && !isSavingForLater) onDone()
+                                else saveForLater(pendingReceiveTokenFrom(parsed.token, parsed.info))
                             }
                         },
                     )
@@ -241,10 +255,7 @@ internal fun ConfirmContent(
     review: TokenReview?,
     isLoadingFee: Boolean,
     formatter: AmountFormatter,
-    fiatPrice: Double?,
-    currencyCode: String,
-    useBitcoinSymbol: Boolean,
-    amountPrimary: AmountDisplayPrimary,
+    display: AmountDisplayContext,
     onFlipPrimary: (AmountDisplayPrimary) -> Unit,
     mintTrust: ReceiveMintTrust?,
     mintName: String,
@@ -258,7 +269,6 @@ internal fun ConfirmContent(
     fadesFeeOutcome: Boolean = false,
 ) {
     val info = parsed.info
-    val isSatToken = info.unit.equals("sat", ignoreCase = true)
     // Hero shows what claiming will actually credit; until the fee preview
     // lands it shows the gross amount, then rolls to net (keyed digit ticker).
     val fee = review?.fee
@@ -321,34 +331,20 @@ internal fun ConfirmContent(
                                 detail = feeFailure.message,
                             )
                         }
-                    } else if (isSatToken) {
+                    } else {
+                        // A mint's own unit (eur is already fiat) has nothing to
+                        // flip to, so it renders plainly (iOS parity).
                         AmountFlipDisplay(
-                            amountSats = netAmount,
-                            primary = amountPrimary,
+                            amount = netAmount,
+                            unit = info.unit,
+                            display = display,
                             onFlip = onFlipPrimary,
-                            btcPrice = fiatPrice,
-                            currencyCode = currencyCode,
-                            useBitcoinSymbol = useBitcoinSymbol,
                             primaryScale = AmountScale.Hero,
                             // Fading out under the fee warning, it no longer
                             // flips on a tap meant for the warning.
                             modifier = Modifier
                                 .padding(horizontal = CashuTheme.spacing.page)
                                 .then(inertWhileLeaving()),
-                        )
-                    } else {
-                        // Non-sat units render plainly in their own currency — eur is
-                        // already fiat, nothing to flip to (iOS parity).
-                        AmountHero(
-                            parts = AmountParts.parse(
-                                CurrencyAmount(
-                                    netAmount,
-                                    CurrencyRegistry.currencyForMintUnit(info.unit),
-                                ).formatted(),
-                            ),
-                            scale = AmountScale.Hero,
-                            rollDigits = true,
-                            modifier = Modifier.padding(horizontal = CashuTheme.spacing.page),
                         )
                     }
                 }
@@ -361,7 +357,7 @@ internal fun ConfirmContent(
                     feeFailure = review?.feeFailure,
                     p2pkLock = review?.p2pkLock,
                     formatter = formatter,
-                    useBitcoinSymbol = useBitcoinSymbol,
+                    display = display,
                     modifier = Modifier.padding(horizontal = CashuTheme.spacing.comfortable),
                 )
                 // Whether the mint is new is known from the token, so the note is

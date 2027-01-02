@@ -12,15 +12,16 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import com.cashu.me.Core.LightningRequestParser
-import com.cashu.me.Core.PaymentRequestBuilder
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Core.PaymentRequestDecoder
-import com.cashu.me.Core.TokenParser
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.requests.LightningRequestParser
+import com.cashu.me.requests.PaymentRequestBuilder
+import com.cashu.me.requests.PaymentRequestDecodeResult
+import com.cashu.me.requests.PaymentRequestDecoder
+import com.cashu.me.requests.TokenParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -191,8 +192,8 @@ class LocalMintIntegrationTest {
         assertEquals(7L, decoded?.summary?.amount)
         assertEquals("sat", decoded?.summary?.unit)
         assertEquals(listOf(cdkMintUrl), decoded?.summary?.mints)
-        assertEquals("cashuBtest", TokenParser.normalizedToken("cashu://cashuBtest"))
-        assertFalse(TokenParser.isCashuToken(cashuRequest))
+        assertEquals("cashuBtest", TokenParser.extractToken("cashu://cashuBtest"))
+        assertNull(TokenParser.extractToken(cashuRequest))
     }
 
     private fun assumeLiveMintTask() {

@@ -1,15 +1,15 @@
 package com.cashu.me.ui.bitchat
 
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.CashuPaymentRequestSummary
-import com.cashu.me.Core.Protocols.CurrencyAmount
-import com.cashu.me.Core.Protocols.CurrencyRegistry
 import com.cashu.me.bitchat.crypto.NearbyEmojiCode
 import com.cashu.me.bitchat.session.BitchatSendPhase
 import com.cashu.me.bitchat.session.BitchatSendState
 import com.cashu.me.bitchat.session.NearbyCheckStop
 import com.cashu.me.bitchat.session.NearbyPaymentRequest
 import com.cashu.me.bitchat.store.PeerTrustState
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.nearby.BitchatCopy
+import com.cashu.me.requests.CashuPaymentRequestSummary
 
 /** The Nearby sheet's faces, in the order a payment moves through them. */
 internal enum class BitchatFace { Setup, Nearby, Verify, Pay, Status }
@@ -31,21 +31,10 @@ internal object BitchatPresentation {
     fun amountLabel(
         request: NearbyPaymentRequest,
         formatter: AmountFormatter,
-        useBitcoinSymbol: Boolean,
+        display: AmountDisplayContext,
     ): String? {
         val amount = request.amount?.takeIf { it > 0L } ?: return null
-        return formatAmount(amount, request.unit, formatter, useBitcoinSymbol)
-    }
-
-    fun formatAmount(
-        amount: Long,
-        unit: String,
-        formatter: AmountFormatter,
-        useBitcoinSymbol: Boolean,
-    ): String = if (isSat(unit)) {
-        formatter.formatWalletSats(amount, useBitcoinSymbol)
-    } else {
-        CurrencyAmount(amount, CurrencyRegistry.currencyForMintUnit(unit)).formatted()
+        return formatter.mintUnitText(amount, request.unit, display.useBitcoinSymbol)
     }
 
     fun isSat(unit: String): Boolean = unit.equals("sat", ignoreCase = true)
@@ -151,7 +140,8 @@ internal object BitchatPresentation {
         BitchatSendPhase.Failure -> when {
             state.stoppedBy != null -> BitchatCopy.Stopped
             state.fundsAlreadyClaimed -> BitchatCopy.AlreadyClaimed
-            failedBeforeOffer(state) -> BitchatCopy.CouldNotConnect
+            // A receiver that said why it is not taking the payment was reached.
+            failedBeforeOffer(state) && state.rejection == null -> BitchatCopy.CouldNotConnect
             else -> BitchatCopy.PaymentFailed
         }
         else -> BitchatCopy.Processing

@@ -8,11 +8,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import com.android.tools.screenshot.PreviewTest
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.Wallet.ReceiveFeeFailure
-import com.cashu.me.Models.TokenInfo
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.model.TokenInfo
 import com.cashu.me.ui.theme.CashuTheme
+import com.cashu.me.wallet.ReceiveFeeFailure
 import java.net.URI
 import java.util.Locale
 
@@ -138,10 +138,7 @@ private fun Confirm(
                 },
                 isLoadingFee = fee == Fee.Loading,
                 formatter = AmountFormatter(Locale.US),
-                fiatPrice = 68_859.23,
-                currencyCode = "USD",
-                useBitcoinSymbol = true,
-                amountPrimary = AmountDisplayPrimary.Sats,
+                display = AmountDisplayContext(useBitcoinSymbol = true, btcPrice = 68_859.23),
                 onFlipPrimary = {},
                 mintTrust = ReceiveMintTrust(host = host, mintKnown = !newMint),
                 mintName = if (newMint) host else "Testnut",

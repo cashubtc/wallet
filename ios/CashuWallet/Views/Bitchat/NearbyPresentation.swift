@@ -52,28 +52,15 @@ struct NearbyRadarPlacement: Equatable, Sendable {
 enum NearbyPresentation {
     /// At or above this a receiver sits on the inner ring.
     static let strongRssiDbm = -65
-    /// Number of rings the radar draws.
-    static let ringCount = 2
     private static let minAngularGapDegrees: [Double] = [70, 42]
 
     static func isSat(_ unit: String) -> Bool {
         unit.caseInsensitiveCompare("sat") == .orderedSame
     }
 
-    static func formatAmount(_ amount: Int64, unit: String, useBitcoinSymbol: Bool) -> String {
-        let unsigned = UInt64(max(amount, 0))
-        if isSat(unit) {
-            return AmountFormatter.sats(unsigned, useBitcoinSymbol: useBitcoinSymbol)
-        }
-        return CurrencyAmount(
-            value: unsigned,
-            currency: CurrencyRegistry.currency(forMintUnit: unit)
-        ).formatted()
-    }
-
     static func amountLabel(for request: NearbyPaymentRequest, useBitcoinSymbol: Bool) -> String? {
         guard let amount = request.amount, amount > 0 else { return nil }
-        return formatAmount(amount, unit: request.unit, useBitcoinSymbol: useBitcoinSymbol)
+        return AmountFormatter.mintUnitText(UInt64(amount), unit: request.unit, useBitcoinSymbol: useBitcoinSymbol)
     }
 
     static func face(for phase: BitchatSendPhase, submitting: Bool = false) -> NearbyFace {
@@ -113,12 +100,6 @@ enum NearbyPresentation {
         case .possibleImpersonation(let label):
             return "\(NearbyCopy.caution). \(NearbyCopy.notTheSaved(label))"
         }
-    }
-
-    /// A remembered receiver skips the emoji check; any other must pass it.
-    static func requiresEmojiCheck(for trust: PeerTrustState) -> Bool {
-        if case .remembered = trust { return false }
-        return true
     }
 
     /// The trust word on the single-phone card: "New", "Remembered", or the
@@ -189,15 +170,6 @@ enum NearbyPresentation {
     /// radius × √2 apart, with radius = (side − extent) / 2.
     static func emojiOrbitMinimumSide(tileExtent: Double) -> Double {
         tileExtent * (1 + 2.0.squareRoot())
-    }
-
-    /// Whether the emojis may orbit on a `side` (already capped by the caller
-    /// or not) with tiles of `tileExtent`. Never under Reduce Motion.
-    static func emojiOrbitFits(side: Double, tileExtent: Double, reduceMotion: Bool) -> Bool {
-        guard !reduceMotion, tileExtent > 0 else { return false }
-        let usable = min(side, emojiOrbitMaxSide)
-        let radius = max((usable - tileExtent) / 2, 0)
-        return radius * 2.0.squareRoot() >= tileExtent - 0.001
     }
 
     /// Columns of the still grid: two when every tile, down to its label's
@@ -288,7 +260,10 @@ enum NearbyPresentation {
         case .failure:
             if state.verificationStop != nil { return NearbyCopy.stopped }
             if state.fundsAlreadyClaimed { return NearbyCopy.alreadyClaimed }
-            return failedBeforeOffer(state) ? NearbyCopy.couldNotConnect : NearbyCopy.paymentFailed
+            // A receiver that said why it is not taking the payment was reached.
+            return failedBeforeOffer(state) && state.rejection == nil
+                ? NearbyCopy.couldNotConnect
+                : NearbyCopy.paymentFailed
         default:
             return NearbyCopy.processing
         }

@@ -39,12 +39,13 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.cashu.me.Core.Bitchat.BitchatBleAvailability
-import com.cashu.me.Core.Bitchat.BitchatPaymentCoordinator
-import com.cashu.me.Core.Bitchat.BitchatPermissions
-import com.cashu.me.Models.CashuRequest
 import com.cashu.me.bitchat.session.BitchatReceivePhase
 import com.cashu.me.bitchat.session.BitchatReceiveState
+import com.cashu.me.model.CashuRequest
+import com.cashu.me.nearby.BitchatBleAvailability
+import com.cashu.me.nearby.BitchatCopy
+import com.cashu.me.nearby.BitchatPaymentCoordinator
+import com.cashu.me.nearby.BitchatPermissions
 import com.cashu.me.ui.components.KeyboardBottomSheet
 import com.cashu.me.ui.components.PaymentStatusPhase
 import com.cashu.me.ui.components.PaymentStatusScreen
@@ -89,6 +90,11 @@ fun BitchatReceiveLifecycle(
     request: CashuRequest,
     settlementMintUrl: String?,
 ) {
+    NearbyRadioBackEffect {
+        if (coordinator.receiveState.value.phase == BitchatReceivePhase.BluetoothOff) {
+            coordinator.activateReceive(request, settlementMintUrl)
+        }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(
         lifecycle,
@@ -140,7 +146,8 @@ internal class NearbyReceiveActions(
 /**
  * Nearby's actions on a Cashu Request: Edit opens the name sheet (hosted
  * here while it is open), Allow asks for the Bluetooth permissions and calls
- * [onPermissionGranted] with the answer, and Bluetooth off opens its settings.
+ * [onPermissionGranted] with the answer (once Android no longer asks, it opens
+ * the app's settings), and Bluetooth off opens its settings.
  */
 @Composable
 internal fun rememberNearbyReceiveActions(
@@ -178,7 +185,7 @@ internal fun rememberNearbyReceiveActions(
                 nameOpen = true
             },
             onEnableBluetooth = {
-                if (permissionDenied && !BitchatPermissions.hasAllPermissions(context)) {
+                if (permissionDenied && !BitchatPermissions.canAskAgain(context)) {
                     runCatching {
                         context.startActivity(
                             Intent(

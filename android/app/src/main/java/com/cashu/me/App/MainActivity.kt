@@ -6,9 +6,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentActivity
-import com.cashu.me.Core.SensitiveClipboard
+import com.cashu.me.security.SensitiveClipboard
 import com.cashu.me.ui.shell.CashuApp
 
+/** Launchers store this class name for the app's icon, so it can't be renamed or moved. */
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Replaces the default circular launcher-icon splash with a solid canvas

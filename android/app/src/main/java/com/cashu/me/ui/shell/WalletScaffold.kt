@@ -57,7 +57,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.cashu.me.App.AppContainer
-import com.cashu.me.Models.MintQuoteInfo
+import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.home.HomeArrivalCoordinator
 import com.cashu.me.ui.navigation.CashuNavHost
@@ -255,6 +255,3 @@ private val TopTab.iconFilled: ImageVector
         TopTab.History -> Icons.Filled.History
         TopTab.Mints -> Icons.Filled.AccountBalance
     }
-
-@Suppress("unused")
-internal val DefaultStartTabRoute = Routes.HOME

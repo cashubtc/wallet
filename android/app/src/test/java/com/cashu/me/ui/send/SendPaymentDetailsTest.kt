@@ -1,16 +1,17 @@
 package com.cashu.me.ui.send
 
-import com.cashu.me.Core.CashuPaymentRequestRoute
-import com.cashu.me.Core.CashuPaymentRequestSummary
-import com.cashu.me.Core.PaymentRequestDecodeResult
-import com.cashu.me.Core.Wallet.WalletMessage
-import com.cashu.me.Models.MeltFeeAccounting
-import com.cashu.me.Models.MeltPaymentResult
-import com.cashu.me.Models.MeltQuoteInfo
-import com.cashu.me.Models.MeltQuoteState
-import com.cashu.me.Models.MeltSettlement
-import com.cashu.me.Models.MintInfo
-import com.cashu.me.Models.PaymentMethodKind
+import com.cashu.me.mints.CashuPaymentRequestRoute
+import com.cashu.me.model.MeltFeeAccounting
+import com.cashu.me.model.MeltPaymentResult
+import com.cashu.me.model.MeltQuoteInfo
+import com.cashu.me.model.MeltQuoteState
+import com.cashu.me.model.MeltSettlement
+import com.cashu.me.model.MintInfo
+import com.cashu.me.model.PaymentMethodKind
+import com.cashu.me.requests.CashuPaymentRequestSummary
+import com.cashu.me.requests.PaymentRequestDecodeResult
+import com.cashu.me.ui.send.SendFlow.Step
+import com.cashu.me.wallet.WalletMessage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -81,9 +82,9 @@ class SendPaymentDetailsTest {
             val result = meltResult(method = case.method)
 
             assertStableTerminalKeys(
-                processing = SendStatus.Sending(details),
-                success = SendStatus.Sent(details.withMeltResult(result), result),
-                failure = SendStatus.Failed(details.resolvingFailed(), WalletMessage("Mint unavailable.")),
+                processing = Step.Sending(details),
+                success = Step.Sent(details.withMeltResult(result), result),
+                failure = Step.Failed(details.resolvingFailed(), SendFailure(WalletMessage("Mint unavailable."))),
                 expected = case.expectedKeys,
             )
             assertEquals(
@@ -135,9 +136,9 @@ class SendPaymentDetailsTest {
         )
 
         assertStableTerminalKeys(
-            processing = SendStatus.Sending(details),
-            success = SendStatus.Sent(details, null),
-            failure = SendStatus.Failed(details.resolvingFailed(), WalletMessage("Request rejected.")),
+            processing = Step.Sending(details),
+            success = Step.Sent(details, null),
+            failure = Step.Failed(details.resolvingFailed(), SendFailure(WalletMessage("Request rejected."))),
             expected = expected,
         )
         assertEquals(
@@ -213,9 +214,9 @@ class SendPaymentDetailsTest {
         )
 
         assertStableTerminalKeys(
-            processing = SendStatus.Sending(initial),
-            success = SendStatus.Sent(settled, result),
-            failure = SendStatus.Failed(initial.resolvingFailed(), WalletMessage("Quote failed.")),
+            processing = Step.Sending(initial),
+            success = Step.Sent(settled, result),
+            failure = Step.Failed(initial.resolvingFailed(), SendFailure(WalletMessage("Quote failed."))),
             expected = expected,
         )
         assertEquals(SendPaymentDetailValue.Pending, initial.value(SendPaymentDetailKey.NetworkFee))
@@ -316,9 +317,9 @@ class SendPaymentDetailsTest {
     }
 
     private fun assertStableTerminalKeys(
-        processing: SendStatus,
-        success: SendStatus,
-        failure: SendStatus,
+        processing: Step.Status,
+        success: Step.Status,
+        failure: Step.Status,
         expected: List<SendPaymentDetailKey>,
     ) {
         assertEquals(expected, processing.details.keys)

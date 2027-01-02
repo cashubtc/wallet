@@ -73,9 +73,9 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cashu.me.Core.CommitOutcome
+import com.cashu.me.security.CommitOutcome
 import kotlinx.coroutines.delay
-import com.cashu.me.Core.SeedPhraseEntry
+import com.cashu.me.security.SeedPhraseEntry
 import com.cashu.me.ui.components.InlineNotice
 import com.cashu.me.ui.components.NoticeSeverity
 import com.cashu.me.ui.testing.UiTestTags
@@ -102,7 +102,7 @@ object SeedEntryCopy {
     const val COMPLETE = "All 12 words verified."
     const val REJECTED = "Not a seed word. Check the spelling."
     const val CHECKSUM_TITLE = "That's not a valid seed phrase."
-    const val CHECKSUM_BODY = "One of the words is probably mistyped. Tap any word below to fix it."
+    const val CHECKSUM_BODY = "One of the words is probably mistyped. Tap any word to fix it."
     const val PASTE_LINK = "Paste seed phrase"
     const val PASTE_UNUSABLE = "Nothing in the clipboard looked like a seed phrase."
 
@@ -135,11 +135,6 @@ class SeedPhraseEntryState(initial: SeedPhraseEntry = SeedPhraseEntry()) {
     val isComplete: Boolean get() = entry.isComplete
     val isReviewing: Boolean get() = entry.isReviewing
     val enteredCount: Int get() = entry.enteredCount
-
-    fun reset() {
-        entry = SeedPhraseEntry()
-        notice = null
-    }
 
     fun markReviewing() {
         entry = entry.reviewing()

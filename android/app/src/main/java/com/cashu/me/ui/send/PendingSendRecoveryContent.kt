@@ -57,18 +57,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.cashu.me.Core.PendingSend
-import com.cashu.me.Core.PendingSendRecovery
-import com.cashu.me.Core.AmountDisplayPrimary
-import com.cashu.me.Core.AmountFormatter
-import com.cashu.me.Core.PriceService
-import com.cashu.me.Core.SettingsManager
-import com.cashu.me.Core.displayMintUnitAmount
-import com.cashu.me.Core.SendRecoveryOutcome
-import com.cashu.me.Core.TransactionDisplay
-import com.cashu.me.Core.Wallet.walletMessage
-import com.cashu.me.Core.WalletManager
-import com.cashu.me.Core.mintDisplayName
+import com.cashu.me.format.AmountDisplayContext
+import com.cashu.me.wallet.PendingSend
+import com.cashu.me.wallet.PendingSendRecovery
+import com.cashu.me.format.AmountFormatter
+import com.cashu.me.format.PriceService
+import com.cashu.me.settings.SettingsManager
+import com.cashu.me.wallet.SendRecoveryOutcome
+import com.cashu.me.history.TransactionDisplay
+import com.cashu.me.wallet.walletMessage
+import com.cashu.me.wallet.WalletManager
+import com.cashu.me.mints.mintDisplayName
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.components.ActionConfirmationSheet
 import com.cashu.me.ui.components.DetailNote
@@ -110,34 +109,14 @@ internal data class SendRecoveryNotice(
  */
 internal class SendRecoveryAmounts(
     val unit: String,
-    val useBitcoinSymbol: Boolean = true,
-    val preferredPrimary: String = AmountDisplayPrimary.Sats.rawValue,
-    val showFiat: Boolean = false,
-    val btcPrice: Double? = null,
-    val currencyCode: String = "USD",
+    val display: AmountDisplayContext = AmountDisplayContext(useBitcoinSymbol = true),
 ) {
     private val formatter = AmountFormatter()
 
-    fun hero(amount: Long): PaymentConfirmationAmountPresentation = paymentConfirmationAmountPresentation(
-        amount = amount,
-        unit = unit,
-        preferredPrimary = preferredPrimary,
-        showFiat = showFiat,
-        btcPrice = btcPrice,
-        currencyCode = currencyCode,
-        useBitcoinSymbol = useBitcoinSymbol,
-        formatter = formatter,
-    )
+    fun hero(amount: Long): PaymentConfirmationAmountPresentation =
+        paymentConfirmationAmountPresentation(amount, unit, display, formatter)
 
-    fun text(amount: Long): String = formatter.displayMintUnitAmount(
-        amount = amount,
-        unit = unit,
-        preferredPrimary = AmountDisplayPrimary.Sats.rawValue,
-        showFiat = false,
-        btcPrice = null,
-        currencyCode = currencyCode,
-        useBitcoinSymbol = useBitcoinSymbol,
-    ).primary
+    fun text(amount: Long): String = formatter.mintUnitText(amount, unit, display.useBitcoinSymbol)
 }
 
 /** What a reclaim brought back, for the settled screen's amount and fee. */
@@ -186,11 +165,7 @@ internal fun PendingSendRecoveryContent(
     var recovery by remember(initial) { mutableStateOf(initial) }
     val amounts = SendRecoveryAmounts(
         unit = recovery.unit,
-        useBitcoinSymbol = settings.useBitcoinSymbol,
-        preferredPrimary = settings.amountDisplayPrimary,
-        showFiat = settings.showFiatBalance,
-        btcPrice = priceState.btcPrice.takeIf { it > 0 },
-        currencyCode = priceState.currencyCode,
+        display = AmountDisplayContext.of(settings, priceState),
     )
     // An unverified snapshot is checked on arrival, so it opens on the spinner
     // instead of flashing the caution it may never need.
@@ -626,7 +601,6 @@ private fun TokenBlock(
     dotsRoom: Boolean = false,
 ) {
     val copyAction = rememberCopyAction()
-    val scope = rememberCoroutineScope()
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,

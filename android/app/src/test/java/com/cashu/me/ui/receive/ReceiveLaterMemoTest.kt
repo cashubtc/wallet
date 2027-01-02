@@ -1,6 +1,6 @@
 package com.cashu.me.ui.receive
 
-import com.cashu.me.Models.TokenInfo
+import com.cashu.me.model.TokenInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -9,17 +9,13 @@ class ReceiveLaterMemoTest {
     @Test
     fun receiveLaterPreservesMemoForHistoryAndLaterClaim() {
         val pending = pendingReceiveTokenFrom(
-            TokenReview(
-                token = MemoToken,
-                info = TokenInfo(
-                    amount = 0,
-                    mint = "https://mint.minibits.cash",
-                    unit = "sat",
-                    memo = "Coffee from Alice",
-                    proofCount = 0,
-                ),
-                fee = 0,
-                p2pkLock = P2PKLockState.Unlocked,
+            token = MemoToken,
+            info = TokenInfo(
+                amount = 0,
+                mint = "https://mint.minibits.cash",
+                unit = "sat",
+                memo = "Coffee from Alice",
+                proofCount = 0,
             ),
         )
 
@@ -30,17 +26,13 @@ class ReceiveLaterMemoTest {
     @Test
     fun receiveLaterKeepsAbsentMemoAbsent() {
         val pending = pendingReceiveTokenFrom(
-            TokenReview(
-                token = "cashuAtoken-without-memo",
-                info = TokenInfo(
-                    amount = 21,
-                    mint = "https://mint.example.com",
-                    unit = "sat",
-                    memo = null,
-                    proofCount = 1,
-                ),
-                fee = 0,
-                p2pkLock = P2PKLockState.Unlocked,
+            token = "cashuAtoken-without-memo",
+            info = TokenInfo(
+                amount = 21,
+                mint = "https://mint.example.com",
+                unit = "sat",
+                memo = null,
+                proofCount = 1,
             ),
         )
 

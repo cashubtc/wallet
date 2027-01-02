@@ -4,8 +4,20 @@ This folder is the Kotlin/Android rewrite of the Swift Cashu Wallet app.
 
 ## Implementation State
 
-The Android app is a native Jetpack Compose implementation with the same broad source sections as the Swift app:
-`App`, `Core`, `Core/Protocols`, `Core/Services`, `Core/Navigation`, `Models`, `Resources`, and `Views`.
+The Android app is a native Jetpack Compose implementation. Its packages, under `com.cashu.me`:
+
+- `App` — the application, `MainActivity` and the objects built at launch
+- `wallet` — the wallet manager and everything that moves money; `cdk` — the gateway to the CDK wallet
+- `requests`, `quotes`, `mints`, `history` — what a scan or paste holds, the state of a payment, choosing a mint, past activity
+- `nostr`, `nfc`, `nearby` — the ways a payment travels
+- `storage`, `security`, `settings`, `format`, `diagnostics` — stored data, seed phrase and app lock, preferences, amounts and dates, logs and crash reports
+- `model` — data types used by all of the above
+- `ui` — every screen, by feature, with shared views in `ui.components`, tokens in `ui.theme` and routes in `ui.navigation`
+
+A file's folder is always its package. Code outside `ui` and `App` does not import Compose or anything from `ui`.
+`App.MainActivity` and `Core.NfcReceive.CashuNfcHostApduService` keep their names, capitals included: Android remembers
+an app's components by name, for home-screen shortcuts and for the tap-to-pay service. Because of them, no package may be
+called `app` or `core`; the two spellings would share a folder on a Mac.
 
 Implemented runtime coverage includes:
 

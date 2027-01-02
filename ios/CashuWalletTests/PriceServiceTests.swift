@@ -129,18 +129,18 @@ final class PriceServiceTests: XCTestCase {
         let service = PriceService(settingsStore: settings, enableAutoRefresh: false)
 
         XCTAssertEqual(service.btcPriceUSD, 0, accuracy: 0)
-        XCTAssertNil(service.formatSatsAsFiat(100_000))
-        XCTAssertEqual(service.entryUnit(preferred: .fiat), .sats)
+        XCTAssertNil(AmountFormatter.fiatText(amount: 100_000, display: display(service, preferring: .fiat)))
+        XCTAssertEqual(display(service, preferring: .fiat).primary, .sats)
 
         service.isEnabled = true
         XCTAssertEqual(service.btcPriceUSD, 100_000, accuracy: 0)
-        XCTAssertEqual(service.entryUnit(preferred: .fiat), .fiat)
-        XCTAssertEqual(service.entryUnit(preferred: .sats), .sats)
+        XCTAssertEqual(display(service, preferring: .fiat).primary, .fiat)
+        XCTAssertEqual(display(service, preferring: .sats).primary, .sats)
 
         service.isEnabled = false
         XCTAssertEqual(service.btcPriceUSD, 0, accuracy: 0)
         XCTAssertNil(service.lastUpdated)
-        XCTAssertEqual(service.entryUnit(preferred: .fiat), .sats)
+        XCTAssertEqual(display(service, preferring: .fiat).primary, .sats)
     }
 
     /// A saved fiat keypad preference falls back to sats while no price is
@@ -149,7 +149,14 @@ final class PriceServiceTests: XCTestCase {
         let settings = makeSettings(currency: "IDR")
         let service = PriceService(settingsStore: settings, enableAutoRefresh: false)
         XCTAssertTrue(service.isEnabled)
-        XCTAssertEqual(service.entryUnit(preferred: .fiat), .sats)
+        XCTAssertEqual(display(service, preferring: .fiat).primary, .sats)
+    }
+
+    /// What the amount screens read, with a currency on in Settings.
+    private func display(_ service: PriceService, preferring primary: AmountDisplayPrimary) -> AmountDisplayContext {
+        AmountDisplayContext(
+            preferredPrimary: primary, btcPrice: service.btcPriceUSD, currencyCode: service.currencyCode
+        )
     }
 
     /// Rupiah is offered: the price source answers for it.

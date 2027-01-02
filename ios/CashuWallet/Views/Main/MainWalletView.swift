@@ -23,6 +23,9 @@ struct MainWalletView: View {
     var isHistoryTabSelected = false
 
     @EnvironmentObject var walletManager: WalletManager
+    @Environment(WalletMints.self) private var walletMints
+    @Environment(WalletBalances.self) private var walletBalances
+    @Environment(WalletHistory.self) private var walletHistory
     @EnvironmentObject var navigationManager: NavigationManager
     @ObservedObject var settings = SettingsManager.shared
     @ObservedObject var priceService = PriceService.shared
@@ -76,11 +79,11 @@ struct MainWalletView: View {
     /// Balances as home shows them: held while something covers home, then
     /// moved in the same beat as the rows.
     private var shownBalancesByUnit: [String: UInt64] {
-        arrival.shown?.balancesByUnit ?? walletManager.balancesByUnit
+        arrival.shown?.balancesByUnit ?? walletBalances.byUnit
     }
 
     private var shownSatBalance: UInt64 {
-        arrival.shown?.satBalance ?? walletManager.balance
+        arrival.shown?.satBalance ?? walletBalances.sat
     }
 
     /// Units the home hero can page through: sat, then each held non-sat unit.
@@ -164,7 +167,7 @@ struct MainWalletView: View {
                 ActivityReceiptPage(receipt: receipt)
             }
             .task(id: walletManager.isRuntimeReady) {
-                guard walletManager.isRuntimeReady, !walletManager.hasLoadedTransactions else { return }
+                guard walletManager.isRuntimeReady, !walletHistory.hasLoaded else { return }
                 await walletManager.loadTransactions(includeRemoteObservations: false)
             }
         }
@@ -260,7 +263,7 @@ struct MainWalletView: View {
         VStack(spacing: balanceLineSpacing) {
             if unit.lowercased() == "sat" {
                 let sats = shownBalancesByUnit["sat"] ?? shownSatBalance
-                let display = balanceDisplay(sats)
+                let display = AmountFormatter.displayText(amount: sats, display: balanceContext)
                 let primaryValue = balanceNumericValue(sats, primary: display.effectivePrimary)
                 let step = HomeBalanceCycle.current(
                     isHidden: settings.hideBalances,
@@ -293,7 +296,9 @@ struct MainWalletView: View {
             } else {
                 let amount = shownBalancesByUnit[unit] ?? 0
                 let currency = CurrencyRegistry.currency(forMintUnit: unit)
-                let formatted = CurrencyAmount(value: amount, currency: currency).formatted()
+                let formatted = AmountFormatter.mintUnitText(
+                    amount, unit: unit, useBitcoinSymbol: settings.useBitcoinSymbol
+                )
                 let parts = AmountParts.parse(formatted)
                 let step = HomeBalanceCycle.current(
                     isHidden: settings.hideBalances,
@@ -607,7 +612,7 @@ struct MainWalletView: View {
         let items = recentItems
         if items.isEmpty {
             Group {
-                if walletManager.mints.isEmpty {
+                if walletMints.all.isEmpty {
                     NativeEmptyState(
                         title: "Add a mint to get started",
                         systemImage: "bitcoinsign.bank.building",
@@ -616,8 +621,8 @@ struct MainWalletView: View {
                         action: { navigationManager.openFromHome(.connectMint) }
                     )
                 } else if Self.showsNoActivityEmptyState(
-                    hasMints: !walletManager.mints.isEmpty,
-                    hasLoadedTransactions: walletManager.hasLoadedTransactions
+                    hasMints: !walletMints.all.isEmpty,
+                    hasLoadedTransactions: walletHistory.hasLoaded
                 ) {
                     // Same shared component, size, and centered placement as the
                     // History empty state, but with its own tray icon and copy
@@ -679,7 +684,7 @@ struct MainWalletView: View {
             sectionHeader("Recent")
 
             ForEach(items) { item in
-                TransactionRowView(transaction: item, mints: walletManager.mints) {
+                TransactionRowView(transaction: item, mints: walletMints.all) {
                     HapticFeedback.selection()
                     // A row tapped while a sheet hands off wins: the page it
                     // was handing off to never opens over this one.
@@ -719,7 +724,7 @@ struct MainWalletView: View {
     private var recentItems: [WalletTransaction] {
         guard let shown = arrival.shown else { return liveRecentItems }
         let live = Dictionary(
-            walletManager.transactions.map { ($0.id, $0) },
+            walletHistory.transactions.map { ($0.id, $0) },
             uniquingKeysWith: { first, _ in first }
         )
         return shown.rows.compactMap { live[$0.id] ?? arrival.cachedRow(id: $0.id) }
@@ -727,7 +732,7 @@ struct MainWalletView: View {
 
     private var liveRecentItems: [WalletTransaction] {
         HomeActivity.recentTransactions(
-            from: walletManager.transactions,
+            from: walletHistory.transactions,
             limit: recentRowCap
         )
     }
@@ -736,10 +741,10 @@ struct MainWalletView: View {
         LiveHomeState(
             snapshot: HomeSnapshot(
                 rows: liveRecentItems.map { .init(id: $0.id, isIncoming: $0.type == .incoming) },
-                balancesByUnit: walletManager.balancesByUnit,
-                satBalance: walletManager.balance
+                balancesByUnit: walletBalances.byUnit,
+                satBalance: walletBalances.sat
             ),
-            loaded: walletManager.hasLoadedTransactions
+            loaded: walletHistory.hasLoaded
         )
     }
 
@@ -759,24 +764,17 @@ struct MainWalletView: View {
 
     // MARK: - Helpers
 
-    private func balanceDisplay(_ sats: UInt64) -> AmountDisplayText {
-        AmountFormatter.displayText(
-            amountSats: sats,
-            preferredPrimary: settings.homeBalancePrimary,
-            showFiat: settings.showFiatBalance,
-            btcPrice: priceService.btcPriceUSD,
-            currencyCode: settings.bitcoinPriceCurrency,
-            useBitcoinSymbol: settings.useBitcoinSymbol
-        )
+    private var balanceContext: AmountDisplayContext {
+        AmountDisplayContext(settings: settings, price: priceService, preferredPrimary: settings.homeBalancePrimary)
     }
 
     private func balanceNumericValue(_ sats: UInt64, primary: AmountDisplayPrimary) -> Double {
-        primary == .fiat ? priceService.satsToFiat(sats) : Double(sats)
+        primary == .fiat ? balanceContext.fiatValue(sats: sats) ?? 0 : Double(sats)
     }
 
     private func balanceSecondaryNumericValue(_ sats: UInt64, display: AmountDisplayText) -> Double? {
         guard display.secondary != nil else { return nil }
-        return display.effectivePrimary == .fiat ? Double(sats) : priceService.satsToFiat(sats)
+        return display.effectivePrimary == .fiat ? Double(sats) : balanceContext.fiatValue(sats: sats)
     }
 }
 
@@ -850,7 +848,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                     navigationManager.activeWalletSheet = .receiveLightning
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
         case .send(let prefill):
             unifiedSendSheet(initialDestination: prefill)
         case .sendEdit(let prefill):
@@ -877,23 +875,14 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             // Handed off from Send's can't-pay face; Pay invoice hands back
             // to Send's payment sheet the same way.
             MintTransferView(
+                walletManager: walletManager,
                 openedFromMintURL: openedFromMintURL,
                 pendingPayment: pendingPayment,
                 onPayPending: { payment in
                     navigationManager.present(.sheet(.sendAmount(payment)))
                 }
             )
-            .environmentObject(walletManager)
-        case .cashuRequestPay(let summary):
-            CashuPaymentRequestPayView(
-                request: summary,
-                onComplete: { navigationManager.activeWalletSheet = nil },
-                onViewHistory: viewHistoryFromSheet
-            )
-            .environmentObject(walletManager)
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
-            .walletSheetSurface(fillsScreen: true)
+            .wallet(walletManager)
         case .scanner:
             // The scanner self-dismisses on a successful read and hands the
             // payload back in one route pass; the routed surface presents only
@@ -903,32 +892,32 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
                     navigationManager.handleScannedPayload(payload, walletManager: walletManager)
                 }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
             .presentationDetents([.large])
             .canvasSheetBackground()
         case .sendEcash:
             // Swapped into the sheet from Send's method row, so there is no
             // stack to pop: X and swipe-down both abandon to the wallet.
-            SendView()
-                .environmentObject(walletManager)
+            SendView(walletManager: walletManager)
+                .wallet(walletManager)
                 .presentationDetents([.large])
         case .nearbyPay:
             NearbyPaySheet(
                 onClose: { navigationManager.activeWalletSheet = nil }
             )
-            .environmentObject(walletManager)
+            .wallet(walletManager)
         case .receiveLightning:
             // The amount's sheet; the request it makes opens full screen over it.
-            ReceiveLightningView()
-                .environmentObject(walletManager)
+            ReceiveLightningView(walletManager: walletManager)
+                .wallet(walletManager)
         case .connectMint:
             // Same surface the Send sheet shows when there are no mints — the
             // detents and canvas background live inside it.
             ConnectMintSheet()
-                .environmentObject(walletManager)
+                .wallet(walletManager)
         case .discoverMints:
             MintDiscoverySheet()
-            .environmentObject(walletManager)
+            .wallet(walletManager)
             .walletSheetSurface(fillsScreen: true)
         }
     }
@@ -947,6 +936,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
         onTransferToMint: ((String, SendAmountDestination) -> Void)? = nil
     ) -> some View {
         UnifiedSendView(
+            walletManager: walletManager,
             initialDestination: initialDestination,
             initialAmountDestination: initialAmountDestination,
             autoAdvanceInitialDestination: autoAdvanceInitialDestination,
@@ -974,7 +964,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             onViewHistory: viewHistoryFromSheet,
             initialRouteExplanation: initialRouteExplanation
         )
-        .environmentObject(walletManager)
+        .wallet(walletManager)
     }
 
     /// Close the payment sheet on the History tab, where a payment the mint
@@ -1031,6 +1021,6 @@ private struct TopInsetHeightKey: PreferenceKey {
 
 #Preview {
     MainWalletView()
-        .environmentObject(WalletManager())
+        .wallet(WalletManager())
         .environmentObject(NavigationManager())
 }
