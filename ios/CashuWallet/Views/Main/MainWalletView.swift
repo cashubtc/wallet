@@ -907,7 +907,7 @@ private struct WalletFlowSheetHostModifier: ViewModifier {
             )
             .wallet(walletManager)
         case .receiveLightning:
-            // The request owns its compact detent; amount entry remains large.
+            // The amount's sheet; the request it makes opens full screen over it.
             ReceiveLightningView(walletManager: walletManager)
                 .wallet(walletManager)
         case .connectMint:

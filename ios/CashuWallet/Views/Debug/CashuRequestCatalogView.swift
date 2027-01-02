@@ -5,8 +5,10 @@ import SwiftUI
 /// a relay or a second phone. Debug-only, reached through
 /// `SHOW_COMPONENT_CATALOG=cashu-request-<variant>`.
 ///
-/// Variants: `any-nearby` (any amount, visible nearby), `amount-connected`
-/// (₿21, a payer connected), `no-nearby`, `permission`, `bluetooth-off`,
+/// Variants: `new` (as it opens from Receive: any amount, any mint, visible
+/// nearby), `any-nearby` (any amount from one mint), `amount-nearby` (₿2,100
+/// from any mint), `amount-connected` (₿21, a payer connected), `no-nearby`,
+/// `permission`, `bluetooth-off`,
 /// `worst` (a long mint host and memo, a total, the delivery notice and a New
 /// Request error) `name-sheet` and `mint-sheet` (the page under
 /// its Nearby name sheet or mint picker), and `cycle`, which steps through the page's changes every
@@ -38,7 +40,7 @@ struct CashuRequestCatalogView: View {
         if base == "cycle" {
             CashuRequestCycleCatalog()
         } else if base == "name-sheet" {
-            // The name sheet as `NearbyReceiveRow` presents it.
+            // The name sheet as `NearbyReceiveRadar` presents it.
             CashuRequestCatalogPage(fixture: Fixture.named("any-nearby"))
                 .sheet(isPresented: .constant(true)) {
                     NearbyNameEditSheet(name: "Bright Falcon", onSave: { _ in })
@@ -71,6 +73,10 @@ struct CashuRequestCatalogView: View {
 
         static func named(_ name: String) -> Fixture {
             switch name {
+            case "new":
+                return Fixture(mint: nil)
+            case "amount-nearby":
+                return Fixture(amount: 2_100, mint: nil)
             case "amount-connected":
                 return Fixture(amount: 21, nearby: .connected)
             case "no-nearby":

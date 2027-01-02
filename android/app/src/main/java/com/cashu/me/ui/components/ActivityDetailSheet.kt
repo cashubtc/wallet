@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.MaterialTheme
@@ -72,9 +73,9 @@ fun ActivityDetailSheet(
 }
 
 /**
- * True inside an activity detail pushed as a page from Home or History. The
- * same live request screens show as sheets from Receive, so they read this to
- * pin their buttons to the bottom of the page instead of fitting the sheet.
+ * True inside an activity detail pushed as a page from Home or History. A
+ * Cashu Request reads it to keep its code at full size and let the rows
+ * scroll; one just made in Receive fits the code to its window.
  */
 internal val LocalActivityDetailPage = compositionLocalOf { false }
 
@@ -88,7 +89,9 @@ internal val LocalDescriptionReader = compositionLocalOf<((label: String, descri
 /**
  * The top bar every activity detail page wears: the title it had as a sheet,
  * centred, Back on the leading edge as the app's other pages draw it, and at
- * most one trailing action (Share, or the menu of a live request).
+ * most one trailing action (Share, or the menu of a live request). A request
+ * just made in Receive [closes] instead: it ends that flow rather than sitting
+ * over a list.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,6 +99,7 @@ fun ActivityDetailTopBar(
     title: String,
     onBack: () -> Unit,
     backEnabled: Boolean = true,
+    closes: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     CenterAlignedTopAppBar(
@@ -109,7 +113,11 @@ fun ActivityDetailTopBar(
         },
         navigationIcon = {
             IconButton(onClick = onBack, enabled = backEnabled) {
-                ToolbarIcon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                if (closes) {
+                    ToolbarIcon(Icons.Outlined.Close, contentDescription = "Close")
+                } else {
+                    ToolbarIcon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                }
             }
         },
         actions = actions,

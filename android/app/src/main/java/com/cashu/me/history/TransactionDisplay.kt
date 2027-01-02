@@ -150,11 +150,12 @@ object TransactionDisplay {
     }
 
     // Detail rows follow the iOS canon: Status first (monochrome), Date, then
-    // conditional essentials — Fee when > 0, Mint, Lightning payment proof,
-    // or on-chain Address/Transaction ID. Type/Direction/Unit rows stay dropped;
-    // amounts and fees already carry their native unit. A transfer names its
-    // two mints as From and To instead. [mintName] resolves a mint URL to the
-    // name the wallet knows it by; the host is the fallback.
+    // conditional essentials — Fee when > 0, Mint, or on-chain
+    // Address/Transaction ID. A Lightning payment's proof is on Details only.
+    // Type/Direction/Unit rows stay dropped; amounts and fees already carry
+    // their native unit. A transfer names its two mints as From and To instead.
+    // [mintName] resolves a mint URL to the name the wallet knows it by; the
+    // host is the fallback.
     fun detailFields(
         transaction: WalletTransaction,
         mintName: (String) -> String = ::mintHost,
@@ -165,7 +166,7 @@ object TransactionDisplay {
             if (transaction.fee > 0) add(TransactionDetailField("Fee", formatNativeAmount(transaction.fee, transaction.unit)))
             transaction.transfer?.let { transfer ->
                 // Both ends are the user's own mints; the Lightning payment
-                // between them is plumbing, so its proof is not shown.
+                // between them is plumbing.
                 add(TransactionDetailField("From", mintName(transfer.sourceMintUrl)))
                 add(TransactionDetailField("To", mintName(transfer.destinationMintUrl)))
                 return@buildList
@@ -187,10 +188,6 @@ object TransactionDisplay {
                 }
                 transaction.preimage?.let {
                     add(TransactionDetailField("Transaction ID", middleTruncated(it), copyValue = it))
-                }
-            } else {
-                transaction.preimage?.let {
-                    add(TransactionDetailField("Payment Proof", middleTruncated(it), copyValue = it))
                 }
             }
         }

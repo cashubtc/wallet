@@ -57,6 +57,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.cashu.me.App.AppContainer
+import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.home.HomeArrivalCoordinator
 import com.cashu.me.ui.navigation.CashuNavHost
@@ -79,6 +80,7 @@ fun WalletScaffold(
     onPendingMintScanConsumed: () -> Unit,
     onClaimReceiveToken: (String) -> Unit,
     homeArrival: HomeArrivalCoordinator,
+    resolvedQuotes: MutableMap<String, MintQuoteInfo?>,
     navController: NavHostController = rememberNavController(),
     modifier: Modifier = Modifier,
 ) {
@@ -134,6 +136,7 @@ fun WalletScaffold(
                 onPendingMintScanConsumed = onPendingMintScanConsumed,
                 onClaimReceiveToken = onClaimReceiveToken,
                 homeArrival = homeArrival,
+                resolvedQuotes = resolvedQuotes,
             )
         }
     }

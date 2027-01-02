@@ -24,11 +24,11 @@ Cashu Wallet is a **system utility**, not a crypto dashboard. The bar is set by 
 | **Tabular Figure Rule** | All balances/amounts/fees use a monospaced-digit `FontFeatureSetting` and animate digits independently (`Modifier.animateContentSize` + `AnimatedContent` with `numericContentTransform`). |
 | **System-Style Rule** | All text uses `MaterialTheme.typography.*` slots so it scales with system font size. No hardcoded `sp` outside the theme file. |
 | **Flat-By-Default Rule** | No elevation on rows, cards, buttons. Depth comes from M3 tonal surfaces and deliberate spacing. **One exception:** transient success toast (a floating M3 surface). |
-| **CanvasDivider Rule** | Use a 0.5dp `HorizontalDivider` with 28dp leading inset where a detail screen needs explicit separation. Home and History activity rows omit dividers and rely on spacing. |
+| **CanvasDivider Rule** | Use a 0.5dp `HorizontalDivider` with 28dp leading inset where a detail screen needs explicit separation. Home and History activity rows and every screen's detail rows omit dividers and rely on spacing. |
 | **Share-At-Top Rule** | When a screen shows a shareable QR (invoice, request, token, transaction), `Share` lives in the `TopAppBar` actions, never in the footer button stack. |
 | **Singular Button Rule** | Primary AND secondary CTAs both use `FilledTonalButton`. No `OutlinedButton`, no inverted-fill. Hierarchy via copy and disabled state. The single most-prominent action per screen (e.g. "Create Wallet") may use `Button` (filled). |
 | **Iconless-CTA Rule** | Primary CTAs (Copy, Send, Receive, Continue, New Request) are text-only. No leading icons. |
-| **Iconless-Row Rule** | Two-column detail rows (`InspectorRow`) on receipts, pay/receive confirms, and `PaymentStatusScreen` are label + value only — no `leadingIcon`. Trailing affordances (pencil, link arrow) stay. Method/action and Settings rows keep their leading icons. |
+| **Iconless-Row Rule** | Two-column detail rows (`InspectorRow`) on receipts, pay/receive confirms, and `PaymentStatusScreen` are label + value only — no `leadingIcon`. Trailing affordances (chevron, copy, link arrow) stay. Method/action and Settings rows keep their leading icons. |
 | **Copy Feedback Rule** | Copy affordances never morph into checkmarks or change their label. A successful copy raises the shared, one-at-a-time top-center confirmation toast for 2.2s. One pass-through app-level dialog owns the toast above sheets and scrims; sheet content must not mount another host. The toast has no icon or bounce and respects the system motion scale. |
 
 ---
@@ -358,7 +358,7 @@ Pushed full-screen destination. Pure NFC reader UI: animated wave icon, "Hold de
 
 ## 8. Receive flows
 
-Same two-face pattern as Send. Receive Ecash is a **wrap-content** flow sheet (≈ iOS `.medium` detent); Receive Lightning is full height (**revised 2026-07** — previously pushed destinations).
+Same two-face pattern as Send. Receive Ecash is a **wrap-content** flow sheet (≈ iOS `.medium` detent); Receive Lightning's amount entry is full height (**revised 2026-07** — previously pushed destinations). The invoice or address it makes is a pushed page (**revised 2026-12-28** — previously the sheet's second face).
 
 ### 8.1 Receive Ecash
 
@@ -406,14 +406,13 @@ Body:
 - QR card.
 - Amount (if fixed; otherwise hidden).
 - Status: same waiting / live-burst / persistent count states as Receive Lightning.
-- **Inspector rows** — `ListItem`s with label, trailing value, and (on editable rows) a trailing pencil `IconButton`. No leading icon (Iconless-Row Rule). Inspector divider is 0.5dp at 8dp horizontal inset (tighter than canvas).
+- **Inspector rows** — `InspectorRow`s in a `DetailRowGroup`: label, trailing value, and a chevron on editable rows. No leading icon (Iconless-Row Rule). Set straight on the page, 32dp from the screen's edge, with no box and no lines (`DESIGN-ANDROID.md`).
 
 | Row | Editable | Tap behavior |
 |-----|---------|--------------|
 | Mint | Yes | Opens `ModalBottomSheet` mint picker; on select, regenerates request. |
 | Amount | Yes | Opens `ModalBottomSheet` with number pad; on confirm, regenerates request. |
-| Unit | No | — |
-| Created | No | — |
+| Unit | Yes | Only when the mint has units to choose from, or the request isn't in sat. Opens the unit picker; on select, regenerates request. |
 
 - **Copy `FilledTonalButton`** — copies encoded request.
 - **New Request `TextButton`** — regenerates from scratch.
@@ -436,7 +435,7 @@ Body, top-to-bottom:
 1. **QR card** if the transaction has a shareable payload (token / invoice / address); else a centered 64dp status glyph.
 2. **Amount** (large, monospaced, colored per status rules).
 3. **Status row** — plain monochrome label/value.
-4. **Inspector rows**: plain two-column labels and values with no leading field icons. Copyable reference values use a static trailing Copy affordance. Opaque values, including Payment Proof, display as `prefix(8)…suffix(6)` while copying the full value.
+4. **Inspector rows**: plain two-column labels and values with no leading field icons. Copyable reference values use a static trailing Copy affordance. Opaque values display as `prefix(8)…suffix(6)` while copying the full value. A Lightning payment's Payment Proof is on the Details page only, not here.
 5. **External link row** — "View in block explorer" for on-chain.
 6. **Copy `FilledTonalButton`** if there is a copyable payload (quiet secondary footer action), separated from the final metadata row by deliberate breathing room. Copy feedback uses the shared top toast.
 
@@ -553,7 +552,7 @@ These pre-existing NotificationCenter events on iOS map to Kotlin `SharedFlow` o
 | Send Ecash (full sheet) | `send/SendEcashScreen` (flow sheet, full height) | Two-face cross-fade; swaps in-sheet from Send. |
 | Contactless | `send/ContactlessPayView` (shell overlay) | |
 | Receive Ecash (medium/large sheet) | `receive/ReceiveEcashScreen` (flow sheet, wrap-content) | Two-face. |
-| Receive Lightning (full sheet) | `receive/ReceiveLightningScreen` (flow sheet, full height) | Two-face. |
+| Receive Lightning (full sheet, then a full-screen request) | `receive/ReceiveLightningScreen` (flow sheet, full height; the request it makes is pushed) | |
 | Cashu Request Detail (sheet/push) | `receive/CashuRequestDetailScreen` (pushed) | |
 | Transaction Detail (sheet) | `history/TransactionDetailScreen` (pushed) | |
 | Receive Token Detail (full-screen cover) | `receive/ReceiveTokenDetailScreen` (pushed) | Deep-link entry. |

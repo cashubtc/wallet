@@ -1,24 +1,22 @@
 import SwiftUI
 import Cdk
 
-/// The scroll body and pinned action report in either order. A partial height
-/// would give the sheet an intermediate stop on its way to the request.
-struct RequestSheetSize {
-    var body: CGFloat = 0
-    var action: CGFloat = 0
-
-    var height: CGFloat? {
-        guard body > 0, action > 0 else { return nil }
-        return body + action
-    }
-}
-
 struct ReceiveLightningView: View {
-    private let opensOnRequest: Bool
-    /// Pushed from a History or Home row as a page on that tab's stack, rather
-    /// than presented as Receive's own sheet: no stack, close button or detent
-    /// of its own, and its nested Details push onto the same stack.
-    private let isPushedPage: Bool
+    /// Where the view is shown. Receive's sheet asks for the amount, and the
+    /// request it makes opens full screen over it, as a new Cashu Request does.
+    private enum Host {
+        /// Receive's own sheet: the method, the keypad, and what went wrong.
+        case sheet
+        /// A request just made, with its own stack and close button.
+        case fullScreen
+        /// A stored request, pushed from a History or Home row on that tab's
+        /// stack: Back leaves it.
+        case page
+    }
+
+    private let host: Host
+    /// Leaves Receive from the full screen, the sheet under it included.
+    private let onClose: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var walletManager: WalletManager
     @Environment(WalletMints.self) private var walletMints
@@ -30,12 +28,14 @@ struct ReceiveLightningView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var flow: ReceiveRequestFlow
+    /// The request the sheet has just made, open full screen over it.
+    @State private var openedRequest: MintQuoteInfo?
     @State private var showMethodPicker = false
     @State private var showLightningAddress = false
     @State private var showMintPicker = false
-    /// Reusable BOLT12 offer: drives the Amount-row pencil → amount picker sheet.
+    /// Reusable BOLT12 offer: the amount picker, from its badge or its Amount row.
     @State private var showReusableAmountPicker = false
-    /// Reusable BOLT12 offer: drives the Description-row pencil → editor sheet.
+    /// Reusable BOLT12 offer: the editor, from its badge or its Description row.
     @State private var showReusableDescriptionEditor = false
     /// VoiceOver Share action for the QR cards: ShareLink can't be invoked
     /// imperatively, so the accessibility action presents the share sheet.
@@ -45,9 +45,14 @@ struct ReceiveLightningView: View {
     @State private var showsDepositQR = false
     @State private var showUnitPicker = false
 
-    init(walletManager: WalletManager, quote: MintQuoteInfo? = nil, pushed: Bool = false) {
-        opensOnRequest = quote != nil
-        isPushedPage = pushed && quote != nil
+    init(
+        walletManager: WalletManager,
+        quote: MintQuoteInfo? = nil,
+        pushed: Bool = false,
+        onClose: (() -> Void)? = nil
+    ) {
+        host = quote == nil ? .sheet : (pushed ? .page : .fullScreen)
+        self.onClose = onClose
         _flow = State(initialValue: ReceiveRequestFlow(wallet: walletManager, quote: quote))
     }
 
@@ -57,46 +62,58 @@ struct ReceiveLightningView: View {
         walletHistory.transactions.first { $0.quoteId == quote.id || $0.id == quote.id }
     }
 
-    @State private var requestSize = RequestSheetSize()
-
-    // A stored request opens compact. From the keypad or loading face, keep
-    // the current detent until we can animate directly to the measured one.
-    private var usesRequestDetent: Bool {
-        showsCompactRequest && (opensOnRequest || requestSize.height != nil)
+    /// The request on screen. The sheet never shows the one it made: it keeps
+    /// its face under the request's own page.
+    private var shownQuote: MintQuoteInfo? {
+        host == .sheet ? nil : flow.quote
     }
 
-    private var showsCompactRequest: Bool {
-        flow.step == .request
+    /// The sheet has made its request, and stays as it was behind it.
+    private var hasMadeRequest: Bool {
+        host == .sheet && flow.quote != nil
+    }
+
+    /// The keypad, or the wait for a request that needs no amount.
+    private var asksForRequest: Bool {
+        flow.step == .input || (hasMadeRequest && flow.failure == nil)
     }
 
     var body: some View {
-        if isPushedPage {
+        switch host {
+        case .page:
             screen
                 .accessibilityIdentifier("receive-lightning-screen")
                 .activityPageChrome(title: screenTitle)
-        } else {
+        case .fullScreen:
             NavigationStack { screen }
                 .accessibilityIdentifier("receive-lightning-screen")
-                .walletSheetSurface(fillsScreen: !showsCompactRequest)
-                .contentFitDetent(
-                    requestSize.height ?? 0,
-                    enabled: usesRequestDetent,
-                    estimate: 580,
-                    navigationBar: true,
-                    stabilizeOpening: opensOnRequest,
-                    // Keypad to request is a step change, as in Send: the sheet moves
-                    // from full height to the request's height with the face swap.
-                    // Flipping `enabled` alone asks UIKit to snap off `.large`, which
-                    // it ignores, leaving the request on a full-height sheet.
-                    step: usesRequestDetent,
-                    stepResize: SharedAxis.duration
-                )
-                .presentationDragIndicator(showsCompactRequest ? .visible : .automatic)
-                .accessibilityAction(.escape) { dismiss() }
+                // A page like the pushed one: its buttons keep the fills they
+                // had on the sheet, and the QR card its edge on white.
+                .environment(\.bottomSheetSurfaceStyle, .compact)
+                .environment(\.isActivityPage, true)
+                .canvasSheetBackground()
+                .accessibilityAction(.escape, close)
+        case .sheet:
+            NavigationStack { screen }
+                .accessibilityIdentifier("receive-lightning-screen")
+                .walletSheetSurface(fillsScreen: true)
+                .presentationDetents([.large])
+                .onChange(of: flow.quote?.id) {
+                    withAnimation(CashuMotion.crossFade) { openedRequest = flow.quote }
+                }
+                .fullScreenCover(item: $openedRequest) { quote in
+                    ReceiveLightningView(walletManager: walletManager, quote: quote, onClose: close)
+                        .wallet(walletManager)
+                }
+                .accessibilityAction(.escape, close)
         }
     }
 
-    /// The faces and their toolbar, shared by the sheet and the pushed page.
+    private func close() {
+        if let onClose { onClose() } else { dismiss() }
+    }
+
+    /// The faces and their toolbar, shared by every host.
     private var screen: some View {
             Group {
                 // Every face stops taking touches as it leaves: Copy and Share
@@ -109,7 +126,7 @@ struct ReceiveLightningView: View {
                     // flows use, replacing the (now-useless) QR entirely.
                     receiveSuccessView(receipt)
                         .transition(AnyTransition.opacity.combined(with: .leavesInert))
-                } else if let quote = flow.quote {
+                } else if let quote = shownQuote {
                     requestDisplayView(quote: quote)
                         .transition(reduceMotion ? AnyTransition.opacity.combined(with: .leavesInert) : .asymmetric(
                             insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -119,7 +136,7 @@ struct ReceiveLightningView: View {
                             removal: AnyTransition.opacity.animation(CashuMotion.crossFade)
                                 .combined(with: .leavesInert)
                         ))
-                } else if flow.isCreating && (flow.isAmountlessOffer || flow.method == .onchain) {
+                } else if flow.isCreating || hasMadeRequest, flow.isAmountlessOffer || flow.method == .onchain {
                     // Auto-creating requests (amountless BOLT12 or onchain) have no
                     // keypad to host the spinner — show a dedicated overlay.
                     creatingOverlay
@@ -134,7 +151,7 @@ struct ReceiveLightningView: View {
                         ))
                 }
             }
-            .animation(CashuMotion.reflow, value: flow.quote != nil)
+            .animation(CashuMotion.reflow, value: shownQuote != nil)
             .animation(CashuMotion.reflow, value: flow.receipt != nil)
             .animation(CashuMotion.reflow, value: flow.failure != nil)
             .navigationBarTitleDisplayMode(.inline)
@@ -145,13 +162,13 @@ struct ReceiveLightningView: View {
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 // A pushed page leaves by Back, even once its payment lands.
-                if !showsCompactRequest && !isPushedPage {
+                if host != .page {
                     ToolbarItem(placement: .cancellationAction) {
-                        SheetCloseButton()
+                        SheetCloseButton(action: close)
                     }
                 }
 
-                if flow.step == .request, let quote = flow.quote {
+                if flow.step == .request, let quote = shownQuote {
                     ToolbarItem(placement: .topBarTrailing) {
                         if quote.paymentMethod == .bolt12 || quote.paymentMethod == .onchain {
                             // Overflow menu keeps Share + New quieter than a
@@ -208,7 +225,7 @@ struct ReceiveLightningView: View {
                             .accessibilityLabel("Share request")
                         }
                     }
-                } else if flow.step == .input && availableMethodOptions.count > 1 {
+                } else if asksForRequest && availableMethodOptions.count > 1 {
                     // Liquid Glass method switcher. On iOS 26 the toolbar renders
                     // bar buttons as glass, so this reads as a sibling of the
                     // close button by construction. Replaces the old inline
@@ -224,7 +241,7 @@ struct ReceiveLightningView: View {
                                 .contentTransition(.symbolEffect(.replace))
                                 .toolbarIconTapTarget()
                         }
-                        .disabled(flow.isCreating)
+                        .disabled(flow.isCreating || hasMadeRequest)
                         // Both reusable options share title + glyph, so the
                         // descriptor is what tells "fixed" from "any amount".
                         .accessibilityLabel("Receive method: \(selectedOption.friendlyTitle), \(selectedOption.friendlyDescriptor)")
@@ -235,7 +252,7 @@ struct ReceiveLightningView: View {
                 // Unit selector — only in the amount-entry state, for a mint that
                 // can mint more than one unit (on-chain is amountless, no unit).
                 // Declared after the method button so it sits to its right.
-                if flow.step == .input, flow.method != .onchain,
+                if asksForRequest, flow.method != .onchain,
                    let mint = flow.mint, mint.supportsMultipleMintUnits {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -245,7 +262,7 @@ struct ReceiveLightningView: View {
                             Text(flow.unit.uppercased())
                                 .font(.subheadline.weight(.semibold))
                         }
-                        .disabled(flow.isCreating)
+                        .disabled(flow.isCreating || hasMadeRequest)
                         .accessibilityLabel("Unit: \(flow.unit.uppercased())")
                         .accessibilityHint("Choose the unit to mint")
                     }
@@ -305,7 +322,7 @@ struct ReceiveLightningView: View {
     }
 
     private var screenTitle: String {
-        let method = flow.failure?.retry.method ?? flow.quote?.paymentMethod
+        let method = flow.failure?.retry.method ?? shownQuote?.paymentMethod
         guard let method else { return "Receive" }
 
         switch method {
@@ -369,7 +386,7 @@ struct ReceiveLightningView: View {
             // mint's name.
             if let mint = flow.mint {
                 mintSelector(mint: mint)
-                    .disabled(flow.isCreating)
+                    .disabled(flow.isCreating || hasMadeRequest)
                     // Aligned to the number pad below, not the CTA.
                     .padding(.horizontal, NumberPadMetrics.gutter)
                     .padding(.bottom, 8)
@@ -390,7 +407,7 @@ struct ReceiveLightningView: View {
             .accessibilityIdentifier("receive-lightning-create-request")
             .accessibilityLabel(flow.method.createActionTitle)
             .accessibilityValue(flow.isCreating ? "In progress" : "")
-            .disabled(!flow.canCreate)
+            .disabled(!flow.canCreate || hasMadeRequest)
             .padding(.horizontal)
             .padding(.top, 16)
             .padding(.bottom, 16)
@@ -427,15 +444,21 @@ struct ReceiveLightningView: View {
     }
 
     /// Shown while auto-creating a request (amountless BOLT12 or onchain address),
-    /// between the picker dismissing and the QR sliding in.
+    /// between the picker dismissing and the request opening over the sheet. The
+    /// spinner goes with the wait: behind the page it would turn unseen.
     private var creatingOverlay: some View {
         let label = flow.method == .onchain ? "Generating address" : "Creating reusable invoice"
-        return VStack(spacing: 16) {
-            ProgressView()
-                .controlSize(.large)
-            Text(label)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+        return ZStack {
+            if flow.isCreating {
+                VStack(spacing: 16) {
+                    ProgressView()
+                        .controlSize(.large)
+                    Text(label)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .transition(.opacity)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
@@ -469,9 +492,9 @@ struct ReceiveLightningView: View {
         let explorerURL = blockExplorerURL(for: quote)
         let explorerLabel = blockExplorerLabel(for: quote)
         VStack(spacing: 0) {
-            PaymentDetailContent(fitsContent: true) { qrSize in
+            PaymentDetailContent { qrSize in
                 // Once a deposit is seen its amount takes the QR's place, in
-                // the same square, so the sheet keeps its height.
+                // the same square, so the rows under it stay where they are.
                 ZStack {
                     PaymentCodeCard(
                         content: quote.request, size: qrSize,
@@ -513,82 +536,76 @@ struct ReceiveLightningView: View {
                             ? ErrorSeverity.error.foreground : Color.primary.opacity(0.5))
                     }
 
-                    DetailRowGroup {
-                        if quote.paymentMethod == .onchain {
-                            // An address that expired with nothing paid has no
-                            // amount to show, so it says so in a Status row.
-                            if deposit == .expired {
-                                OnchainDepositStatusRow(
-                                    status: .expired,
-                                    useBitcoinSymbol: settings.useBitcoinSymbol
-                                )
+                    VStack(spacing: 0) {
+                        reusableInvoiceBadges(for: quote, isCreating: isCreating)
+                        DetailRowGroup {
+                            if quote.paymentMethod == .onchain {
+                                // An address that expired with nothing paid has no
+                                // amount to show, so it says so in a Status row.
+                                if deposit == .expired {
+                                    OnchainDepositStatusRow(
+                                        status: .expired,
+                                        useBitcoinSymbol: settings.useBitcoinSymbol
+                                    )
+                                }
+                                PaymentMetadataRow(label: "Address", value: PaymentRequestDecoder.middleTruncated(quote.request),
+                                                   symbol: "doc.on.doc", hint: "Copies the Bitcoin address") {
+                                    copyRequest(quote.request)
+                                }
+                                .disabled(isCreating)
+                                .opacity(isCreating ? 0.5 : 1)
                             }
-                            PaymentMetadataRow(label: "Address", value: PaymentRequestDecoder.middleTruncated(quote.request),
-                                               symbol: "doc.on.doc", hint: "Copies the Bitcoin address") {
-                                copyRequest(quote.request)
+                            PaymentMetadataRow(label: "Mint", value: flow.mintName(of: quote) ?? "Unknown mint")
+                            if quote.paymentMethod == .bolt12 && flow.supportsOfferDescription {
+                                if let description = reusableInvoiceDescription(for: quote) {
+                                    PaymentMetadataRow(label: "Description", value: description) {
+                                        showReusableDescriptionEditor = true
+                                    }
+                                    .disabled(isCreating)
+                                    .opacity(isCreating ? 0.5 : 1)
+                                }
+                            } else if let description = requestStore.intent(forQuoteId: quote.id)?.displayDescription
+                                ?? MintQuoteDomain.normalizedOfferDescription(quote.description) {
+                                DescriptionDetailRow(description: description)
                             }
-                            .disabled(isCreating)
-                            .opacity(isCreating ? 0.5 : 1)
-                        }
-                        PaymentMetadataRow(label: "Mint", value: flow.mintName(of: quote) ?? "Unknown mint")
-                        if quote.paymentMethod == .bolt12 && flow.supportsOfferDescription {
-                            // With nothing written yet the row is the action itself.
-                            let written = requestStore.intent(forQuoteId: quote.id)?.memo ?? quote.description
-                            let description = written?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                                ? written : nil
-                            PaymentMetadataRow(
-                                label: "Description",
-                                value: description ?? "",
-                                actionLabel: description == nil ? "Add a description" : nil,
-                                action: { showReusableDescriptionEditor = true }
-                            )
-                            .disabled(isCreating)
-                            .opacity(isCreating ? 0.5 : 1)
-                        } else if let description = requestStore.intent(forQuoteId: quote.id)?.displayDescription
-                            ?? MintQuoteDomain.normalizedOfferDescription(quote.description) {
-                            DescriptionDetailRow(description: description)
-                        }
-                        if quote.paymentMethod == .bolt12 {
-                            // An offer for any amount: the row is the action itself.
-                            let fixedAmount = quote.isAmountless ? nil : quote.amount
-                            PaymentMetadataRow(
-                                label: "Amount",
-                                value: fixedAmount.map { formatQuoteAmount($0, unit: quote.unit) } ?? "",
-                                actionLabel: fixedAmount == nil ? "Set an amount" : nil,
-                                action: { showReusableAmountPicker = true }
-                            )
-                            .disabled(isCreating)
-                            .opacity(isCreating ? 0.5 : 1)
-                            if quote.amountIssued > 0 {
-                                PaymentMetadataRow(label: "Total received",
-                                          value: formatQuoteAmount(quote.amountIssued, unit: quote.unit))
+                            if quote.paymentMethod == .bolt12 {
+                                if !quote.isAmountless, let amount = quote.amount {
+                                    PaymentMetadataRow(label: "Amount", value: formatQuoteAmount(amount, unit: quote.unit)) {
+                                        showReusableAmountPicker = true
+                                    }
+                                    .disabled(isCreating)
+                                    .opacity(isCreating ? 0.5 : 1)
+                                }
+                                if quote.amountIssued > 0 {
+                                    PaymentMetadataRow(label: "Total received",
+                                              value: formatQuoteAmount(quote.amountIssued, unit: quote.unit))
+                                }
                             }
-                        }
-                        if let explorerURL {
-                            PaymentExplorerLink(label: explorerLabel, url: explorerURL)
-                        }
-                        if requestStore.intent(forQuoteId: quote.id) != nil || detailTransaction(for: quote) != nil {
-                            PaymentDetailsButton { showTechnicalDetails = true }
+                            if let explorerURL {
+                                PaymentExplorerLink(label: explorerLabel, url: explorerURL)
+                            }
+                            if requestStore.intent(forQuoteId: quote.id) != nil || detailTransaction(for: quote) != nil {
+                                PaymentDetailsButton { showTechnicalDetails = true }
+                            }
                         }
                     }
                 }
             }
-            .contentFitMeasured { requestSize.body = $0 }
 
             Button(action: { primaryAction(for: quote) }) {
                 Text(primaryActionTitle(for: quote))
             }
             .flatSheetSecondaryButton()
             .disabled(isCreating)
-            // Arrives where the amount's Create button was, so it waits out
-            // the swap before taking a tap.
+            // Arrives where the amount's Create button was, and where Done is
+            // on a reusable invoice's receipt, so it waits out the swap before
+            // taking a tap.
             .settlesBeforeTaps()
             .padding(.horizontal)
             .padding(.bottom, 16)
             .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { requestSize.action = $0 }
         }
-        .activityNestedSurface(isPresented: $showTechnicalDetails, pushes: isPushedPage) {
+        .navigationDestination(isPresented: $showTechnicalDetails) {
             if let request = requestStore.intent(forQuoteId: quote.id) {
                 RequestTechnicalDetailsView(request: request)
             } else if let transaction = detailTransaction(for: quote) {
@@ -616,6 +633,33 @@ struct ReceiveLightningView: View {
                 )
             }
         }
+    }
+
+    /// What a reusable invoice can still be given, as on the Cashu Request
+    /// page: a badge until it is set, then a row.
+    @ViewBuilder
+    private func reusableInvoiceBadges(for quote: MintQuoteInfo, isCreating: Bool) -> some View {
+        let isReusable = quote.paymentMethod == .bolt12
+        let addsAmount = isReusable && (quote.isAmountless || quote.amount == nil)
+        let addsDescription = isReusable && flow.supportsOfferDescription
+            && reusableInvoiceDescription(for: quote) == nil
+        if addsAmount || addsDescription {
+            DetailBadges {
+                if addsAmount {
+                    DetailBadge(CashuRequestInspectorCopy.setAmount) { showReusableAmountPicker = true }
+                }
+                if addsDescription {
+                    DetailBadge("Add a description") { showReusableDescriptionEditor = true }
+                }
+            }
+            .disabled(isCreating)
+        }
+    }
+
+    /// The description its owner wrote, or nil while there is none.
+    private func reusableInvoiceDescription(for quote: MintQuoteInfo) -> String? {
+        let written = requestStore.intent(forQuoteId: quote.id)?.memo ?? quote.description
+        return written?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? written : nil
     }
 
     private var showsDepositFace: Bool {
@@ -663,7 +707,7 @@ struct ReceiveLightningView: View {
         if flow.depositStatus?.needsAttention == true {
             flow.retryIssuing()
         } else {
-            dismiss()
+            close()
         }
     }
 
@@ -681,7 +725,7 @@ struct ReceiveLightningView: View {
                 if receipt.method == .bolt12 {
                     flow.returnToRequest()
                 } else {
-                    dismiss()
+                    close()
                 }
             },
             onRetry: {}

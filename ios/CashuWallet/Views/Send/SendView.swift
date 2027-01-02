@@ -461,8 +461,7 @@ struct SendView: View {
                         }
                     }
 
-                    // Detail rows in their grouped box — same pattern as the
-                    // Lightning Invoice screen.
+                    // Detail rows, same pattern as the Lightning Invoice screen.
                     DetailRowGroup {
                         // Sender's send fee — zero unless the send needed a
                         // change swap. The receiver's redeem fee is shown on

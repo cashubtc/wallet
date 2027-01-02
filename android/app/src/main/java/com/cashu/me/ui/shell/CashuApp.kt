@@ -32,6 +32,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,6 +72,7 @@ import com.cashu.me.ui.components.WalletHaptic
 import com.cashu.me.ui.components.rememberWalletHaptics
 import com.cashu.me.ui.components.ScannerView
 import com.cashu.me.ui.components.ScannerDefaultPrompt
+import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.ui.home.HomeArrivalCoordinator
 import com.cashu.me.ui.home.HomePresence
 import com.cashu.me.ui.home.HomeReceipt
@@ -88,6 +90,7 @@ import com.cashu.me.ui.components.animatedBlur
 import com.cashu.me.ui.components.inertWhileLeaving
 import com.cashu.me.ui.navigation.Routes
 import com.cashu.me.ui.navigation.navigateToTab
+import com.cashu.me.ui.navigation.receiveRequestRouteFor
 import com.cashu.me.ui.navigation.shellBackAction
 import com.cashu.me.ui.receive.ReceiveEcashDetailScreen
 import com.cashu.me.ui.send.LockEcashCopy
@@ -122,6 +125,7 @@ import androidx.compose.runtime.setValue
  * Scanner and Contactless render as full-screen overlays driven by shell state;
  * the money flows (Send / Send Ecash / Receive Ecash / Receive Lightning) are
  * native modal bottom sheets hosted by [WalletFlowSheetHost] (iOS sheet parity).
+ * The requests the receive flows make open as pages in the `NavHost`.
  */
 @Composable
 fun CashuApp(containerFlow: StateFlow<AppContainer?>) {
@@ -242,6 +246,8 @@ private fun AuthenticatedShell(container: AppContainer) {
             openRoute = { route -> navController.navigate(route) },
         )
     }
+    // The live requests' quotes their pages open with (see CashuNavHost).
+    val resolvedQuotes = remember { mutableStateMapOf<String, MintQuoteInfo?>() }
     val reducedMotion = rememberReducedMotion()
     val sheetBackdropBlur = animateDpAsState(
         targetValue = if (presenter.isFlowBackdropVisible && !reducedMotion) 2.dp else 0.dp,
@@ -371,6 +377,7 @@ private fun AuthenticatedShell(container: AppContainer) {
                 presenter.openFromTabs(FlowHandoffDestination.ReceiveDetail(token))
             },
             homeArrival = homeArrival,
+            resolvedQuotes = resolvedQuotes,
             navController = navController,
             // A full-screen overlay (the scanner, the Receive claim page)
             // covers the tabs completely; keep what it hides out of reach of
@@ -558,7 +565,23 @@ private fun AuthenticatedShell(container: AppContainer) {
         onDismissed = presenter::onFlowDismissed,
         snackbarHostState = container.snackbarHostState,
     ) { flow, close ->
-        WalletFlowContent(flow = flow, close = close, container = container, presenter = presenter)
+        WalletFlowContent(
+            flow = flow,
+            close = close,
+            container = container,
+            presenter = presenter,
+            // The invoice or address is a page, as a Cashu Request is. The
+            // sheet slides off it, so making one never stops at Home.
+            onOpenRequest = { quote ->
+                presenter.handoff.reveal(
+                    open = {
+                        resolvedQuotes[quote.id] = quote
+                        navController.navigate(receiveRequestRouteFor(quote.id)) { launchSingleTop = true }
+                    },
+                    close = close,
+                )
+            },
+        )
     }
 }
 

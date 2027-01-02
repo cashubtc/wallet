@@ -25,6 +25,10 @@ object Routes {
     const val CASHU_REQUEST_DETAIL = "request/{requestId}?fresh={fresh}&history={history}"
     const val REQUEST_TECHNICAL_DETAILS = "request/{requestId}/details"
 
+    // A Lightning invoice, reusable invoice or Bitcoin address just made in
+    // Receive. Reopened from Home or History it is one of the pages below.
+    const val RECEIVE_REQUEST = "receive/{quoteId}"
+
     // A transaction's receipt and the pages it pushes, opened from Home or History.
     const val TRANSACTION_DETAIL = "transaction/{txId}"
     const val TRANSACTION_TECHNICAL_DETAILS = "transaction/{txId}/details"

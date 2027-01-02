@@ -287,7 +287,7 @@ internal fun pendingReceiveTokenFrom(token: String, info: TokenInfo): PendingRec
     )
 
 /**
- * Fee / Mint / P2PK / Memo inspector rows, in one grouped box, shared by the
+ * Fee / Mint / P2PK / Memo inspector rows, in one [DetailRowGroup], shared by the
  * sheet Review face and the full-screen detail page. A null [fee] holds the
  * Fee row's skeleton (iOS: its spinner), so a fee not yet known never reads as
  * none; Receive waits for it. A fee known to be zero closes the row; one above

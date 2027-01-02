@@ -152,6 +152,12 @@ like a port, make the Android-native choice instead.
   slides away. Repeated taps cannot dispatch twice and interruption cancels
   the pending action. Activity receipts are pages, not sheets
   *(since 2026-12-21)*: they push on the navigation stack and leave with Back.
+  An invoice or address made on Receive's keypad is a page too *(since
+  2026-12-28)*, and it doesn't wait for the sheet to go: the page is put in
+  place under the full-height sheet with no transition of its own, and the
+  sheet slides off it (`WalletFlowHandoffCoordinator.reveal`), so there is no
+  stop at Home between the two. A compact sheet can't do this, since the page
+  would appear above it in one frame.
 - **Sheets that open the keyboard** (2026-12-22): a compact sheet that is there
   to be typed in (Nearby name, Description, Payment limit) uses
   `KeyboardBottomSheet`, so the sheet and the keyboard rise and leave as one
@@ -174,7 +180,7 @@ like a port, make the Android-native choice instead.
   failures stay deliberately still; reduce-motion collapses the stage to a
   flat fade. **Every** completion routes through the shared
   `PaymentStatusScreen` — including Receive Lightning (paid invoice) and a
-  fresh Cashu Request's first payment, which swap the sheet body to the
+  fresh Cashu Request's first payment, which swap the page's body to the
   terminal with the standard `fadeIn(200)/fadeOut(150)` pair and keep an
   explicit Done (both platforms; an older note claimed a ~1.8s auto-dismiss
   carve-out that never shipped). A Cashu Request opened from *history* stays
@@ -362,9 +368,11 @@ like a port, make the Android-native choice instead.
   use `textButtonLabel` (the same metrics, regular weight). Every `GhostButton`
   and `DestructiveTextButton` must specify `TextButtonContext.Screen` for
   standalone actions and alternatives below a CTA, or `.Compact` for field
-  helpers, row actions, and dialogs (Material `labelLarge`). Screen code must
-  not override button text styles. Destructive actions use the same component
-  and sizing rules with error-colored text and an accessible warning.
+  helpers, row actions, and dialogs (Material `labelLarge`). A button set in a
+  page's content (`SmallSecondaryButton`) has the compact label at 15sp, iOS's
+  subheadline. Screen code must not override button text styles. Destructive
+  actions use the same component and sizing rules with error-colored text and an
+  accessible warning.
   *(2026-12-10, button sweep: a text action in the top bar (the unit
   selector on Send Ecash and Receive Lightning) and the animated QR's Speed
   and Size toggles are `GhostButton` `.Compact`, not a raw `TextButton`. A
@@ -407,8 +415,8 @@ like a port, make the Android-native choice instead.
 - **Notes after detail rows go through `DetailNotes`** (2026-12-04, iOS
   parity): a list of `DetailNote(text, severity, title, detail)` set under the
   rows' `DetailRowGroup` (`detailGroupWidth`, text 16dp in, lined up with the
-  row text) and in their `bodyMedium`, with no glyph, 8dp below the box like a
-  section footer (2026-12-19; a `CanvasDivider` over bare rows before). Each note is one
+  row text) in `bodyMedium`, a size under the rows, with no glyph, 8dp below
+  them like a section footer. Each note is one
   TalkBack stop that says its tier first ("Caution. New mint. …") through a
   polite live region; the group fades in and out with the motion scheme.
   `InlineNotice` stays the component for a note under a field or an amount.
@@ -426,26 +434,20 @@ like a port, make the Android-native choice instead.
   `InspectorRow` values draw through `withHostBreaks`, which adds a zero-width
   space before each dot and after each hyphen inside a host, and keep their
   plain text for TalkBack and tests with `plainTextSemantics`.
-- **Detail rows sit in one `DetailRowGroup`** (2026-12-19, iOS parity, see
-  The Grouped-Rows Rule in `docs/product/DESIGN.md`): one box with 24dp
-  corners, as on iPhone (2026-12-20; before, each row was its own Material 3
-  Expressive segment with gaps). Between visible rows runs a 1px line in
-  `CashuTheme.colors.detailRowDivider` (black 20% light, white 15% dark;
-  `outlineVariant` all but vanished on a sheet's grey), from 16dp in to the
-  end edge; a row with no height (closed) takes no room, and its line fades
-  with it, so no line is doubled or left at an edge. The group draws the
-  fill, so a row's cross-fading text keeps a solid box, and clips its content
-  so a ripple stays inside. Fill: `surfaceContainer` on the canvas,
-  `surfaceContainerHighest` on a sheet's grey (`LocalOnSheetGround`, set by
-  `CashuModalBottomSheet` when its container is not the canvas colour;
-  `LocalCompactSheetStyle` can't say this, because full-height white sheets
-  set it too). Width: the content width, up to 560dp, centred
-  (`detailGroupWidth`). Inside a group `InspectorRow`, `DescriptionDetailRow`,
-  `ExplorerLinkRow`, `DisclosureRow` and `OnchainDepositStatusRow` fill their
-  row with 16dp sides, 12dp top and bottom and at least 48dp height,
-  whatever their style; outside one (the Mint detail page) they are as
-  before. Each row must be one child: a helper that stacks rows in one
-  `Column` would make them one row.
+- **Detail rows sit in one `DetailRowGroup`** (iOS parity, see The Open-Rows
+  Rule in `docs/product/DESIGN.md`): straight on the page, with no box and no
+  lines (2026-12-26; one `surfaceContainer` box with 24dp corners and 1px
+  lines before). It is a plain `Column` that sets the width, the content
+  width up to 560dp, centred (`detailGroupWidth`), and clips, so a row opening
+  or closing never shows over what follows. Inside a group `InspectorRow`,
+  `DescriptionDetailRow`, `ExplorerLinkRow`, `DisclosureRow` and
+  `OnchainDepositStatusRow` fill their row in `bodyLarge` with 16dp sides,
+  12dp top and bottom and at least 48dp height, whatever their style; outside
+  one (the Mint detail page) they are as before. A row that can be tapped
+  clips its ripple to `DetailRowPressShape` (16dp corners), since no box holds
+  it. `DetailRowChevron` marks what opens something; it takes only the width of
+  its ink, so its point ends where the values do. Send's `ToRow` shares the
+  edge (`detailRowColumn`).
 - **Worst-case data** (2026-12-10): mint-supplied text has no limit in CDK or
   the NUTs, so rows are built for the worst real value, and the fixtures in
   `screenshotTest/.../ui/worst/` keep them honest (long names, deep-path URLs,
@@ -492,7 +494,7 @@ like a port, make the Android-native choice instead.
     centred status line under the QR, the breathing dot and "Visible
     nearby", which becomes "{sender name} connected" with the dot still
     while a payer is on the line, and a "Nearby name" row among the
-    request's rows, with the pencil while the name can change. Allow
+    request's rows, until 2026-12-26. Allow
     Bluetooth and Bluetooth off take that row's place; see "The Cashu
     Request uses the shared detail rows" below.)*
     *(2026-12-20: the status line and the setup row become the radar,
@@ -504,12 +506,15 @@ like a port, make the Android-native choice instead.
     the payer is a dot on the outer ring and "{sender name} connected" takes
     the line; without Bluetooth (or Location) the rings dim and hold
     still, the line reads "Nearby is off." and the underlined fix, and the
-    picture and line are one button. The name row shows only while visible.)*
+    picture and line are one button.)*
     *(2026-12-22: the rings sit before the line on every phone, at the
     `bodyMedium` line's height and scaled with the text, instead of at 84dp
     over it, so they never take room from the QR; as on iOS. The line's
     words fade through (`fadeThrough`, blurring), and the payer's slow ping
     is gone: at this size it ran over your own dot.)*
+    *(2026-12-26: your name in the line is underlined, and tapping the line
+    edits it; the "Nearby name" row right under it said it twice. A connected
+    payer's line takes no taps, so the name can't change under them.)*
   - *The discover faces fade through.* The empty line, the one phone's card
     and the list land in one spot, so what leaves is gone before what arrives
     shows (`fadeThrough`), while the height eases on `nearbySizeSpec`. In the
@@ -557,9 +562,11 @@ like a port, make the Android-native choice instead.
     Send and Nearby both draw from it, and `UnifiedSendScreen` knows nothing
     of Bitchat. Nearby passes its own recipient slot (monogram, name, trust
     glyph). A fixed-amount request opens on the review; an open one on the
-    keypad first. Pay is the `SecondaryButton`, as every Cashu Request Pay
-    is. Back steps review → keypad → list, with Transfer's predictive-back
-    lean.
+    keypad first. The review's only detail row is the memo, when there is
+    one: the amount and the mint are already set above it, so they are not
+    listed again (2026-12-26, as on iOS). Pay is the `SecondaryButton`, as
+    every Cashu Request Pay is. Back steps review → keypad → list, with
+    Transfer's predictive-back lean.
   - *The emoji check, once per receiver.* The protocol is
     `docs/product/nearby-pairing.md`. The first time this phone pays a
     receiver it has not remembered, both phones show "Check the emojis" and
@@ -608,32 +615,32 @@ like a port, make the Android-native choice instead.
     nearby" in `bodyMedium`, secondary ink. While a payer is connected or
     paying the words become "{sender name} connected" (or "Sender
     connected") and the dot holds still. Only while this phone is visible.
-  - *The Tap pill*, as main drew it: a small `surfaceContainer` pill with
-    `Icons.Outlined.Nfc` and one line from the NFC phase (`TapReceiveCopy`):
-    "Ask the sender to hold their phone near yours"; "Add an amount to turn
-    it on" (opens the amount editor); "Turn on NFC to use it" (opens NFC
-    settings, else wireless settings); "Choose a default mint to use it".
-    It is a button only when it can fix something. No HCE hides it; a
-    transfer keeps the ready look under its overlay.
+  - *What comes next* (product DESIGN.md §5, The Add-Badge Rule), on one 48dp
+    line. While the request can still be given an amount it is the button that
+    sets it, "Set an amount" (`DetailBadge`, a `SmallSecondaryButton`), the same
+    on every phone and whatever Tap is waiting for. Then it is Tap's, from the
+    NFC phase (`TapReceiveCopy`), set on the page like the Nearby line:
+    `Icons.Outlined.Nfc` and one line in `bodyMedium` and `onSurfaceVariant`.
+    "Ask the sender to hold their phone near yours"; "NFC is off. Open
+    Settings", drawn with `lineWithAction` as Nearby's own fix is, the whole
+    line opening NFC settings (else wireless settings); "Add a mint to receive
+    by NFC", in a wallet with none, since any other has a default mint. No HCE
+    leaves only the amount's; a transfer keeps the ready look under its overlay.
   - *The rows*, `InspectorRow` with the label on the left and the value on
-    the right, a pencil on what can change, all in one `DetailRowGroup`: "Nearby name" while this phone is
-    visible (no pencil while a payer is connected; without Bluetooth the
-    radar above asks for it, and TalkBack hears "Allow Bluetooth for Nearby"
-    / "Turn on Bluetooth for Nearby" as its action); Amount (the
-    amount, or "Set an amount"), Mint (or "Choose a mint"; "Any amount" and
-    "Any mint" while the rows can't be edited), Unit, Description when
+    the right, a chevron on what can change, in one `DetailRowGroup`: Amount
+    once there is one ("Any amount" while an open request can't be edited),
+    Mint (its name, or "Any mint"), Unit only when the mint has
+    units to choose from or the request isn't in sat, Description when
     set, Total received when above zero, and Details, which opens the
-    technical sheet. Created is only on that sheet.
+    technical page. Created is only on that page.
   - *A failed New Request* is a `DetailNotes` note after the rows.
   - *Motion, all from the existing vocabulary.* A line or row that comes
-    or goes (the status line, the Tap pill, the Nearby, Unit, Description
+    or goes (the status line, what comes next, the Amount, Unit, Description
     and Total received rows) is `QuietReveal`: a fade plus expand or shrink
-    from the top on the quiet spring (`quietSpec()`, `quietSizeSpec()`); in
-    the box its hairline fades with its height. A row that trades faces
-    (Nearby's setup prompt and name, Amount's "Set an amount" and its value)
-    cross-fades in place with `quietFade()`. Text that changes in
-    place is an `AnimatedContent` with `quietFade()` and `morphBlur()`; the
-    QR cross-fades on New Request. Looks are held across the coordinators'
+    from the top on the quiet spring (`quietSpec()`, `quietSizeSpec()`).
+    What changes in place (Nearby's words, the amount's button giving way to
+    Tap) is an `AnimatedContent` on `fadeThrough()`, so two lines are never
+    read at once; the QR cross-fades on New Request. Looks are held across the coordinators'
     Inactive pause (an edit, a resume), and anything that settles in the
     first 300ms (`rememberEntranceSettled()`, wrapping `awaitSwapSettled()`) lands without motion, so the page
     opens in place. No entrance stagger (retired, product DESIGN.md §6,

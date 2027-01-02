@@ -112,8 +112,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.cashu.me.ui.components.PayFlowTopSpacer
-import com.cashu.me.ui.components.LocalStatusDetailRows
-import androidx.compose.runtime.CompositionLocalProvider
 
 /** The two faces under the status screen. */
 private enum class TransferFace { Entry, Review }
@@ -706,26 +704,23 @@ private fun ReviewFace(
                             // The snug gap under the hero, as Send's confirm and
                             // the status screen have: the status screen's rows
                             // land exactly on these at commit.
-                            // In the status screen's row style, as they become its rows.
-                            CompositionLocalProvider(LocalStatusDetailRows provides true) {
-                                DetailRowGroup(modifier = Modifier.padding(top = CashuTheme.spacing.snug)) {
-                                    TransferDetailRow(label = "From", value = mintName(shownPlan.sourceMintUrl))
-                                    TransferDetailRow(label = "To", value = mintName(shownPlan.destinationMintUrl))
-                                    // Pending while the quote is asked for again;
-                                    // the new values fade in where these were.
-                                    TransferDetailRow(
-                                        label = "Network fee",
-                                        value = formatter.formatWalletSats(shownPlan.feeUpperBound, display.useBitcoinSymbol),
-                                        valueMonospaced = true,
-                                        loading = shown.pending,
-                                    )
-                                    TransferDetailRow(
-                                        label = "Total",
-                                        value = formatter.formatWalletSats(shownPlan.total, display.useBitcoinSymbol),
-                                        valueMonospaced = true,
-                                        loading = shown.pending,
-                                    )
-                                }
+                            DetailRowGroup(modifier = Modifier.padding(top = CashuTheme.spacing.snug)) {
+                                TransferDetailRow(label = "From", value = mintName(shownPlan.sourceMintUrl))
+                                TransferDetailRow(label = "To", value = mintName(shownPlan.destinationMintUrl))
+                                // Pending while the quote is asked for again;
+                                // the new values fade in where these were.
+                                TransferDetailRow(
+                                    label = "Network fee",
+                                    value = formatter.formatWalletSats(shownPlan.feeUpperBound, display.useBitcoinSymbol),
+                                    valueMonospaced = true,
+                                    loading = shown.pending,
+                                )
+                                TransferDetailRow(
+                                    label = "Total",
+                                    value = formatter.formatWalletSats(shownPlan.total, display.useBitcoinSymbol),
+                                    valueMonospaced = true,
+                                    loading = shown.pending,
+                                )
                             }
                         }
                     }

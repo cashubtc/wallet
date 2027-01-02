@@ -212,19 +212,25 @@ doesn't tell.
 - Reduce Motion: a still 2×2 grid in code order.
 - Screen readers hear the four labels in order.
 
-**Receiver radar & row (Cashu Request).** One line under the QR with the pay
+**Review (payer).** Send's review: who you pay, the amount large, the mint it
+comes from under it, and Pay pinned at the bottom. The memo is the only detail
+row, shown when the request has one. The amount and the mint are not listed
+again as rows. *(2026-12-26: they were, right under the same two facts.)*
+
+**Receiver radar (Cashu Request).** One line under the QR with the pay
 radar's two rings before it, at the line's height, you as a dot at the centre:
 `"Visible nearby as {name}"` with a ring leaving you every 1.3 s, switching to
 `"{name} connected"` with the rings at rest and the payer as a dot on the outer
-ring once a payer connects. Then `"Nearby name"` as the first of the shared
-detail rows (tapping opens the name editor; disabled while connected). In the
-setup states (permission, Bluetooth off, or Location off on older Android) the
-field dims, the line reads `"Nearby is off."` and the fix, the radar is the
-button, and the name row goes. On Android the button asks again after a refusal
+ring once a payer connects. While you are visible your name is underlined and
+the line is the button that edits it; while a payer is connected it takes no
+taps. In the setup states (permission, Bluetooth off, or Location off on older
+Android) the field dims, the line reads `"Nearby is off."` and the fix, and the
+line is the button for that. On Android the button asks again after a refusal
 for as long as the system will show its question, and opens the app's settings
 after that. The rings grow with the text and
 never take room from the QR. A change happens in place: the old words go, the
-new ones come, and the rings move with them.
+new ones come, and the rings move with them. *(2026-12-26: a "Nearby name" row
+under the line repeated the name and held the edit.)*
 
 ## Copy
 
@@ -238,7 +244,7 @@ new ones come, and the rings move with them.
 | Matched (receiver) | "Matched" |
 | Stopped by payer (payer's status) | "Stopped" / "Nothing was sent." |
 | Stopped by receiver (payer's status) | "Stopped" / "They said the emojis didn't match. Nothing was sent." |
-| Receiver radar & row | "Visible nearby as {name}" / "{name} connected" / "Nearby is off. Allow Bluetooth" and row "Nearby name" / "{name}" |
+| Receiver radar | "Visible nearby as {name}" / "{name} connected" / "Nearby is off. Allow Bluetooth" |
 
 ## Emoji list (contract)
 

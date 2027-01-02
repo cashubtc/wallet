@@ -225,8 +225,8 @@ struct TransactionDetailView: View {
                 .padding(.top, heroSlotIsEmpty ? 16 : 0)
             }
 
-            // Detail rows in their grouped box, led by Status + Date. Type
-            // is omitted — the nav title names it.
+            // Detail rows, led by Status + Date. Type is
+            // omitted — the nav title names it.
             let rows = detailRows
             let visibleDescription = transaction.descriptionHash == nil ? transaction.displayDescription : nil
             // The notes stay with the rows they follow, not a block apart.
@@ -432,10 +432,10 @@ struct TransactionDetailView: View {
         }
     }
 
-    /// Detail rows as data, led by Status + Date, so the hairline interleaving stays
-    /// correct as later rows drop out. Unit is gone (`unitLabel` is always BTC/SAT);
-    /// the settled Request string is gone (its live form is the QR/Copy). On-chain
-    /// keeps Address / Transaction ID (still actionable).
+    /// Detail rows as data, led by Status + Date. Unit is gone (`unitLabel` is
+    /// always BTC/SAT); the settled Request string is gone (its live form is the
+    /// QR/Copy). A Lightning payment's proof is on Details only. On-chain keeps
+    /// Address / Transaction ID (still actionable).
     private var detailRows: [(label: String, value: String, copyValue: String?)] {
         var rows: [(label: String, value: String, copyValue: String?)] = []
         // A seen deposit's stage sits under its amount instead.
@@ -448,7 +448,7 @@ struct TransactionDetailView: View {
         }
         if let transfer = transaction.transfer {
             // Both ends are the user's own mints; the Lightning payment between
-            // them is plumbing, so its proof is not shown.
+            // them is plumbing.
             rows.append(("From", MintInfo.displayName(for: transfer.sourceMintURL, in: walletMints.all), nil))
             rows.append(("To", MintInfo.displayName(for: transfer.destinationMintURL, in: walletMints.all), nil))
             return rows
@@ -471,9 +471,6 @@ struct TransactionDetailView: View {
             }
             if let hash = transaction.descriptionHash {
                 rows.append(("Hash", PaymentRequestDecoder.middleTruncated(hash), hash))
-            }
-            if let preimage = transaction.preimage {
-                rows.append(("Payment Proof", PaymentRequestDecoder.middleTruncated(preimage), preimage))
             }
         }
         return rows
@@ -508,7 +505,6 @@ struct TransactionDetailView: View {
         switch label {
         case "Address": return "Copied Bitcoin address"
         case "Transaction ID": return "Copied transaction ID"
-        case "Payment Proof": return "Copied payment proof"
         default: return "Copied \(label.lowercased())"
         }
     }

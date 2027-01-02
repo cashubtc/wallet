@@ -84,6 +84,29 @@ final class ReceiveUITests: UITestBase {
         )
     }
 
+    /// Details is a page after the request, and Close leaves the request and
+    /// the Receive menu it was made from together.
+    func testNewCashuRequestPushesDetailsAndClosesToTheWallet() throws {
+        waitForMainTab()
+        openReceiveSheet()
+        tapWhenReady(receiveEcashOption)
+
+        let newRequest = app.buttons["New Request"]
+        XCTAssertTrue(newRequest.waitForExistence(timeout: 15), "A new Cashu Request should open")
+        tapWhenReady(app.buttons["cashu.history.details"])
+        let details = app.navigationBars["Details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 5), "Details should open")
+        XCTAssertFalse(details.buttons["Done"].exists, "Details should be a page, not a sheet")
+        tapWhenReady(details.buttons.element(boundBy: 0))
+        XCTAssertTrue(details.waitForNonExistence(timeout: 5), "Back should return to the request")
+
+        tapWhenReady(newRequest)
+        tapWhenReady(app.buttons.matching(NSPredicate(format: "label == %@", "Close")).firstMatch)
+        XCTAssertTrue(newRequest.waitForNonExistence(timeout: 5), "Close should leave the request")
+        XCTAssertFalse(receiveEcashOption.exists, "The Receive menu should have gone with it")
+        XCTAssertTrue(receiveButton.waitUntilEnabledAndHittable(timeout: 5))
+    }
+
     /// At the largest text size on a small phone the amount column was taller
     /// than the sheet, and the squeezed stack drew the amount over the title
     /// and the mint row over the amount. It scrolls instead now.
@@ -141,7 +164,7 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         dismissOffer()
         openOffer()
         assertNoDescription()
-        // An offer for any amount: the row reads as its action until one is set.
+        // An offer for any amount: a badge adds one, and then it is a row.
         tapWhenReady(app.buttons["Set an amount"])
         let amountRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Amount")).firstMatch
         tapWhenReady(app.buttons["2"])
@@ -160,14 +183,15 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         add(attachment)
     }
 
+    /// Close leaves the offer and the Receive sheet under it.
     private func dismissOffer() {
-        let header = app.navigationBars["Reusable Invoice"]
-        header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
+        tapWhenReady(app.navigationBars["Reusable Invoice"].buttons["Close"])
         XCTAssertTrue(screen("receive-lightning-screen").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["wallet-action-receive"].waitUntilEnabledAndHittable(timeout: 10),
+                      "Closing the offer should return to the wallet")
     }
 
-    /// The Description row, or "Add a description" while there is none.
+    /// The Description row, or the badge that adds one while there is none.
     private var descriptionRow: XCUIElement {
         app.buttons.matching(NSPredicate(
             format: "label BEGINSWITH %@ OR label == %@", "Description", "Add a description"
@@ -179,7 +203,7 @@ final class LiveBolt12DescriptionUITests: UITestBase {
         tapWhenReady(app.buttons["wallet-flow-receiveLightning"])
         tapWhenReady(app.buttons["Receive method: Lightning invoice, One-time, instant"])
         tapWhenReady(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Reusable invoice")).firstMatch)
-        XCTAssertTrue(descriptionRow.waitForExistence(timeout: 30), "Live mint must enable the Description row")
+        XCTAssertTrue(descriptionRow.waitForExistence(timeout: 30), "Live mint must enable the description")
     }
 
     private func editDescription(_ draft: String) {
@@ -195,6 +219,10 @@ final class LiveBolt12DescriptionUITests: UITestBase {
             field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
         }
         field.typeText(draft)
+        // Typing puts the software keyboard away; it returns a moment later and
+        // lifts the sheet, and Save with it.
+        XCTAssertTrue(app.keyboards.element.waitForExistence(timeout: 5))
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = "Live BOLT12 description editor"
         attachment.lifetime = .keepAlways
@@ -205,11 +233,11 @@ final class LiveBolt12DescriptionUITests: UITestBase {
 
     private func assertDescription(_ text: String) {
         let updated = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", text), object: descriptionRow)
+            predicate: NSPredicate(format: "value CONTAINS %@", text), object: descriptionRow)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 30), .completed)
     }
 
-    /// With no description the row reads as its action, with no value.
+    /// With no description there is no row, only the badge that adds one.
     private func assertNoDescription() {
         XCTAssertTrue(app.buttons["Add a description"].waitForExistence(timeout: 30))
         XCTAssertFalse(app.staticTexts["None"].exists)
@@ -217,7 +245,7 @@ final class LiveBolt12DescriptionUITests: UITestBase {
 
     private func assertAmount(_ row: XCUIElement) {
         let updated = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "label CONTAINS %@", "21"), object: row)
+            predicate: NSPredicate(format: "value CONTAINS %@", "21"), object: row)
         XCTAssertEqual(XCTWaiter.wait(for: [updated], timeout: 30), .completed)
     }
 }

@@ -2,6 +2,7 @@ package com.cashu.me.ui.shell
 
 import androidx.compose.runtime.Composable
 import com.cashu.me.App.AppContainer
+import com.cashu.me.model.MintQuoteInfo
 import com.cashu.me.ui.bitchat.BitchatNearbySheet
 import com.cashu.me.ui.mints.ConnectMintContext
 import com.cashu.me.ui.mints.ConnectMintSheetContent
@@ -16,7 +17,8 @@ import com.cashu.me.ui.send.UnifiedSendScreen
 
 /**
  * The screen for [flow] inside the flow sheet. [close] plays the sheet's hide
- * animation. Anything else a screen asks for goes to the [presenter].
+ * animation, and [onOpenRequest] puts the page of an invoice or address just
+ * made under it first. Anything else a screen asks for goes to the [presenter].
  */
 @Composable
 internal fun WalletFlowContent(
@@ -24,6 +26,7 @@ internal fun WalletFlowContent(
     close: () -> Unit,
     container: AppContainer,
     presenter: ShellPresenter,
+    onOpenRequest: (MintQuoteInfo) -> Unit,
 ) {
     val handoff = presenter.handoff
     val openAutoScanner = { handoff.request(FlowHandoffDestination.Scanner(ScannerTarget.Auto), close) }
@@ -64,7 +67,8 @@ internal fun WalletFlowContent(
             settingsManager = container.settingsManager,
             priceService = container.priceService,
             onClose = close,
-            onCompactSheetChanged = onCompactSheetChanged,
+            onOpenRequest = onOpenRequest,
+            sheetClosing = handoff.sheetClosing,
         )
 
         WalletFlow.Send -> UnifiedSendScreen(

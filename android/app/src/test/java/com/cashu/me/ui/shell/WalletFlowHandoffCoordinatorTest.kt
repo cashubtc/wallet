@@ -162,6 +162,38 @@ class WalletFlowHandoffCoordinatorTest {
     }
 
     @Test
+    fun aRevealedPageIsInPlaceBeforeTheSheetSlidesOffIt() {
+        val events = mutableListOf<Any>()
+        val coordinator = WalletFlowHandoffCoordinator()
+
+        coordinator.reveal(open = { events += "page" }, close = { events += "close-sheet" })
+        coordinator.sheetClosing = true
+
+        assertEquals(listOf<Any>("page", "close-sheet"), events)
+        assertTrue(coordinator.handingOff)
+
+        // A press on the page has nothing waiting to cancel, and the page
+        // keeps taking presses until the sheet has gone.
+        coordinator.cancel()
+        assertTrue(coordinator.handingOff)
+        coordinator.completeDismissal { events += it }
+
+        assertEquals(listOf<Any>("page", "close-sheet"), events)
+        assertFalse(coordinator.handingOff)
+    }
+
+    @Test
+    fun aPageMadeAsTheSheetClosesLeavesTheCloseStanding() {
+        val events = mutableListOf<Any>()
+        val coordinator = WalletFlowHandoffCoordinator()
+
+        coordinator.sheetClosing = true
+        coordinator.reveal(open = { events += "page" }, close = { events += "close-sheet" })
+
+        assertEquals(emptyList<Any>(), events)
+    }
+
+    @Test
     fun aPlainCloseIsNoHandOff() {
         val coordinator = WalletFlowHandoffCoordinator()
 

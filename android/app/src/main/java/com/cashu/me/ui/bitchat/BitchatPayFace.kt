@@ -197,13 +197,12 @@ private fun ConfirmStep(
             }
         },
         details = {
-            if (!shortfall) {
+            // The amount and the mint it comes from are already set large
+            // above, so the memo is the only fact left for a row.
+            val memo = offer.description?.trim().orEmpty()
+            if (!shortfall && memo.isNotEmpty()) {
                 DetailRowGroup(modifier = Modifier.padding(top = CashuTheme.spacing.snug)) {
-                    InspectorRow(label = BitchatCopy.Amount, value = amountLabel, valueMonospaced = true)
-                    payingMint?.let { InspectorRow(label = BitchatCopy.Mint, value = it.name) }
-                    offer.description?.takeIf { it.isNotBlank() }?.let {
-                        InspectorRow(label = BitchatCopy.Memo, value = it)
-                    }
+                    InspectorRow(label = BitchatCopy.Memo, value = memo)
                 }
             }
         },

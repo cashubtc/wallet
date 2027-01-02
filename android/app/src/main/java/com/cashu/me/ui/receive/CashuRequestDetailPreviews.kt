@@ -26,39 +26,41 @@ internal object CashuRequestSamples {
 
     private val Visible = BitchatSamples.Broadcasting
 
-    /** Any amount: Tap asks for one, Nearby is visible. The common case. */
+    /** Any amount from one mint: a badge sets the amount, Nearby is visible. */
     val AnyAmount = CashuRequestDetailModel(
         encoded = Encoded,
         shareSubject = "Cashu Request",
         tap = TapReceiveLook.NeedsAmount,
-        tapAction = TapAction.AddAmount,
         nearby = NearbyReceiveLook.Visible,
         nearbyState = Visible,
         amountEditable = true,
         mint = "Example Mint",
         mintEditable = true,
-        unit = "SAT",
         canRegenerate = true,
     )
+
+    /** As it opens from Receive: any amount, from any mint. */
+    val New = AnyAmount.copy(mint = null)
+
+    /** The same on a phone without NFC card emulation. */
+    val NewWithoutNfc = New.copy(tap = TapReceiveLook.Hidden)
 
     /** ₿21 asked for: Tap is ready and a payer has connected over Nearby. */
     val AmountConnected = AnyAmount.copy(
         tap = TapReceiveLook.Ready,
-        tapAction = TapAction.None,
         nearbyState = Visible.copy(phase = BitchatReceivePhase.Connected, senderNickname = "Brave Heron"),
         amount = "₿21",
     )
 
     /** A phone without NFC card emulation: Nearby alone. */
-    val NoNfc = AnyAmount.copy(tap = TapReceiveLook.Hidden, tapAction = TapAction.None, amount = "₿21")
+    val NoNfc = AnyAmount.copy(tap = TapReceiveLook.Hidden, amount = "₿21")
 
     /** NFC switched off: Tap says so and opens the switch. */
-    val NfcOff = AnyAmount.copy(tap = TapReceiveLook.NfcOff, tapAction = TapAction.OpenNfcSettings, amount = "₿21")
+    val NfcOff = AnyAmount.copy(tap = TapReceiveLook.NfcOff, amount = "₿21")
 
     /** No default mint, and Nearby waiting for Bluetooth permission. */
     val NeedsSetup = AnyAmount.copy(
         tap = TapReceiveLook.NeedsDefaultMint,
-        tapAction = TapAction.None,
         nearby = NearbyReceiveLook.NeedsPermission,
         nearbyState = Visible.copy(phase = BitchatReceivePhase.PermissionRequired),
         amount = "₿21",
@@ -87,30 +89,32 @@ internal object CashuRequestSamples {
     )
 
     /**
-     * The worst case for the rows: a long Nearby name and a long payer's name
-     * connected, a long mint, a long description and a total, with Tap ready.
+     * The worst case for the rows: a long payer's name connected, a long mint
+     * with units to choose from, a long description and a total, with Tap ready.
      */
     val LongNamesConnected = AnyAmount.copy(
         tap = TapReceiveLook.Ready,
-        tapAction = TapAction.None,
         nearbyState = Visible.copy(
-            localNickname = "The Extraordinarily Long Named Stall",
             phase = BitchatReceivePhase.Connected,
             senderNickname = "Bartholomew Featherstonehaugh",
         ),
         amount = "₿21,000",
         mint = "mint.northwind-industries.example",
+        unit = "SAT",
+        unitEditable = true,
         description = "Coffee tips for the stall by the station, thank you!",
         totalReceived = "₿1,234,567",
     )
 
-    /** Bluetooth off with a long mint: the setup row at large text. */
+    /** Your own name at its longest, in the line that edits it. */
+    val LongNearbyName = AnyAmount.copy(
+        nearbyState = Visible.copy(localNickname = "The Extraordinarily Long Stall"),
+    )
+
+    /** Bluetooth off with a long mint: the setup line at large text. */
     val LongNamesBluetoothOff = AnyAmount.copy(
         nearby = NearbyReceiveLook.BluetoothOff,
-        nearbyState = Visible.copy(
-            localNickname = "The Extraordinarily Long Named Stall",
-            phase = BitchatReceivePhase.BluetoothOff,
-        ),
+        nearbyState = Visible.copy(phase = BitchatReceivePhase.BluetoothOff),
         mint = "mint.northwind-industries.example",
     )
 }

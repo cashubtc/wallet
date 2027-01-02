@@ -8,6 +8,7 @@ import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -30,13 +32,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.cashu.me.nearby.BitchatCopy
+import com.cashu.me.ui.components.lineWithAction
 import com.cashu.me.ui.components.morphBlur
 import com.cashu.me.ui.theme.CashuMotion
 import com.cashu.me.ui.theme.CashuTheme
@@ -86,11 +84,15 @@ internal enum class NearbyRingsFace { Off, Visible, Connected }
  * line's height (two hairline rings with you at the centre), so the QR keeps
  * its full size. Visible, a ring leaves you every 1.3 s; once a payer connects
  * they show as a dot on the outer ring, as the pay radar shows them, and their
- * name takes the line. While Bluetooth needs permission or is off (or
- * Location, on older Android) the rings are dim and still, and the rings and
- * the line are one button that fixes it ("Nearby is off. Allow Bluetooth").
- * The face changes in place, so the page never jumps. iOS draws the same
- * (`NearbyReceiveRadar`).
+ * name takes the line.
+ *
+ * The rings and the line are one button whenever a tap has something to do:
+ * while you are visible it opens your name to edit, underlined so it reads as
+ * yours to change; while Bluetooth needs permission or is off (or Location, on
+ * older Android), with the rings dim and still, it fixes that ("Nearby is off.
+ * Allow Bluetooth"). While a payer is connected the name can't change under
+ * them, so it does nothing. The face changes in place, so the page never
+ * jumps. iOS draws the same (`NearbyReceiveRadar`).
  */
 @Composable
 internal fun NearbyReceiveRadar(
@@ -120,21 +122,10 @@ internal fun NearbyReceiveRadar(
         NearbyReceiveLook.NeedsPermission -> actions.onEnableBluetooth
         else -> actions.onOpenBluetoothSettings
     }
-    val ink = MaterialTheme.colorScheme.onSurface
     val line: AnnotatedString = when {
-        off -> buildAnnotatedString {
-            append(BitchatCopy.NearbyOff)
-            append(" ")
-            withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)) {
-                append(actionLabel)
-            }
-        }
+        off -> lineWithAction(BitchatCopy.NearbyOff, actionLabel)
         connectedLine != null -> AnnotatedString(connectedLine)
-        else -> buildAnnotatedString {
-            append(BitchatCopy.VisibleNearbyAs)
-            append(" ")
-            withStyle(SpanStyle(color = ink, fontWeight = FontWeight.SemiBold)) { append(name) }
-        }
+        else -> lineWithAction(BitchatCopy.VisibleNearbyAs, name)
     }
     val lineStyle = MaterialTheme.typography.bodyMedium
     // The rings are the line's height, growing with the text.
@@ -157,26 +148,33 @@ internal fun NearbyReceiveRadar(
             )
         }
     }
-    val holder = modifier
-        .fillMaxWidth()
-        .then(
-                if (off) {
-                    Modifier
-                        .clickable(onClickLabel = actionHint, role = Role.Button, onClick = onFix)
-                        .testTag("bitchatNearbySetup")
-                } else {
-                    Modifier
-                        .testTag("bitchatReceiveIndicator")
-                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-                },
-            )
-    Row(
-        modifier = holder.padding(bottom = CashuTheme.spacing.micro),
-        horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+    val tap = when (face) {
+        NearbyRingsFace.Off -> Modifier
+            .testTag("bitchatNearbySetup")
+            .clickable(onClickLabel = actionHint, role = Role.Button, onClick = onFix)
+        NearbyRingsFace.Visible -> Modifier
+            .testTag("bitchatEditName")
+            .clickable(onClickLabel = BitchatCopy.Edit, role = Role.Button, onClick = actions.onEditName)
+        NearbyRingsFace.Connected -> Modifier.testTag("bitchatReceiveIndicator")
+    }
+    Box(
+        modifier = modifier.fillMaxWidth().padding(bottom = CashuTheme.spacing.micro),
+        contentAlignment = Alignment.Center,
     ) {
-        NearbyReceiveRings(face = face, modifier = Modifier.size(ringsSize))
-        lineText()
+        Row(
+            modifier = Modifier
+                .clip(MaterialTheme.shapes.small)
+                .then(tap)
+                .then(
+                    if (off) Modifier else Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                )
+                .padding(horizontal = CashuTheme.spacing.snug),
+            horizontalArrangement = Arrangement.spacedBy(CashuTheme.spacing.snug),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NearbyReceiveRings(face = face, modifier = Modifier.size(ringsSize))
+            lineText()
+        }
     }
 }
 

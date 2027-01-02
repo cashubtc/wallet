@@ -41,8 +41,6 @@ extension View {
     ///   - navigationBar: whether the sheet hosts a `NavigationStack` with an
     ///     inline title. Pass `false` for a bare sheet, or its detent carries
     ///     44pt of chrome for a navigation bar that isn't there.
-    ///   - stabilizeOpening: coalesce initial navigation and body measurements
-    ///     while presenting a compact sheet. Later changes apply immediately.
     ///   - step: identity of the face that currently owns the height. Only
     ///     meaningful alongside `stepResize`.
     ///   - stepResize: how long the sheet takes to change height when `step`
@@ -54,7 +52,6 @@ extension View {
         enabled: Bool = true,
         estimate: CGFloat = ContentFitSheetMetrics.bodyEstimate,
         navigationBar: Bool = true,
-        stabilizeOpening: Bool = false,
         step: AnyHashable? = nil,
         stepResize: Duration? = nil
     ) -> some View {
@@ -63,7 +60,6 @@ extension View {
             enabled: enabled,
             estimate: estimate,
             navigationBar: navigationBar,
-            stabilizeOpening: stabilizeOpening,
             step: step,
             stepResize: stepResize
         ))
@@ -172,7 +168,6 @@ private struct ContentFitDetent: ViewModifier {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var stabilizing: Bool
     @State private var selection: PresentationDetent
     /// The step `selection` was last chosen for, so a height change can be told
     /// apart from a step change. See ``apply(_:)``.
@@ -192,7 +187,6 @@ private struct ContentFitDetent: ViewModifier {
         enabled: Bool,
         estimate: CGFloat,
         navigationBar: Bool,
-        stabilizeOpening: Bool,
         step: AnyHashable?,
         stepResize: Duration?
     ) {
@@ -202,7 +196,6 @@ private struct ContentFitDetent: ViewModifier {
         self.navigationBar = navigationBar
         self.step = step
         self.stepResize = stepResize
-        _stabilizing = State(initialValue: stabilizeOpening && enabled)
         // Seeded, not left nil: the first measurement to land after presentation
         // belongs to the step the sheet opened on, not a move to a new one.
         _lastStep = State(initialValue: step)
@@ -238,7 +231,7 @@ private struct ContentFitDetent: ViewModifier {
         ))
     }
 
-    private var measuredDetent: PresentationDetent {
+    private var detent: PresentationDetent {
         Self.detent(
             for: contentHeight,
             enabled: enabled,
@@ -246,12 +239,6 @@ private struct ContentFitDetent: ViewModifier {
             navigationBar: navigationBar,
             measuredChrome: measuredChrome
         )
-    }
-
-    // Keep the opening estimate as the only target while the inline bar
-    // lays out. Its top inset can report 0 → 122 → 70 in adjacent frames.
-    private var detent: PresentationDetent {
-        stabilizing && enabled && step == lastStep ? selection : measuredDetent
     }
 
     /// What the detent has to add to the body, from the sheet's own layout.
@@ -265,9 +252,8 @@ private struct ContentFitDetent: ViewModifier {
     /// includes the inline navigation bar. It is never less than the root's own
     /// top inset, which covers bare sheets whose body sits in a nested scroll
     /// view. The bottom comes from the root, because a body with a pinned
-    /// button below it (Receive's request) does not touch the bottom edge, and
-    /// it is capped at the window's inset, because a focused field adds the
-    /// keyboard to it.
+    /// button below it does not touch the bottom edge, and it is capped at the
+    /// window's inset, because a focused field adds the keyboard to it.
     ///
     /// Until the body reports, a sheet with a navigation bar keeps the assumed
     /// chrome rather than a bare root's, which would be short by the whole bar.
@@ -324,18 +310,12 @@ private struct ContentFitDetent: ViewModifier {
                 rootInsets = insets
             }
             .presentationDetents(detents, selection: $selection)
-            .task(id: stabilizing && contentHeight > 0 ? measuredDetent : nil) {
-                guard stabilizing, contentHeight > 0 else { return }
-                try? await Task.sleep(for: .milliseconds(40))
-                guard !Task.isCancelled else { return }
-                stabilizing = false
-            }
             .onAppear { apply(detent) }
             .onChange(of: detent) { _, newDetent in apply(newDetent) }
             // Keep `lastStep` current even when two steps resolve to the same detent.
             .onChange(of: step) { apply(detent) }
-            // A height can change in the same update as the step (the request
-            // growing as its rows arrive); make sure it reaches `apply`.
+            // A height can change in the same update as the step (a face that
+            // grows as its rows arrive); make sure it reaches `apply`.
             .onChange(of: contentHeight) { apply(detent) }
             // Keyed on the move counter so a second push/pop cancels the first
             // one's settle instead of pruning the set out from under it.
@@ -365,11 +345,10 @@ private struct ContentFitDetent: ViewModifier {
     /// sliding up, so animating it would make every content-fit sheet in the app
     /// visibly grow as it opens.
     private func apply(_ newDetent: PresentationDetent) {
-        if step != lastStep || !enabled { stabilizing = false }
         // The step's own height can change while the sheet is still moving to
-        // it (Receive's request grows as its expiry row appears). UIKit drops a
-        // new selection mid-move and the sheet settled short, its last row
-        // under the button. Hold it; the move's settle (see `body`) moves on.
+        // it (a row that appears late). UIKit drops a new selection mid-move
+        // and the sheet settled short, its last row under the button. Hold it;
+        // the move's settle (see `body`) moves on.
         if moving, stepResize != nil, step == lastStep {
             heldDetent = newDetent
             return

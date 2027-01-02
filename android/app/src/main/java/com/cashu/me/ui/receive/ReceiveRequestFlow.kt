@@ -169,7 +169,9 @@ internal class ReceiveRequestFlow(
         /** The keypad, or the wait for a request that needs no amount. */
         data object Input : Step
         data class Request(val shown: ShownReceiveRequest) : Step
-        data class Failed(val failure: ReceiveRequestFailure) : Step
+
+        /** No request could be made. [behind] is the one it was to replace, if any: Try Again stays at its mint. */
+        data class Failed(val failure: ReceiveRequestFailure, val behind: Request? = null) : Step
 
         /** Paid. [behind] is the step the receipt covers; a reusable offer goes back to it. */
         data class Received(val receipt: ReceiveReceipt, val behind: Step) : Step
@@ -187,7 +189,10 @@ internal class ReceiveRequestFlow(
         }
 
     val shownRequest: ShownReceiveRequest? get() = (face as? Step.Request)?.shown
-    private val shownQuote: MintQuoteInfo? get() = shownRequest?.quote
+
+    /** The quote of the request on screen, or of the one a failure covers. */
+    private val shownQuote: MintQuoteInfo?
+        get() = (shownRequest ?: (face as? Step.Failed)?.behind?.shown)?.quote
 
     var method by mutableStateOf(initialQuote?.paymentMethod ?: PaymentMethodKind.Bolt11)
         private set
@@ -315,8 +320,9 @@ internal class ReceiveRequestFlow(
     fun createRequest() = create(method, amountless = !method.requiresMintAmount && amount.isZero)
 
     fun tryAgain() {
-        val retry = (face as? Step.Failed)?.failure?.retry ?: return
-        face = Step.Input
+        val failed = face as? Step.Failed ?: return
+        val retry = failed.failure.retry
+        face = failed.behind ?: Step.Input
         create(retry.method, retry.amountless, retry.forceNew, retry.amount)
     }
 
@@ -411,7 +417,7 @@ internal class ReceiveRequestFlow(
             onSuccess = ::show,
             onFailure = { error ->
                 val retry = ReceiveRequestFailure.Retry(method, amountless, forceNew, amount)
-                face = Step.Failed(ReceiveRequestFailure(error.userFacingWalletMessage, retry))
+                face = Step.Failed(ReceiveRequestFailure(error.userFacingWalletMessage, retry), behind = face as? Step.Request)
             },
         )
     }

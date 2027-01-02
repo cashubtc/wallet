@@ -200,7 +200,7 @@ struct CashuRequestDetailView: View {
                 }
             }
         }
-        .activityNestedSurface(isPresented: $showTechnicalDetails, pushes: isActivityPage) {
+        .navigationDestination(isPresented: $showTechnicalDetails) {
             if let request {
                 RequestTechnicalDetailsView(request: request)
             }
@@ -461,6 +461,9 @@ struct CashuRequestDetailView: View {
             onCopy: { copy(request.encoded) },
             onShare: { showShareSheet = true }
         )
+        // White on a white page in light mode, from Receive as from History, so
+        // the card keeps its edge either way.
+        .environment(\.isActivityPage, true)
         .accessibilityIdentifier("cashu.history.payment-code")
     }
 

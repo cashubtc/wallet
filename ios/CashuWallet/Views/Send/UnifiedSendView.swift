@@ -186,6 +186,9 @@ struct UnifiedSendView: View {
                 // reappearing lower down.)
                 if let locked = flow.locked, !isScannedCreq, flow.step == .amount || flow.step == .confirm, !flow.isQuotePending {
                     toRow(locked)
+                        // On the detail rows' edge, so every word on the page
+                        // starts on one line.
+                        .paymentDetailColumn()
                         .padding(.horizontal)
                         .padding(.top, 8)
                         // A plain fade, matching the status faces' own opacity
@@ -1029,7 +1032,7 @@ struct UnifiedSendView: View {
             }
             .padding(.horizontal)
             // A fee that turns out to be zero closes its row, and the notes
-            // under the box move with it.
+            // under the rows move with it.
             .animation(reduceMotion ? CashuMotion.reducedFade : CashuMotion.reflow, value: creqShowsFeesRow)
         } footer: {
             Button(action: { flow.pay() }) {

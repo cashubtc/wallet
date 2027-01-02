@@ -95,7 +95,9 @@ sealed interface WalletFlow {
  * parks the destination here so the sheet's hide animation completes before
  * the new surface mounts. Camera overlays render in the activity window,
  * underneath the sheet's dialog window, and a page mounted under a
- * still-dismissing sheet plays two animations at once.
+ * still-dismissing sheet plays two animations at once. The one exception is
+ * [WalletFlowHandoffCoordinator.reveal]: a page put in place at once under a
+ * full-height sheet, which hides it until it slides off.
  */
 internal sealed interface FlowHandoffDestination {
     data class Scanner(val target: ScannerTarget) : FlowHandoffDestination
@@ -126,6 +128,9 @@ internal sealed interface FlowHandoffDestination {
 internal class WalletFlowHandoffCoordinator {
     private var pending by mutableStateOf<FlowHandoffDestination?>(null)
 
+    /** The sheet is sliding off a page that is already in place ([reveal]). */
+    private var revealing by mutableStateOf(false)
+
     /** Whether the flow sheet is on its way down. Kept by the sheet's host. */
     var sheetClosing by mutableStateOf(false)
 
@@ -137,12 +142,25 @@ internal class WalletFlowHandoffCoordinator {
     var sheetReturns by mutableIntStateOf(0)
         private set
 
-    /** Whether the sheet is on its way down to open a waiting page. */
-    val handingOff: Boolean get() = sheetClosing && pending != null
+    /** Whether the sheet is on its way down to open a waiting page, or off one. */
+    val handingOff: Boolean get() = sheetClosing && (pending != null || revealing)
 
     fun request(destination: FlowHandoffDestination, close: () -> Unit) {
         if (sheetClosing) return
         pending = destination
+        close()
+    }
+
+    /**
+     * Shows a page the flow leads straight to (the invoice just made on
+     * Receive's keypad) without a stop on the screen behind: [open] puts it in
+     * place under the sheet, with no transition of its own, and the sheet
+     * slides off it. For a full-height sheet only, which hides it until then.
+     */
+    fun reveal(open: () -> Unit, close: () -> Unit) {
+        if (sheetClosing) return
+        revealing = true
+        open()
         close()
     }
 
@@ -155,6 +173,7 @@ internal class WalletFlowHandoffCoordinator {
     fun sheetShown() {
         if (!sheetClosing) return
         pending = null
+        revealing = false
         sheetClosing = false
         sheetReturns++
     }
@@ -173,6 +192,7 @@ internal class WalletFlowHandoffCoordinator {
     }
 
     fun completeDismissal(dispatch: (FlowHandoffDestination) -> Unit) {
+        revealing = false
         pending.also { pending = null }?.let(dispatch)
     }
 }
@@ -198,7 +218,7 @@ fun WalletFlowSheetHost(
     onDismissed: () -> Unit,
     snackbarHostState: SnackbarHostState,
     compactContent: Boolean = flow?.wrapsContent != false,
-    // The sheet is closing to open a waiting page (WalletFlowHandoffCoordinator).
+    // The sheet is closing to open a page (WalletFlowHandoffCoordinator).
     handingOff: Boolean = false,
     content: @Composable (flow: WalletFlow, close: () -> Unit) -> Unit,
 ) {
@@ -260,8 +280,8 @@ fun WalletFlowSheetHost(
             shouldDismissOnClickOutside = !dismissLocked,
         ),
         containerColor = containerColor,
-        // Where the colour is going, not where it is mid-way: grouped rows
-        // pick their fill from it, and should not change it as it settles.
+        // Where the colour is going, not where it is mid-way: a QR card picks
+        // its outline from it, and should not change it as it settles.
         onSheetGround = compactContent,
         onBackdropVisibilityChanged = onBackdropVisibilityChanged,
         contentWindowInsets = { if (keyboardBlind) sheetInsets.exclude(imeInsets) else sheetInsets },
@@ -295,11 +315,12 @@ fun WalletFlowSheetHost(
 /**
  * A sheet sliding down to open a waiting page (the scanner, the claim page)
  * lets presses through to the screen behind it, so a tap there reaches what
- * it lands on and the waiting page is cancelled. Only its programmatic
- * hand-off closes do this; those turn the sheet's gestures off first, so no
- * drag is ever under way. The sheet's own hide, Back, and accessibility are
- * untouched: the window stays focused, and its content already left the
- * accessibility tree when it started down.
+ * it lands on and the waiting page is cancelled. One sliding off a page that
+ * is already in place does too, so the page answers from the start. Only its
+ * programmatic hand-off closes do this; those turn the sheet's gestures off
+ * first, so no drag is ever under way. The sheet's own hide, Back, and
+ * accessibility are untouched: the window stays focused, and its content
+ * already left the accessibility tree when it started down.
  *
  * For the first swap's length the window still takes presses, as a control
  * arriving where the user just tapped does: the screen behind arrives under
